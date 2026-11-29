@@ -67,6 +67,7 @@
     "vitest": "^4.1.10"
   },
   "overrides": {
-    "@better-auth/core": "~1.7.14"
+    "@better-auth/core": "~1.7.14",
+    "effect": "~3.22.1"
   }
 }
