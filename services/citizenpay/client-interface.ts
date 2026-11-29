@@ -564,21 +564,24 @@ export interface CitizenPayClient {
    * Live status of a single payout, plus the Ponto `signingUrl` while it's
    * `payment-pending`. The signing link is only returned when `redirectUrl`
    * is supplied (an https URL Ponto sends the operator to after signing).
+   * `psuIp` is the browser user's IP (sent as `PSU-IP-Address`, see
+   * services/http/psu-ip.ts); omit it when no person in a browser triggered
+   * the read (MCP / agent, cron).
    */
   getPayoutStatus(
     payoutId: string,
-    opts?: { redirectUrl?: string },
+    opts?: { redirectUrl?: string; psuIp?: string },
   ): Promise<PayoutStatusDetail>;
 
   /**
    * Step 1 of settlement: ask CP to create the SEPA payment for this payout.
    * Returns a `signingUrl` the admin opens at their bank to authorise the
    * transfer, or `{ alreadyCreated: true }` when CP already has a live
-   * payment (nothing new to sign).
+   * payment (nothing new to sign). `psuIp` as for getPayoutStatus.
    */
   createPayoutPayment(
     payoutId: string,
-    args?: { redirectUrl?: string },
+    args?: { redirectUrl?: string; psuIp?: string },
   ): Promise<CreatePayoutPaymentResult>;
 
   /**

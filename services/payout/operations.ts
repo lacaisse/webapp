@@ -110,6 +110,14 @@ export type PayoutContext = {
   /** Acting user — recorded as the triggering admin on annotations. */
   userId: string;
   t: Translate;
+  /**
+   * The browser user's IP (services/http/psu-ip.ts), sent to CP as
+   * `PSU-IP-Address` on the payout's bank-payment calls (create payment, live
+   * status). Set only by the dashboard's server actions; absent for the MCP
+   * tools (an agent, no person in a browser), so CP falls back to the caller's
+   * address. Never log it, never store it.
+   */
+  psuIp?: string;
 };
 
 const ERR = "fund.payments.settlement.errors";
@@ -124,6 +132,17 @@ function err(
 
 function client(ctx: PayoutContext): CitizenPayClient {
   return getCitizenPayClient(ctx.fund);
+}
+
+// Options for CP's live payout calls (`getPayoutStatus`, `createPayoutPayment`):
+// `opts` plus the browser user's IP when the context carries one. undefined
+// when there is nothing to send, as before.
+function liveOpts(
+  ctx: PayoutContext,
+  opts?: { redirectUrl?: string },
+): { redirectUrl?: string; psuIp?: string } | undefined {
+  if (!ctx.psuIp) return opts;
+  return { ...opts, psuIp: ctx.psuIp };
 }
 
 // CP's own error strings are admin-facing and usually actionable ("merchant
@@ -264,7 +283,7 @@ export async function getPayoutStatus(
   opts?: { redirectUrl?: string },
 ): Promise<PayoutStatusResult> {
   try {
-    const detail = await client(ctx).getPayoutStatus(payoutId, opts);
+    const detail = await client(ctx).getPayoutStatus(payoutId, liveOpts(ctx, opts));
     revalidatePath(`/payments/payouts/${payoutId}`);
     return { ok: true, status: detail.status, detail };
   } catch (e) {
@@ -493,7 +512,7 @@ export async function getPayoutDetail(
   // back to the stored status the detail endpoint carries.
   let live: PayoutStatusDetail | null = null;
   try {
-    live = await c.getPayoutStatus(payoutId, opts);
+    live = await c.getPayoutStatus(payoutId, liveOpts(ctx, opts));
   } catch (e) {
     console.warn("[payout] getPayoutStatus (detail) failed", logSafe(payoutId), e);
   }
@@ -1548,7 +1567,10 @@ export async function createPayoutPayment(
   opts?: { redirectUrl?: string; allowUnbacked?: boolean },
 ): Promise<CreatePayoutPaymentOutcome> {
   const c = client(ctx);
-  const cpOpts = opts?.redirectUrl !== undefined ? { redirectUrl: opts.redirectUrl } : undefined;
+  const cpOpts = liveOpts(
+    ctx,
+    opts?.redirectUrl !== undefined ? { redirectUrl: opts.redirectUrl } : undefined,
+  );
 
   // No live-status read before the guard: reading `/status` on a payout whose
   // stored link went stale can make CP mint a fresh bank payment. The check
@@ -1898,7 +1920,7 @@ export async function burnPayout(
 
     // Cheap early exit with the familiar message; the claim below is the
     // actual guard.
-    const live = await c.getPayoutStatus(payoutId);
+    const live = await c.getPayoutStatus(payoutId, liveOpts(ctx));
     const { status } = live;
     if (status === "burnt") return { error: err(ctx, "notBurnable") };
     let completedPayout: Payout | undefined;
@@ -2203,7 +2225,7 @@ export async function recordPayoutBurn(
     // payout that's already burned (CP would book it as a second burn). A
     // claim can be taken while `payment-pending` or `complete` (unburned) too,
     // so it must stay resolvable there.
-    const live = await c.getPayoutStatus(input.payoutId);
+    const live = await c.getPayoutStatus(input.payoutId, liveOpts(ctx));
     if (!isBurnableStatus(live.status) || !live.burnClaim) {
       return { error: err(ctx, "noBurnClaim") };
     }
@@ -2384,7 +2406,7 @@ async function attemptProvablyBurnedNothing(
   claimId: string,
 ): Promise<boolean> {
   try {
-    const live = await c.getPayoutStatus(payoutId);
+    const live = await c.getPayoutStatus(payoutId, liveOpts(ctx));
     if (!isBurnableStatus(live.status) || live.burnClaim?.claimId !== claimId) return false;
     const [payout, { placeAccountAddress }] = await Promise.all([
       c.getPayout(payoutId),
@@ -2543,7 +2565,7 @@ export async function updatePayoutPeriod(
 
   let status;
   try {
-    ({ status } = await c.getPayoutStatus(parsed.data.payoutId));
+    ({ status } = await c.getPayoutStatus(parsed.data.payoutId, liveOpts(ctx)));
   } catch (e) {
     console.error("[payout] period status read failed", logSafe(input), e);
     return { error: toMessage(e, err(ctx, "statusFailed")) };
@@ -2593,7 +2615,7 @@ export async function setManualDeduction(
 
   let status;
   try {
-    ({ status } = await c.getPayoutStatus(parsed.data.payoutId));
+    ({ status } = await c.getPayoutStatus(parsed.data.payoutId, liveOpts(ctx)));
   } catch (e) {
     console.error("[payout] deduction status read failed", logSafe(input), e);
     return { error: toMessage(e, err(ctx, "statusFailed")) };
@@ -2639,7 +2661,7 @@ export async function clearManualDeduction(
 
   let status;
   try {
-    ({ status } = await c.getPayoutStatus(payoutId));
+    ({ status } = await c.getPayoutStatus(payoutId, liveOpts(ctx)));
   } catch (e) {
     console.error("[payout] deduction status read failed", logSafe(payoutId), e);
     return { error: toMessage(e, err(ctx, "statusFailed")) };

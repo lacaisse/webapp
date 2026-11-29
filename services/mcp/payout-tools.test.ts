@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // captured from a fake McpServer and called directly.
 vi.mock("server-only", () => ({}));
 const { ops } = vi.hoisted(() => ({
-  ops: { feeTransfer: vi.fn(), burnPayout: vi.fn() },
+  ops: { feeTransfer: vi.fn(), burnPayout: vi.fn(), createPayoutPayment: vi.fn() },
 }));
 vi.mock("@/services/payout/operations", () => ops);
 vi.mock("next-intl/server", () => ({
@@ -113,5 +113,22 @@ describe("burn_payout", () => {
     expect(res.isError).toBe(false);
     expect(res.body).toMatchObject({ feeSettling: true, feeTransferPending: true });
     expect(res.body.hint).toMatch(/sweep_payout_fees again/);
+  });
+});
+
+describe("pay_payout", () => {
+  it("creates the payment with no PSU IP: an agent is not a person in a browser", async () => {
+    ops.createPayoutPayment.mockResolvedValue({
+      ok: true,
+      alreadyCreated: false,
+      signingUrl: "https://bank/sign",
+      paymentId: "pay-1",
+      backing: { blocking: false, warnings: [] },
+    });
+    const res = await call("pay_payout", { payoutId: "p1" });
+    expect(res.isError).toBe(false);
+    const [c, payoutId] = ops.createPayoutPayment.mock.calls[0];
+    expect(payoutId).toBe("p1");
+    expect(c).not.toHaveProperty("psuIp");
   });
 });

@@ -11,6 +11,7 @@ import type {
   PayoutOrder,
   PayoutStatusDetail,
 } from "@/services/citizenpay/types";
+import { psuIpAddress } from "@/services/http/psu-ip";
 import { findBurnAttempt, type BurnAttempt } from "@/services/payout/burn-attempt";
 import { loadAllPayoutOrders } from "@/services/payout/operations";
 
@@ -122,6 +123,8 @@ export const getPayoutSummary = cache(
 // Live lifecycle status for the detail header. Reading /status self-heals
 // (CP finalises a signed payout + sends the email), so loading the page
 // nudges settlement forward. Degrades to null on error.
+// Carries the operator's browser IP (PSU-IP-Address) — a /status read can make
+// CP mint a fresh bank payment when the stored link went stale.
 export const getPayoutLiveStatus = cache(
   async (
     fundId: string,
@@ -135,7 +138,7 @@ export const getPayoutLiveStatus = cache(
         fundId,
         citizenPayApiKeyId,
         citizenPayApiKeyEnc,
-      ).getPayoutStatus(payoutId, { redirectUrl });
+      ).getPayoutStatus(payoutId, { redirectUrl, psuIp: await psuIpAddress() });
     } catch (e) {
       console.warn("[payments] getPayoutStatus failed", e);
       return null;

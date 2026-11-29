@@ -1037,9 +1037,10 @@ class MockCitizenPayClient implements CitizenPayClient {
 
   async getPayoutStatus(
     payoutId: string,
-    opts: { redirectUrl?: string } = {},
+    opts: { redirectUrl?: string; psuIp?: string } = {},
   ): Promise<PayoutStatusDetail> {
-    this.log("getPayoutStatus", { payoutId, ...opts });
+    // Never log the user's IP: only the redirect URL goes in.
+    this.log("getPayoutStatus", { payoutId, redirectUrl: opts.redirectUrl });
     const base = {
       feeTransferPending: false,
       feeTransferTxHash: null,
@@ -1071,9 +1072,10 @@ class MockCitizenPayClient implements CitizenPayClient {
 
   async createPayoutPayment(
     payoutId: string,
-    args: { redirectUrl?: string } = {},
+    args: { redirectUrl?: string; psuIp?: string } = {},
   ): Promise<CreatePayoutPaymentResult> {
-    this.log("createPayoutPayment", { payoutId, ...args });
+    // Never log the user's IP: only the redirect URL goes in.
+    this.log("createPayoutPayment", { payoutId, redirectUrl: args.redirectUrl });
     const paymentId = randomBytes(8).toString("hex");
     return {
       alreadyCreated: false,
