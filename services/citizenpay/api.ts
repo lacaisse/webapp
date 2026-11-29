@@ -441,6 +441,7 @@ async function request<T>(
     query?: Record<string, string | number | undefined | null>;
     body?: unknown;
     timeoutMs?: number;
+    headers?: Record<string, string>;
   } = {},
 ): Promise<T> {
   const url = new URL(path, creds.baseUrl);
@@ -468,6 +469,7 @@ async function request<T>(
           ? { "content-type": "application/json" }
           : {}),
         accept: "application/json",
+        ...options.headers,
       },
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: controller.signal,
@@ -499,6 +501,17 @@ async function request<T>(
   }
 
   return parsed as T;
+}
+
+// The browser user's address for the payout bank-payment calls below
+// (`/payouts/{id}/payment` and `/payouts/{id}/status`): the open-banking
+// provider wants the IP of the person triggering the payment, and the api
+// would otherwise only see this server's. Callers pass the already validated
+// value from services/http/psu-ip.ts, or nothing when no person in a browser
+// triggered the call (MCP / agent, cron, webhook) — the api then falls back to
+// the caller's address. An api that does not know the header ignores it.
+function psuIpHeaders(psuIp: string | undefined): Record<string, string> | undefined {
+  return psuIp ? { "PSU-IP-Address": psuIp } : undefined;
 }
 
 // =============================================================================
@@ -1398,6 +1411,7 @@ export const payouts = {
     creds: CitizenPayApiCredentials,
     payoutId: string,
     query: { redirectUrl?: string } = {},
+    psuIp?: string,
   ): Promise<{
     status: "pending" | "burnt" | "payment-pending" | "complete";
     signingUrl?: string | null;
@@ -1412,13 +1426,14 @@ export const payouts = {
       creds,
       "GET",
       `/v2/treasury/payouts/${encodeURIComponent(payoutId)}/status`,
-      { query },
+      { query, headers: psuIpHeaders(psuIp) },
     );
   },
   createPayment(
     creds: CitizenPayApiCredentials,
     payoutId: string,
     args: { redirectUrl?: string } = {},
+    psuIp?: string,
   ): Promise<
     | { success: true; paymentId: string; signingUrl: string; alreadyCreated?: false }
     | { success: true; alreadyCreated: true }
@@ -1426,6 +1441,7 @@ export const payouts = {
     return request(creds, "POST", `/v2/treasury/payouts/${encodeURIComponent(payoutId)}/payment`, {
       body: args,
       timeoutMs: 30_000,
+      headers: psuIpHeaders(psuIp),
     });
   },
   // CP no longer burns server-side: the dashboard burns the place's tokens

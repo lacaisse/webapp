@@ -1288,11 +1288,14 @@ export class LiveCitizenPayClient implements CitizenPayClient {
 
   async getPayoutStatus(
     payoutId: string,
-    opts: { redirectUrl?: string } = {},
+    opts: { redirectUrl?: string; psuIp?: string } = {},
   ): Promise<PayoutStatusDetail> {
-    const res = await apiPayouts.status(this.creds, payoutId, {
-      redirectUrl: opts.redirectUrl,
-    });
+    const res = await apiPayouts.status(
+      this.creds,
+      payoutId,
+      { redirectUrl: opts.redirectUrl },
+      opts.psuIp,
+    );
     return {
       status: res.status,
       signingUrl: res.signingUrl ?? null,
@@ -1305,11 +1308,14 @@ export class LiveCitizenPayClient implements CitizenPayClient {
 
   async createPayoutPayment(
     payoutId: string,
-    args: { redirectUrl?: string } = {},
+    args: { redirectUrl?: string; psuIp?: string } = {},
   ): Promise<CreatePayoutPaymentResult> {
-    const res = await apiPayouts.createPayment(this.creds, payoutId, {
-      redirectUrl: args.redirectUrl,
-    });
+    const res = await apiPayouts.createPayment(
+      this.creds,
+      payoutId,
+      { redirectUrl: args.redirectUrl },
+      args.psuIp,
+    );
     if (res.alreadyCreated) return { alreadyCreated: true };
     return {
       alreadyCreated: false,

@@ -64,6 +64,7 @@ import {
   classifyPayoutOrders,
   createPayoutPayment,
   feeTransfer,
+  getPayoutStatus,
   recordPayoutBurn,
   releasePayoutBurnClaim,
   type PayoutContext,
@@ -1018,6 +1019,22 @@ describe("createPayoutPayment — backing check", () => {
     );
   });
 
+  it("forwards the browser user's IP to the payment and the status re-read", async () => {
+    resolveReceiptWithLogs.mockResolvedValue({
+      kind: "receipt",
+      receipt: {
+        transactionHash: DUP,
+        status: "success",
+        logs: [mintLog(PLACE, "10.00"), mintLog(PLACE, "10.00")],
+      },
+    });
+    const withIp = { ...ctx, psuIp: "203.0.113.7" } as PayoutContext;
+    await createPayoutPayment(withIp, PAYOUT, { redirectUrl: "https://x/payout-signed" });
+    const sent = { redirectUrl: "https://x/payout-signed", psuIp: "203.0.113.7" };
+    expect(cp.createPayoutPayment).toHaveBeenCalledWith(PAYOUT, sent);
+    expect(cp.getPayoutStatus).toHaveBeenCalledWith(PAYOUT, sent);
+  });
+
   it("counts a shared tx as covered at total − fees − payoutFee (historical mints)", async () => {
     // 55.50 (payoutFee 0.94) + 40.00 (payoutFee 0.88) minted 54.56 + 39.12.
     pageOf([
@@ -1245,5 +1262,17 @@ describe("fees collected at payment (api#277)", () => {
     const short = await checkPayoutBacking(ctx, PAYOUT, { payout, orders, status: "pending" });
     expect(short.blocking).toBe(true);
     expect(short.warnings.join(" ")).toMatch(/may still be settling/);
+  });
+});
+
+describe("getPayoutStatus (PSU-IP-Address)", () => {
+  it("passes ctx.psuIp to CP's live status", async () => {
+    await getPayoutStatus({ ...ctx, psuIp: "2001:db8::1" } as PayoutContext, PAYOUT);
+    expect(cp.getPayoutStatus).toHaveBeenCalledWith(PAYOUT, { psuIp: "2001:db8::1" });
+  });
+
+  it("sends no IP without one in the context (MCP / agent)", async () => {
+    await getPayoutStatus(ctx, PAYOUT, { redirectUrl: "https://x/payout-signed" });
+    expect(cp.getPayoutStatus).toHaveBeenCalledWith(PAYOUT, { redirectUrl: "https://x/payout-signed" });
   });
 });

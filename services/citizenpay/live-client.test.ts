@@ -475,3 +475,49 @@ describe("payment settings wire (GET / PATCH /v2/treasury, api#277 + #278)", () 
     await expect(client.getPayout("p1")).resolves.toMatchObject({ feesCollectedAtPayment: "0.00" });
   });
 });
+
+// PSU-IP-Address: the browser user's IP on the payout's bank-payment calls
+// (create payment, live status) only when the caller knows it.
+describe("PSU-IP-Address on payout bank-payment calls", () => {
+  const client = new LiveCitizenPayClient(creds);
+  const sentHeaders = (i: number) =>
+    new Headers(vi.mocked(fetch).mock.calls[i][1]?.headers as HeadersInit);
+
+  beforeEach(() => {
+    reply = { status: 200, body: { status: "payment-pending", success: true, alreadyCreated: true } };
+  });
+
+  it("sends it on /payment and /status when given", async () => {
+    await payouts.createPayment(creds, "p1", { redirectUrl: "https://x/s" }, "203.0.113.7");
+    await payouts.status(creds, "p1", { redirectUrl: "https://x/s" }, "2001:db8::1");
+    expect(sentHeaders(0).get("psu-ip-address")).toBe("203.0.113.7");
+    expect(sentHeaders(1).get("psu-ip-address")).toBe("2001:db8::1");
+    expect(calls[0].url.pathname).toBe("/v2/treasury/payouts/p1/payment");
+    expect(calls[1].url.pathname).toBe("/v2/treasury/payouts/p1/status");
+    // The api key headers stay.
+    expect(sentHeaders(0).get("x-api-key-id")).toBe("0xkey");
+  });
+
+  it("omits it when not given", async () => {
+    await payouts.createPayment(creds, "p1", {});
+    await payouts.status(creds, "p1");
+    expect(sentHeaders(0).has("psu-ip-address")).toBe(false);
+    expect(sentHeaders(1).has("psu-ip-address")).toBe(false);
+  });
+
+  it("the live client forwards opts.psuIp and keeps it out of the body and query", async () => {
+    await client.createPayoutPayment("p1", { redirectUrl: "https://x/s", psuIp: "203.0.113.7" });
+    await client.getPayoutStatus("p1", { redirectUrl: "https://x/s", psuIp: "203.0.113.7" });
+    await client.getPayoutStatus("p1");
+    expect(sentHeaders(0).get("psu-ip-address")).toBe("203.0.113.7");
+    expect(calls[0].body).toEqual({ redirectUrl: "https://x/s" });
+    expect(sentHeaders(1).get("psu-ip-address")).toBe("203.0.113.7");
+    expect(Object.fromEntries(calls[1].url.searchParams)).toEqual({ redirectUrl: "https://x/s" });
+    expect(sentHeaders(2).has("psu-ip-address")).toBe(false);
+  });
+
+  it("is not sent on other payout calls", async () => {
+    await payouts.burn(creds, "p1", "0xtx");
+    expect(sentHeaders(0).has("psu-ip-address")).toBe(false);
+  });
+});

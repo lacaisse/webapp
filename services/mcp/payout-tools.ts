@@ -90,6 +90,10 @@ async function payoutCtx(
       `${fund.name} is not connected to Citizen Pay yet — no payout data exists until an admin issues an API key in the fund's settings.`,
     );
   }
+  // No `psuIp`: an agent drives these calls, no person in a browser, so the
+  // payout's bank-payment calls carry no PSU-IP-Address and CP falls back to
+  // the caller's address. Don't read the MCP request's forwarded IP here: that
+  // is the agent's host, not the person the provider asks about.
   return {
     fund,
     userId: ctx.userId,

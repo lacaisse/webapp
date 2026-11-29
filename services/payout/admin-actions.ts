@@ -18,6 +18,7 @@ import type {
 } from "@/services/citizenpay/types";
 import { Prisma } from "@/services/db/generated/client";
 import { prisma } from "@/services/db/prisma";
+import { psuIpAddress } from "@/services/http/psu-ip";
 
 import type { AutoMatchResult, ArchiveOrdersItemResult } from "./match";
 import * as ops from "./operations";
@@ -33,8 +34,10 @@ import { AddableOrdersRangeSchema, toRfc3339, TX_HASH } from "./schemas";
 // operator's locale, and add the client-router `refresh()` that only a Server
 // Action may call. Nothing here should grow logic of its own.
 
-// Build the operations context for the current (host-derived) fund.
-async function ctx() {
+// Build the operations context for the current (host-derived) fund. `psuIp`
+// is the operator's browser address, which CP forwards to the open-banking
+// provider on the payout's bank-payment calls (ops' PayoutContext).
+async function ctx(): Promise<ops.PayoutContext> {
   const t = await getTranslations();
   const { fund, user } = await requireFundRole("ADMIN");
   return {
@@ -42,6 +45,7 @@ async function ctx() {
     userId: user.id,
     t: (key: string, values?: Record<string, string | number>) =>
       t(key as never, values as never),
+    psuIp: await psuIpAddress(),
   };
 }
 
@@ -557,6 +561,7 @@ export async function pollPayoutStatusAction(input: {
   try {
     const { status } = await getCitizenPayClient(fund).getPayoutStatus(
       input.payoutId,
+      { psuIp: await psuIpAddress() },
     );
     return { status };
   } catch (e) {
