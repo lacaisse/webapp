@@ -16,7 +16,7 @@ type Op = {
   account: string;
   amount: string;
   cardTopUpId: string | null;
-  fund: { id: string; citizenPayFundId: string; citizenPayApiKeyId: null; citizenPayApiKeyEnc: null };
+  fundId: string;
 };
 const ops = vi.hoisted(() => [] as Op[]);
 
@@ -38,36 +38,55 @@ const prisma = vi.hoisted(() => ({
 }));
 vi.mock("@/services/db/prisma", () => ({ prisma }));
 
-const cp = vi.hoisted(() => ({ submitMint: vi.fn() }));
-vi.mock("@/services/citizenpay/client", () => ({ getCitizenPayClient: () => cp }));
+// The mint goes through the fund's own minter Safe (./fund-mint), never
+// Citizen Pay's REST top-up; sendOpMint owns the claim and the failure rules
+// (fund-mint.test.ts).
+const mint = vi.hoisted(() => ({ sendOpMint: vi.fn() }));
+vi.mock("./fund-mint", () => mint);
 
 import { retryPendingMints } from "./retry";
 
-const fund = { id: "fund-1", citizenPayFundId: "t-1", citizenPayApiKeyId: null, citizenPayApiKeyEnc: null };
+const fundId = "fund-1";
 
 beforeEach(() => {
   vi.clearAllMocks();
   ops.length = 0;
-  cp.submitMint.mockResolvedValue({ txHash: "0xretried" });
+  mint.sendOpMint.mockResolvedValue({ kind: "submitted", userOpHash: "0xretried" });
 });
 
 describe("retryPendingMints", () => {
-  it("skips a card top-up's in-flight mint and retries the others", async () => {
+  it("skips a card top-up's in-flight mint, claimed or fresh ops, and retries the others", async () => {
     ops.push(
-      { id: "op-topup", type: "MINT", status: "PENDING", txHash: null, account: "0xa", amount: "12.50", cardTopUpId: "topup-1", fund },
-      { id: "op-tier", type: "MINT", status: "PENDING", txHash: null, account: "0xb", amount: "40.00", cardTopUpId: null, fund },
+      { id: "op-topup", type: "MINT", status: "PENDING", txHash: null, account: "0xa", amount: "12.50", cardTopUpId: "topup-1", fundId },
+      { id: "op-tier", type: "MINT", status: "PENDING", txHash: null, account: "0xb", amount: "40.00", cardTopUpId: null, fundId },
     );
     const stats = await retryPendingMints();
 
-    expect(prisma.tokenOperation.findMany).toHaveBeenCalledWith(
+    const where = prisma.tokenOperation.findMany.mock.calls[0][0].where;
+    expect(where).toEqual(
       expect.objectContaining({
-        where: expect.objectContaining({ cardTopUp: { is: null } }),
+        cardTopUp: { is: null },
+        userOpHash: null,
+        submittedAt: { lt: expect.any(Date) },
       }),
     );
     expect(stats).toEqual({ attempted: 1, submitted: 1, failed: 0 });
-    expect(cp.submitMint).toHaveBeenCalledTimes(1);
-    expect(cp.submitMint).toHaveBeenCalledWith(
-      expect.objectContaining({ reference: "op-tier" }),
+    expect(mint.sendOpMint).toHaveBeenCalledTimes(1);
+    expect(mint.sendOpMint).toHaveBeenCalledWith(
+      { id: "op-tier", fundId: "fund-1", account: "0xb", amount: "40.00" },
+      "submit",
     );
+  });
+
+  it("counts a send another worker holds as nothing, and a failed one as failed", async () => {
+    ops.push(
+      { id: "op-a", type: "MINT", status: "PENDING", txHash: null, account: "0xb", amount: "40.00", cardTopUpId: null, fundId },
+      { id: "op-b", type: "MINT", status: "PENDING", txHash: null, account: "0xc", amount: "40.00", cardTopUpId: null, fundId },
+    );
+    mint.sendOpMint
+      .mockResolvedValueOnce({ kind: "skipped" })
+      .mockResolvedValueOnce({ kind: "not_sent", error: new Error("sponsor unreachable") });
+    const stats = await retryPendingMints();
+    expect(stats).toEqual({ attempted: 2, submitted: 0, failed: 1 });
   });
 });

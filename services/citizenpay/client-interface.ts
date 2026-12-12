@@ -34,7 +34,6 @@ import type {
   ListCardsResult,
   ListPlacesResult,
   OpenPlaceOrder,
-  OperationStatusResult,
   PaymentRequestState,
   Payout,
   PayoutBurnClaimed,
@@ -50,8 +49,6 @@ import type {
   RegisterCardInput,
   RegisteredCard,
   SetManualDeductionInput,
-  SubmitMintInput,
-  SubmittedOperation,
   TopUpOrder,
   TopUpOrderClaim,
   TopUpOrderReport,
@@ -126,20 +123,6 @@ export interface CitizenPayClient {
 
   /** Reverse of `blockCard`. Idempotent. */
   unblockCard(serialNumber: string): Promise<void>;
-
-  /**
-   * Submit a mint to CP. Returns a tx hash we can poll later for
-   * confirmation. On v2 the underlying top-up is synchronous, but we keep
-   * the PENDING/poll shape so the cron + mock + future-async semantics all
-   * line up.
-   */
-  submitMint(input: SubmitMintInput): Promise<SubmittedOperation>;
-
-  /**
-   * Poll CP for the current state of a previously-submitted operation.
-   * The polling cron uses this to flip PENDING rows to CONFIRMED / FAILED.
-   */
-  getOperationStatus(txHash: string): Promise<OperationStatusResult>;
 
   /**
    * Fetch bank movements CP has detected on the fund's account, since the

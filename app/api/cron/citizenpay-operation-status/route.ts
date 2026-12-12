@@ -1,22 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { NextResponse, type NextRequest } from "next/server";
 
-import { getCitizenPayClient } from "@/services/citizenpay/client";
 import { cronGate } from "@/services/cron/guard";
 import { prisma } from "@/services/db/prisma";
 import {
   sendAllocationConfirmation,
   sendReferralBonusAwarded,
 } from "@/services/email/transactional";
+import { amountUnits, markOpConfirmed } from "@/services/token-operations/fund-mint";
+import { resolveOperation } from "@/services/token-operations/resolve";
 
-// Vercel cron entry — see vercel.json. Polls CitizenPay for the status of
-// every TokenOperation we've submitted (txHash set, status still PENDING)
-// and flips them to CONFIRMED / FAILED. When a referral-reward mint
-// confirms, also queues + sends REFERRAL_BONUS_AWARDED to the sponsor.
+// Vercel cron entry — see vercel.json. Resolves every TokenOperation we've
+// submitted (txHash set, status still PENDING) against the bundler and the
+// chain (services/token-operations/resolve.ts) and flips it to CONFIRMED /
+// FAILED. A MINT is only CONFIRMED on a Transfer(0x0 → account, amount) log
+// from the fund token in the mined tx: a bundle can mine while the Safe's
+// module call minted nothing (the minter lost its role). The stored userOp
+// hash is replaced by the mined tx (kept on `userOpHash`). When a
+// referral-reward mint confirms, also queues + sends REFERRAL_BONUS_AWARDED to
+// the sponsor; a bank-sync allocation, ALLOCATION_CONFIRMATION to the member.
 //
-// Ops with NO txHash (submit failed earlier) are out of scope here — those
-// need a re-submit, handled separately. We only deal with statuses CP can
-// answer.
+// This used to ask Citizen Pay's getOperationStatus, which answered CONFIRMED
+// for any hash. Ops the bundler knows but has not settled stay PENDING (no
+// timeout verdict, see reconcile.ts); a hash the bundler never knew is failed
+// after UNKNOWN_HASH_GIVE_UP_MS (resolve.ts).
+//
+// Ops with NO txHash (nothing was sent) are out of scope here — the mint-retry
+// cron resubmits those.
 
 const BATCH_SIZE = 50;
 
@@ -42,9 +52,15 @@ export async function GET(request: NextRequest) {
       memberId: true,
       amount: true,
       account: true,
+      type: true,
+      userOpHash: true,
+      submittedAt: true,
       fund: {
         select: {
           id: true,
+          tokenAddress: true,
+          tokenChainId: true,
+          tokenDecimals: true,
           name: true,
           primaryColor: true,
           logoUrl: true,
@@ -80,20 +96,24 @@ export async function GET(request: NextRequest) {
 
   for (const op of ops) {
     if (!op.txHash) continue;
-    let result;
+    let result: Awaited<ReturnType<typeof resolveOperation>>;
     try {
-      const cp = getCitizenPayClient(op.fund);
-      result = await cp.getOperationStatus(op.txHash);
+      result = await resolveOperation({
+        chainId: op.fund.tokenChainId,
+        hash: op.txHash,
+        type: op.type,
+        token: op.fund.tokenAddress,
+        account: op.account,
+        amountUnits: amountUnits(op.fund, op.amount),
+        submittedAt: op.submittedAt,
+      });
     } catch (e) {
-      console.error("[citizenpay-cron] getOperationStatus failed", op.id, e);
+      console.error("[citizenpay-cron] resolve failed", op.id, e);
       continue; // try again next tick
     }
 
-    if (result.status === "CONFIRMED") {
-      await prisma.tokenOperation.update({
-        where: { id: op.id },
-        data: { status: "CONFIRMED", confirmedAt: new Date() },
-      });
+    if (result.kind === "confirmed") {
+      await markOpConfirmed(op.id, result.txHash, op.userOpHash ?? op.txHash);
       confirmed++;
 
       // Notification routing:
@@ -146,14 +166,12 @@ export async function GET(request: NextRequest) {
           amount: op.amount.toString(),
         });
       }
-    } else if (result.status === "FAILED") {
+    } else if (result.kind === "failed") {
       await prisma.tokenOperation.update({
         where: { id: op.id },
-        data: {
-          status: "FAILED",
-          errorMessage: result.errorMessage ?? "Operation failed on CitizenPay",
-        },
+        data: { status: "FAILED", errorMessage: result.message },
       });
+      console.error("[citizenpay-cron] operation failed", op.id, result.message);
       failed++;
     }
     // PENDING → leave alone, try again next tick

@@ -3,9 +3,9 @@ import "server-only";
 
 import { Prisma } from "@/services/db/generated/client";
 
-import { getCitizenPayClient } from "@/services/citizenpay/client";
 import { prisma } from "@/services/db/prisma";
 import { ALLOCATION_ELIGIBLE_STATUS } from "@/services/member/eligibility";
+import { annotatableHash, sendOpMint } from "@/services/token-operations/fund-mint";
 import { resolveOrEnqueueAnnotation } from "@/services/transaction-annotation/pending";
 
 // Shared allocation-run engine for FIXED_PERIOD funds. Both the cutoff cron
@@ -18,11 +18,11 @@ import { resolveOrEnqueueAnnotation } from "@/services/transaction-annotation/pe
 // whoever is still waiting; a late deposit attributed to a CLOSED period
 // can be allocated afterwards the same way.
 
+// The mint itself goes through the fund's own minter Safe
+// (services/token-operations/fund-mint.ts), which loads the minter columns by
+// id; this type only carries what the run needs around it.
 export type AllocationRunFund = {
   id: string;
-  citizenPayFundId: string | null;
-  citizenPayApiKeyId: string | null;
-  citizenPayApiKeyEnc: string | null;
   // For resolving the mint's userOp hash to its settlement tx (annotation).
   tokenChainId: number;
 };
@@ -166,15 +166,19 @@ export async function executeAllocationMint(args: {
   // Annotation note — pass the period label so the on-chain history shows
   // WHICH allocation produced the mint, not just that one did.
   note?: string | null;
-  // What happens to the op after the CP submission:
-  //  - "cron": leave it PENDING. The operation-status cron confirms it and
-  //    sends the member the allocation-confirmation email; a failed submit
+  // What happens to the op after the mint is submitted (from the fund's own
+  // minter Safe, services/token-operations/fund-mint.ts):
+  //  - "cron": leave it PENDING with the userOp hash. The operation-status
+  //    cron confirms it once the Transfer from 0x0 is on chain and sends the
+  //    member the allocation-confirmation email; a submit that sent nothing
   //    is resubmitted by the mint-retry cron. (Period-close behavior.)
-  //  - "direct": settle in-line — CONFIRMED on submit (CP REST mints are
-  //    synchronous; the status cron would only rubber-stamp it a tick later),
-  //    FAILED on error. The status cron never sees the op, so NO confirmation
-  //    email goes out (manual runs don't email members yet), and a FAILED op
-  //    puts the member back in the "ready to allocate" list for another try.
+  //  - "direct": settle in-line — wait for the mint, verify the Transfer,
+  //    CONFIRMED with the mined tx; FAILED when nothing was sent or it did not
+  //    land. The status cron never sees a settled op, so NO confirmation email
+  //    goes out (manual runs don't email members yet), and a FAILED op puts
+  //    the member back in the "ready to allocate" list for another try. A mint
+  //    that may still land (sent, not yet verifiable) stays PENDING with its
+  //    hash for the status cron instead, so a retry can't mint twice.
   settlement: "cron" | "direct";
   // How long to wait for the userOp to settle so the annotation lands on the
   // real tx hash immediately (instead of via the annotation-resolve cron).
@@ -220,52 +224,38 @@ export async function executeAllocationMint(args: {
 
   if (!op) return { created: false, submitted: false, opId: null };
 
+  // Claim, send and record through the one door (fund-mint.ts::sendOpMint):
+  // it never mints this op twice, whatever fails after the send.
+  const sent = await sendOpMint(
+    { id: op.id, fundId: fund.id, account: plan.account, amount: plan.amount },
+    args.settlement === "direct" ? "confirm" : "submit",
+    // "direct": nothing sent → FAILED, so the admin sees it and the member is
+    // a candidate again. "cron": the claim is released for the mint-retry cron.
+    { failOnNotSent: args.settlement === "direct" },
+  );
+  const userOpHash = annotatableHash(sent);
+  if (sent.kind !== "submitted" && sent.kind !== "confirmed") {
+    console.error("[allocation-run] mint", sent.kind, op.id, "error" in sent ? sent.error : "");
+  }
+  if (!userOpHash) return { created: true, submitted: false, opId: op.id };
+
+  // The submit returns a userOp hash, not the on-chain settlement tx hash the
+  // transfer history is keyed by — so annotating it directly would be
+  // invisible. Resolve via the bundler (or queue a pending annotation for the
+  // annotation-resolve cron). Best-effort: the mint is recorded either way.
   try {
-    const cp = getCitizenPayClient(fund);
-    const result = await cp.submitMint({
-      fundCitizenPayId: fund.citizenPayFundId,
-      toAccount: plan.account,
-      amount: plan.amount.toString(),
-      reference: op.id,
-    });
-    await prisma.tokenOperation.update({
-      where: { id: op.id },
-      data:
-        args.settlement === "direct"
-          ? {
-              txHash: result.txHash,
-              status: "CONFIRMED",
-              confirmedAt: new Date(),
-            }
-          : { txHash: result.txHash },
-    });
-    // CP's top-up endpoint submits a UserOp and returns the userOp hash, NOT
-    // the on-chain settlement tx hash the transfer history is keyed by — so
-    // annotating it directly would be invisible. Resolve via the bundler (or
-    // queue a pending annotation for the annotation-resolve cron).
     await resolveOrEnqueueAnnotation({
       fundId: fund.id,
       chainId: fund.tokenChainId,
-      userOpHash: result.txHash,
+      userOpHash,
       kind: args.trigger,
       note: args.note ?? null,
       trigger: args.trigger,
       triggeredByUserId: args.triggeredByUserId ?? null,
       waitMs: args.annotationWaitMs,
     });
-    return { created: true, submitted: true, opId: op.id };
   } catch (e) {
-    console.error("[allocation-run] submitMint failed", op.id, e);
-    if (args.settlement === "direct") {
-      // Surface the failure: FAILED ops don't block the member from a fresh
-      // attempt (the candidate filter ignores them) and don't get picked up
-      // by the mint-retry cron (which only resubmits PENDING ops).
-      await prisma.tokenOperation.update({
-        where: { id: op.id },
-        data: { status: "FAILED", errorMessage: String(e) },
-      });
-    }
-    // "cron": op stays PENDING with no txHash — the mint-retry cron resubmits.
-    return { created: true, submitted: false, opId: op.id };
+    console.error("[allocation-run] annotation failed", op.id, e);
   }
+  return { created: true, submitted: true, opId: op.id };
 }

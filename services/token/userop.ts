@@ -300,6 +300,30 @@ function markFailedBeforeSubmit(e: unknown): unknown {
   return e;
 }
 
+// Set on the error when the bundler answered eth_sendUserOperation with a
+// JSON-RPC error (it refused the op; nothing was queued). Symbol property,
+// error otherwise untouched.
+const REJECTED_BY_BUNDLER = Symbol("userop.rejectedByBundler");
+
+function markRejectedByBundler(e: unknown): void {
+  if (e !== null && typeof e === "object") {
+    try {
+      Object.defineProperty(e, REJECTED_BY_BUNDLER, { value: true });
+    } catch {
+      // Frozen error: treated as "may have been sent", the safe side.
+    }
+  }
+}
+
+/** True when the bundler explicitly refused the userop (nothing queued). */
+export function rejectedByBundler(e: unknown): boolean {
+  return (
+    e !== null &&
+    typeof e === "object" &&
+    (e as Record<symbol, unknown>)[REJECTED_BY_BUNDLER] === true
+  );
+}
+
 // The userop hash of an attempt that got as far as `eth_sendUserOperation`,
 // carried on its error the same way (symbol property, error otherwise
 // untouched).
@@ -554,10 +578,14 @@ async function bundlerRpcAt<T>(
   }
   const body = (await res.json()) as RpcResponse<T>;
   if (body.error) {
-    throw new UserOpError(
+    const err = new UserOpError(
       method === "pm_ooSponsorUserOperation" ? "sponsor_failed" : "submit_failed",
       `Bundler ${method}: ${body.error.message}`,
     );
+    // A JSON-RPC error answer to eth_sendUserOperation is a definite "no":
+    // the bundler did not take the op, so nothing can land from it.
+    if (method === "eth_sendUserOperation") markRejectedByBundler(err);
+    throw err;
   }
   if (body.result === undefined) {
     throw new UserOpError(

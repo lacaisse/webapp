@@ -8,14 +8,12 @@ import { getUserOpTx } from "@/services/token/userop";
 
 // Manual reconciliation of a token operation against the bundler (issue #162).
 //
-// Why this exists: a TokenOperation reaches CONFIRMED without anyone checking
-// that the tokens landed. The mint path either stamps CONFIRMED as soon as
-// CitizenPay accepts the UserOp (services/allocation-periods/run.ts), or leaves
-// it to the status cron — and that cron asks CitizenPay's getOperationStatus,
-// which returns CONFIRMED unconditionally for any hash (live client and mock
-// alike). So "CONFIRMED" has meant "CP accepted the UserOp", not "the member
-// received the tokens", and a UserOp that never settles is indistinguishable
-// from one that did.
+// Why this exists: a TokenOperation used to reach CONFIRMED without anyone
+// checking that the tokens landed (the status cron asked CitizenPay's
+// getOperationStatus, which answered CONFIRMED for any hash). Since member
+// mints come from the fund's own Safe, the status cron verifies on chain
+// (./resolve.ts) — but it leaves an unsettled op PENDING forever, and older
+// rows were confirmed the old way, so the manual re-check stays useful.
 //
 // The bundler is the only thing that can tell them apart. The hash we store on
 // submit is a *userOp* hash, not the settlement tx hash; getUserOpTx resolves
