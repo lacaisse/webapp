@@ -48,7 +48,6 @@ import type {
   ListCardsResult,
   ListPlacesResult,
   OpenPlaceOrder,
-  OperationStatusResult,
   OrderStatsBucket,
   PaymentRequestState,
   Payout,
@@ -70,8 +69,6 @@ import type {
   RegisterCardInput,
   RegisteredCard,
   SetManualDeductionInput,
-  SubmitMintInput,
-  SubmittedOperation,
   TopUpOrder,
   TopUpOrderClaim,
   TopUpOrderReport,
@@ -246,19 +243,6 @@ class MockCitizenPayClient implements CitizenPayClient {
 
   async unblockCard(serialNumber: string): Promise<void> {
     this.log("unblockCard", { serialNumber });
-  }
-
-  async submitMint(input: SubmitMintInput): Promise<SubmittedOperation> {
-    this.log("submitMint", input);
-    return {
-      txHash: `0x${randomBytes(32).toString("hex")}`,
-      status: "PENDING",
-    };
-  }
-
-  async getOperationStatus(txHash: string): Promise<OperationStatusResult> {
-    this.log("getOperationStatus", { txHash });
-    return { txHash, status: "CONFIRMED" };
   }
 
   async listBankTransactions(

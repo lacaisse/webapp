@@ -2,7 +2,6 @@
 import "server-only";
 
 import { Prisma } from "@/services/db/generated/client";
-import { prisma } from "@/services/db/prisma";
 
 import {
   banking as apiBanking,
@@ -83,7 +82,6 @@ import type {
   ListCardsResult,
   ListPlacesResult,
   OpenPlaceOrder,
-  OperationStatusResult,
   OrderStatsBucket,
   PaymentRequestState,
   Payout,
@@ -104,8 +102,6 @@ import type {
   RegisterCardInput,
   RegisteredCard,
   SetManualDeductionInput,
-  SubmitMintInput,
-  SubmittedOperation,
   TopUpOrder,
   TopUpOrderClaim,
   TopUpOrderReport,
@@ -116,18 +112,14 @@ import type {
 } from "./types";
 
 // Adapts the OpenAPI-shaped low-level api.ts to the high-level interface the
-// rest of the app already uses (registerCard, blockCard, submitMint, …).
+// rest of the app already uses (registerCard, blockCard, …).
 //
 // Conversions:
 //   - Decimal "1.50" EUR  ↔  integer cents (150)
 //   - 'active'/'inactive'/'blocked'  ↔  'ACTIVE'/'INACTIVE'/'BLOCKED'
-//   - submitMint takes a wallet address; the real API takes a card serial.
-//     We look up the serial via Prisma (Card.account is @unique).
 //
 // Gaps vs. the OpenAPI spec (intentional — see AGENTS.md "Framework gotchas
 // → CitizenPay"):
-//   - `getOperationStatus`: top-up/charge/withdraw are synchronous in the
-//     v2 API. We return CONFIRMED for any txHash the polling cron passes in.
 //   - `listBankTransactions` (bank-sync cron) is served by the same
 //     `/v2/treasury/banking/transactions` feed the Bank page reads. It's
 //     cursor-paginated newest-first, so we page backwards until we cross the
@@ -520,10 +512,9 @@ export function paymentSettingsFromWire(
 }
 
 export class LiveCitizenPayClient implements CitizenPayClient {
-  // `fundId` scopes the Prisma lookups this client does on its own (submitMint's
-  // account → serial resolution): Card.account is unique per fund, not
-  // globally. Optional so the HTTP-level tests can build a bare client;
-  // getCitizenPayClient always passes it.
+  // `fundId` scoped the Prisma lookups this client did on its own (the removed
+  // submitMint's account → serial resolution). Kept on the constructor so
+  // getCitizenPayClient's call shape doesn't change; nothing reads it today.
   constructor(
     private readonly creds: CitizenPayApiCredentials,
     private readonly fundId?: string,
@@ -578,40 +569,6 @@ export class LiveCitizenPayClient implements CitizenPayClient {
       if (e instanceof CitizenPayApiError && e.status === 409) return;
       throw e;
     }
-  }
-
-  async submitMint(input: SubmitMintInput): Promise<SubmittedOperation> {
-    // The OpenAPI top-up endpoint identifies the card by serial, but our
-    // internal call sites carry the on-chain account. Resolve via Prisma,
-    // scoped to this client's fund (the same account can belong to rows in
-    // several funds when a card is enrolled cross-fund — same serial anyway).
-    const card = await prisma.card.findFirst({
-      where: {
-        ...(this.fundId ? { fundId: this.fundId } : {}),
-        account: input.toAccount,
-      },
-      select: { serialNumber: true },
-    });
-    if (!card) {
-      throw new Error(
-        `[citizenpay] submitMint: no Card row for account ${input.toAccount}`,
-      );
-    }
-
-    const result = await apiCards.topUp(
-      this.creds,
-      card.serialNumber,
-      toCents(input.amount),
-    );
-    return { txHash: result.txHash, status: "PENDING" };
-  }
-
-  async getOperationStatus(txHash: string): Promise<OperationStatusResult> {
-    // Top-up/charge/withdraw are synchronous on CitizenPay v2 — the
-    // returned txHash is already on-chain by the time we see it. There's no
-    // poll endpoint. Return CONFIRMED so the status-polling cron flips the
-    // row on the next tick.
-    return { txHash, status: "CONFIRMED" };
   }
 
   async getBankTransactionPayloadPage(
