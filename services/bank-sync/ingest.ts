@@ -13,6 +13,7 @@ import type { BankTransactionPayload } from "@/services/citizenpay/types";
 import { claimTopUpDeposit, linkTopUpDeposit } from "@/services/card-topup/settle";
 import { parseTopUpRemittance } from "@/services/card-topup/remittance";
 
+import type { OperationMintFund } from "@/services/token-operations/fund-mint";
 import { mintTierAllocation } from "./allocate";
 import { matchMember, type Match } from "./matching/match";
 import { isAllocationEligible } from "@/services/member/eligibility";
@@ -58,12 +59,12 @@ export type IngestStats = {
   skipped: number;
 };
 
-type IngestionFund = {
-  id: string;
+// PAY_AND_GO deposits mint from the fund's own minter Safe, hence the
+// minter / token columns (OperationMintFund).
+type IngestionFund = OperationMintFund & {
   citizenPayFundId: string;
   citizenPayApiKeyId: string | null;
   citizenPayApiKeyEnc: string | null;
-  tokenChainId: number;
   citizenPayLastSyncedAt: Date | null;
   allocationMode: "FIXED_PERIOD" | "PAY_AND_GO" | "DISABLED";
   allocationCutoffDay: number;

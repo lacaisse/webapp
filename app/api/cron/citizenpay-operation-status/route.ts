@@ -3,16 +3,29 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getCitizenPayClient } from "@/services/citizenpay/client";
 import { cronGate } from "@/services/cron/guard";
+import { Prisma } from "@/services/db/generated/client";
 import { prisma } from "@/services/db/prisma";
+import { reconcileOperation } from "@/services/token-operations/reconcile";
 import {
   sendAllocationConfirmation,
   sendReferralBonusAwarded,
 } from "@/services/email/transactional";
 
-// Vercel cron entry — see vercel.json. Polls CitizenPay for the status of
-// every TokenOperation we've submitted (txHash set, status still PENDING)
-// and flips them to CONFIRMED / FAILED. When a referral-reward mint
-// confirms, also queues + sends REFERRAL_BONUS_AWARDED to the sponsor.
+// Vercel cron entry — see vercel.json. Settles every TokenOperation we've
+// submitted (txHash set, status still PENDING) and flips it to CONFIRMED /
+// FAILED. When a referral-reward mint confirms, also queues + sends
+// REFERRAL_BONUS_AWARDED to the sponsor; a bank-sync allocation sends the
+// member ALLOCATION_CONFIRMATION.
+//
+// Two kinds of op:
+//   - minted by the fund's own minter Safe (services/token-operations/
+//     fund-mint.ts): `userOpHash` is set. Resolved against the bundler —
+//     settled → CONFIRMED with the mined tx as `txHash`; reverted / timed out
+//     → FAILED; still unknown → left for the next tick (never failed on age:
+//     an accepted userop that settles late would then be minted twice).
+//   - legacy ops handed to Citizen Pay's top-up endpoint (no `userOpHash`):
+//     CP's getOperationStatus, as before. None are created any more; this
+//     only drains the ones in flight at deploy.
 //
 // Ops with NO txHash (submit failed earlier) are out of scope here — those
 // need a re-submit, handled separately. We only deal with statuses CP can
@@ -38,6 +51,7 @@ export async function GET(request: NextRequest) {
     select: {
       id: true,
       txHash: true,
+      userOpHash: true,
       fundId: true,
       memberId: true,
       amount: true,
@@ -50,6 +64,7 @@ export async function GET(request: NextRequest) {
           logoUrl: true,
           citizenPayApiKeyId: true,
           citizenPayApiKeyEnc: true,
+          tokenChainId: true,
           confirmationEmailsPausedAt: true,
           senderEmail: true,
         },
@@ -80,20 +95,11 @@ export async function GET(request: NextRequest) {
 
   for (const op of ops) {
     if (!op.txHash) continue;
-    let result;
-    try {
-      const cp = getCitizenPayClient(op.fund);
-      result = await cp.getOperationStatus(op.txHash);
-    } catch (e) {
-      console.error("[citizenpay-cron] getOperationStatus failed", op.id, e);
-      continue; // try again next tick
-    }
+    const result = await settle(op.txHash, op.userOpHash, op.fund);
+    if (!result) continue; // unknown / still in flight: try again next tick
 
     if (result.status === "CONFIRMED") {
-      await prisma.tokenOperation.update({
-        where: { id: op.id },
-        data: { status: "CONFIRMED", confirmedAt: new Date() },
-      });
+      await markConfirmed(op.id, result.minedTxHash);
       confirmed++;
 
       // Notification routing:
@@ -160,6 +166,80 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({ checked: ops.length, confirmed, failed });
+}
+
+type Settlement =
+  | { status: "CONFIRMED"; minedTxHash: string | null }
+  | { status: "FAILED"; errorMessage?: string };
+
+// null = nothing to write this tick.
+async function settle(
+  txHash: string,
+  userOpHash: string | null,
+  fund: Parameters<typeof getCitizenPayClient>[0] & { tokenChainId: number },
+): Promise<Settlement | null> {
+  if (userOpHash) {
+    const outcome = await reconcileOperation({
+      chainId: fund.tokenChainId,
+      txHash: userOpHash,
+    });
+    if (outcome.kind === "settled") {
+      return { status: "CONFIRMED", minedTxHash: outcome.txHash };
+    }
+    if (outcome.kind === "failed") {
+      return {
+        status: "FAILED",
+        errorMessage: `userop ${outcome.status} on chain [userOp ${userOpHash}]`,
+      };
+    }
+    if (outcome.kind === "unknown") {
+      console.error("[citizenpay-cron] bundler check failed", userOpHash, outcome.reason);
+    }
+    return null;
+  }
+  try {
+    const cp = getCitizenPayClient(fund);
+    const result = await cp.getOperationStatus(txHash);
+    if (result.status === "CONFIRMED") return { status: "CONFIRMED", minedTxHash: null };
+    if (result.status === "FAILED") {
+      return { status: "FAILED", errorMessage: result.errorMessage };
+    }
+    return null;
+  } catch (e) {
+    console.error("[citizenpay-cron] getOperationStatus failed", txHash, e);
+    return null;
+  }
+}
+
+// The mined tx replaces the userop hash in `txHash`. Two userops of one
+// bundle settle in the same tx and `txHash` is unique: then the row keeps
+// its userop hash (still CONFIRMED).
+async function markConfirmed(opId: string, minedTxHash: string | null) {
+  const confirmedAt = new Date();
+  if (minedTxHash) {
+    try {
+      await prisma.tokenOperation.update({
+        where: { id: opId },
+        data: { status: "CONFIRMED", txHash: minedTxHash, confirmedAt },
+      });
+      return;
+    } catch (e) {
+      if (
+        !(e instanceof Prisma.PrismaClientKnownRequestError) ||
+        e.code !== "P2002"
+      ) {
+        throw e;
+      }
+      console.warn("[citizenpay-cron] mined tx shared with another op", {
+        opId,
+        txHash: minedTxHash,
+      });
+    }
+  }
+  await prisma.tokenOperation.update({
+    where: { id: opId },
+    data: { status: "CONFIRMED", confirmedAt },
+  });
 }
 
 async function queueAndSendAllocationConfirmation(args: {

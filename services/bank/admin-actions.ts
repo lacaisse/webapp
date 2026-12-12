@@ -34,21 +34,7 @@ export async function runFullBankSyncChunkAction(input: {
 
   try {
     const { stats, nextCursor, done } = await runFullBankSyncPage(
-      {
-        id: fund.id,
-        name: fund.name,
-        citizenPayFundId: fund.citizenPayFundId,
-        citizenPayApiKeyId: fund.citizenPayApiKeyId,
-        citizenPayApiKeyEnc: fund.citizenPayApiKeyEnc,
-        tokenChainId: fund.tokenChainId,
-        citizenPayLastSyncedAt: fund.citizenPayLastSyncedAt,
-        allocationMode: fund.allocationMode,
-        allocationCutoffDay: fund.allocationCutoffDay,
-        confirmationEmailsPausedAt: fund.confirmationEmailsPausedAt,
-        primaryColor: fund.primaryColor,
-        logoUrl: fund.logoUrl,
-        senderEmail: fund.senderEmail,
-      },
+      { ...fund, citizenPayFundId: fund.citizenPayFundId },
       input.cursor,
     );
     return { ok: true, stats, nextCursor, done };

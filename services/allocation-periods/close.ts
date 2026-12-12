@@ -5,6 +5,11 @@ import { prisma } from "@/services/db/prisma";
 import { ANNOTATION_TRIGGERS } from "@/services/transaction-annotation/annotate";
 
 import { ensureOpenPeriod } from "./ensure";
+import {
+  OPERATION_MINT_FUND_SELECT,
+  type OperationMintFund,
+} from "@/services/token-operations/fund-mint";
+
 import { executeAllocationMint, findAllocationPlans } from "./run";
 
 // Period close: FIXED_PERIOD funds accumulate deposits within an
@@ -52,11 +57,9 @@ export async function closeExpiredPeriods(): Promise<ClosePeriodStats[]> {
       cutoffDate: true,
       fund: {
         select: {
-          id: true,
-          citizenPayFundId: true,
-          citizenPayApiKeyId: true,
-          citizenPayApiKeyEnc: true,
-          tokenChainId: true,
+          // The batch mints from the fund's own minter Safe
+          // (services/token-operations/fund-mint.ts).
+          ...OPERATION_MINT_FUND_SELECT,
           allocationCutoffDay: true,
         },
       },
@@ -81,18 +84,11 @@ type PeriodToClose = {
   label: string;
   startsAt: Date;
   cutoffDate: Date;
-  fund: {
-    id: string;
-    citizenPayFundId: string | null;
-    citizenPayApiKeyId: string | null;
-    citizenPayApiKeyEnc: string | null;
-    tokenChainId: number;
-    allocationCutoffDay: number;
-  };
+  fund: OperationMintFund & { allocationCutoffDay: number };
 };
 
 async function closePeriod(period: PeriodToClose): Promise<ClosePeriodStats> {
-  // Plan first, then lock the period CLOSED BEFORE submitting to CP, so the
+  // Plan first, then lock the period CLOSED BEFORE submitting any mint, so the
   // period stops accepting deposits even if HTTP calls fail. Each mint is
   // created PENDING and submitted by executeAllocationMint; a failed submit
   // leaves the op PENDING for the mint-retry cron, and if the process dies
