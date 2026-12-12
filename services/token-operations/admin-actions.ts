@@ -7,12 +7,12 @@ import { z } from "zod";
 import { requireFundRole } from "@/services/auth/dal";
 import { hasRecentAuth } from "@/services/auth/step-up";
 import { REAUTH_REQUIRED, type ReauthRequiredError } from "@/services/auth/step-up-types";
-import { getCitizenPayClient } from "@/services/citizenpay/client";
 import { prisma } from "@/services/db/prisma";
 import { ANNOTATION_TRIGGERS } from "@/services/transaction-annotation/annotate";
 import { resolveOrEnqueueAnnotation } from "@/services/transaction-annotation/pending";
 
 import { burnDirect, mintDirect } from "./direct";
+import { submitOperationMint } from "./fund-mint";
 import { ManualBurnFormSchema, ManualMintFormSchema } from "./schemas";
 
 export type ManualMintResult =
@@ -84,31 +84,31 @@ export async function manualMintAction(input: {
     },
   });
 
-  const cp = getCitizenPayClient(fund);
-  try {
-    const submitted = await cp.submitMint({
-      fundCitizenPayId: fund.citizenPayFundId,
-      toAccount: member.primaryCard.account,
-      amount: parsed.data.amount,
-      reference: op.id,
-    });
-    await prisma.tokenOperation.update({
-      where: { id: op.id },
-      data: { txHash: submitted.txHash },
-    });
-    // CP's top-up endpoint returns a userOp hash, not the settlement tx hash
-    // the transfer history is keyed by — resolve it (or queue for the
-    // annotation-resolve cron) so the annotation is visible.
-    await resolveOrEnqueueAnnotation({
-      fundId: fund.id,
-      chainId: fund.tokenChainId,
-      userOpHash: submitted.txHash,
-      kind: ANNOTATION_TRIGGERS.adminManualMint,
-      trigger: ANNOTATION_TRIGGERS.adminManualMint,
-      triggeredByUserId: user.id,
-    });
-  } catch (e) {
-    console.error("[citizenpay] submitMint failed for manual mint", e);
+  // Minted from the fund's own minter Safe (fund-mint.ts). Accepted → the
+  // operation-status cron confirms it; not submitted → PENDING with no hash
+  // for the mint-retry cron.
+  const outcome = await submitOperationMint(fund, {
+    id: op.id,
+    account: member.primaryCard.account,
+    amount: parsed.data.amount,
+  });
+  if (outcome.kind === "submitted") {
+    // The userop hash is not the settlement tx the transfer history is keyed
+    // by — resolve it (or queue for the annotation-resolve cron).
+    try {
+      await resolveOrEnqueueAnnotation({
+        fundId: fund.id,
+        chainId: fund.tokenChainId,
+        userOpHash: outcome.userOpHash,
+        kind: ANNOTATION_TRIGGERS.adminManualMint,
+        trigger: ANNOTATION_TRIGGERS.adminManualMint,
+        triggeredByUserId: user.id,
+      });
+    } catch (e) {
+      console.error("[token-ops] manual mint annotation failed", e);
+    }
+  } else {
+    console.error("[token-ops] manual mint not submitted", op.id, outcome);
   }
 
   revalidatePath(`/members/${member.id}`);

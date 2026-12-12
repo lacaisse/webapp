@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import "server-only";
 
-import { getCitizenPayClient } from "@/services/citizenpay/client";
 import { Prisma } from "@/services/db/generated/client";
 import { prisma } from "@/services/db/prisma";
+import {
+  submitOperationMint,
+  type OperationMintFund,
+} from "@/services/token-operations/fund-mint";
 import { resolveOrEnqueueAnnotation } from "@/services/transaction-annotation/pending";
 
 // Single-deposit tier allocation: mint a member's tier `allocationAmount` for
@@ -13,18 +16,13 @@ import { resolveOrEnqueueAnnotation } from "@/services/transaction-annotation/pe
 // period close.
 //
 // Returns true if a mint was created (op row exists, regardless of whether the
-// CP submission succeeded — a failed submit leaves the op PENDING with no
-// txHash for a re-submit job). Returns false when there's nothing to mint (no
+// mint was accepted — a failed submit leaves the op PENDING with no
+// txHash for the mint-retry cron). Returns false when there's nothing to mint (no
 // tier, no target account, or the deposit is below the tier minimum).
 
-export type AllocationFund = {
-  id: string;
-  citizenPayFundId: string;
-  citizenPayApiKeyId: string | null;
-  citizenPayApiKeyEnc: string | null;
-  // For resolving the mint's userOp hash to its settlement tx (annotation).
-  tokenChainId: number;
-};
+// The fund mints from its own minter Safe (services/token-operations/
+// fund-mint.ts).
+export type AllocationFund = OperationMintFund;
 
 export async function mintTierAllocation(args: {
   fund: AllocationFund;
@@ -56,7 +54,7 @@ export async function mintTierAllocation(args: {
     return false; // below minimum — admin reviews
   }
 
-  // Op + source link in one transaction; CP submission outside (HTTP latency
+  // Op + source link in one transaction; the mint is submitted outside (HTTP latency
   // shouldn't hold a DB lock).
   const op = await prisma.$transaction(async (tx) => {
     const created = await tx.tokenOperation.create({
@@ -79,32 +77,32 @@ export async function mintTierAllocation(args: {
     return created;
   });
 
-  try {
-    const cp = getCitizenPayClient(args.fund);
-    const submitted = await cp.submitMint({
-      fundCitizenPayId: args.fund.citizenPayFundId,
-      toAccount: args.account,
-      amount: tier.allocationAmount.toString(),
-      reference: op.id,
-    });
-    await prisma.tokenOperation.update({
-      where: { id: op.id },
-      data: { txHash: submitted.txHash },
-    });
-    // CP's top-up endpoint returns a userOp hash, not the settlement tx hash
-    // the transfer history is keyed by — resolve via the bundler (or queue
-    // for the annotation-resolve cron) so the annotation is visible.
-    await resolveOrEnqueueAnnotation({
-      fundId: args.fund.id,
-      chainId: args.fund.tokenChainId,
-      userOpHash: submitted.txHash,
-      kind: args.trigger,
-      trigger: args.trigger,
-      triggeredByUserId: args.triggeredByUserId ?? null,
-    });
-  } catch (e) {
-    console.error("[allocate] submitMint failed", op.id, e);
-    // Op stays PENDING with no txHash.
+  const outcome = await submitOperationMint(args.fund, {
+    id: op.id,
+    account: args.account,
+    amount: tier.allocationAmount,
+  });
+  if (outcome.kind === "not-submitted") {
+    // Op stays PENDING with no hash: the mint-retry cron resubmits it.
+    console.error("[allocate] mint not submitted", op.id, outcome.error);
+  } else if (outcome.kind === "unknown") {
+    // Hash recorded; the operation-status cron settles it. Never resubmitted.
+    console.error("[allocate] mint outcome unknown", op.id, outcome.error);
+  } else {
+    // The userop hash is not the settlement tx the transfer history is keyed
+    // by — resolve via the bundler (or queue for the annotation-resolve cron).
+    try {
+      await resolveOrEnqueueAnnotation({
+        fundId: args.fund.id,
+        chainId: args.fund.tokenChainId,
+        userOpHash: outcome.userOpHash,
+        kind: args.trigger,
+        trigger: args.trigger,
+        triggeredByUserId: args.triggeredByUserId ?? null,
+      });
+    } catch (e) {
+      console.error("[allocate] annotation failed", op.id, e);
+    }
   }
 
   return true;

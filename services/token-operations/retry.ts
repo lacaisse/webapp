@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import "server-only";
 
-import { getCitizenPayClient } from "@/services/citizenpay/client";
 import { prisma } from "@/services/db/prisma";
 
+import { OPERATION_MINT_FUND_SELECT, submitOperationMint } from "./fund-mint";
+
 // Resubmission for TokenOperation rows that never got a txHash. These end
-// up in this state when the initial submitMint call to CP failed (network
-// blip, transient outage, etc.). The status-polling cron skips them
+// up in this state when the initial mint submission failed before anything
+// reached the bundler (network blip, transient outage, etc.). The mint goes
+// from the fund's own minter Safe (fund-mint.ts). An op whose submission MAY
+// have reached the bundler carries the attempt's hash, so it is never picked
+// up here. The status-polling cron skips them
 // because it can only poll ops that *have* a txHash, so without this retry
 // they'd sit PENDING forever.
 //
@@ -15,6 +19,11 @@ import { prisma } from "@/services/db/prisma";
 // those got a verdict from CP and need admin attention.
 
 const BATCH_SIZE = 50;
+
+// Only ops older than this: a fresh PENDING op with no hash is usually one an
+// allocation run created a moment ago and is about to submit itself — taking
+// it here too would mint twice.
+const MIN_AGE_MS = 15 * 60_000;
 
 export type RetryStats = {
   attempted: number;
@@ -32,6 +41,7 @@ export async function retryPendingMints(): Promise<RetryStats> {
       // (services/card-topup/settle.ts): its op sits PENDING with no txHash
       // while mintToken waits, and re-submitting it here would mint twice.
       cardTopUp: { is: null },
+      submittedAt: { lt: new Date(Date.now() - MIN_AGE_MS) },
     },
     orderBy: { submittedAt: "asc" },
     take: BATCH_SIZE,
@@ -39,14 +49,7 @@ export async function retryPendingMints(): Promise<RetryStats> {
       id: true,
       account: true,
       amount: true,
-      fund: {
-        select: {
-          id: true,
-          citizenPayFundId: true,
-          citizenPayApiKeyId: true,
-          citizenPayApiKeyEnc: true,
-        },
-      },
+      fund: { select: OPERATION_MINT_FUND_SELECT },
     },
   });
 
@@ -54,28 +57,16 @@ export async function retryPendingMints(): Promise<RetryStats> {
   let failed = 0;
 
   for (const op of ops) {
-    try {
-      const cp = getCitizenPayClient(op.fund);
-      const result = await cp.submitMint({
-        fundCitizenPayId: op.fund.citizenPayFundId,
-        toAccount: op.account,
-        amount: op.amount.toString(),
-        // Pass op.id as the reference so a live CP API can dedupe if we
-        // accidentally re-send the same logical mint twice (cron overlap,
-        // rare on Vercel but possible).
-        reference: op.id,
-      });
-      await prisma.tokenOperation.update({
-        where: { id: op.id },
-        data: { txHash: result.txHash },
-      });
+    const outcome = await submitOperationMint(op.fund, op);
+    if (outcome.kind === "submitted") {
       submitted++;
-    } catch (e) {
-      console.error("[mint-retry] submit failed", op.id, e);
+    } else {
+      // not-submitted: left PENDING with no hash, next tick tries again (no
+      // backoff for v1; add `lastAttemptedAt` + `attemptCount` columns when
+      // we need bounded retries). unknown: the hash is now on the op, so the
+      // operation-status cron settles it and this cron never takes it again.
+      console.error("[mint-retry] submit failed", op.id, outcome);
       failed++;
-      // Leave PENDING with null txHash — next tick tries again. No backoff
-      // for v1; add `lastAttemptedAt` + `attemptCount` columns when we
-      // need bounded retries.
     }
   }
 

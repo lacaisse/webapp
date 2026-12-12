@@ -61,6 +61,15 @@ const fund = {
   primaryColor: null,
   logoUrl: null,
   senderEmail: null,
+  tokenAddress: null,
+  tokenDecimals: 6,
+  tokenMinterPrivateKeyEnc: null,
+  tokenMinterEoaAddress: null,
+  tokenMinterSmartAccountAddress: null,
+  citizenPayEntrypointAddress: null,
+  citizenPayAccountFactoryAddress: null,
+  citizenPayPaymasterAddress: null,
+  citizenPayPaymasterType: null,
 };
 
 const deposit = {

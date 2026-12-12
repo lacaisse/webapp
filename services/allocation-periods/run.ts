@@ -3,9 +3,12 @@ import "server-only";
 
 import { Prisma } from "@/services/db/generated/client";
 
-import { getCitizenPayClient } from "@/services/citizenpay/client";
 import { prisma } from "@/services/db/prisma";
 import { ALLOCATION_ELIGIBLE_STATUS } from "@/services/member/eligibility";
+import {
+  submitOperationMint,
+  type OperationMintFund,
+} from "@/services/token-operations/fund-mint";
 import { resolveOrEnqueueAnnotation } from "@/services/transaction-annotation/pending";
 
 // Shared allocation-run engine for FIXED_PERIOD funds. Both the cutoff cron
@@ -18,14 +21,10 @@ import { resolveOrEnqueueAnnotation } from "@/services/transaction-annotation/pe
 // whoever is still waiting; a late deposit attributed to a CLOSED period
 // can be allocated afterwards the same way.
 
-export type AllocationRunFund = {
-  id: string;
-  citizenPayFundId: string | null;
-  citizenPayApiKeyId: string | null;
-  citizenPayApiKeyEnc: string | null;
-  // For resolving the mint's userOp hash to its settlement tx (annotation).
-  tokenChainId: number;
-};
+// The fund mints from its own minter Safe (services/token-operations/
+// fund-mint.ts); `tokenChainId` also resolves the userop hash for the
+// annotation.
+export type AllocationRunFund = OperationMintFund;
 
 export type AllocationPlan = {
   memberId: string;
@@ -147,14 +146,14 @@ export type ExecutedAllocation = {
   // False when the member already had a non-FAILED mint for the period
   // (raced by a concurrent run / the close cron) — nothing was written.
   created: boolean;
-  // True once CP accepted the mint. What happens to a created-but-not-
+  // True once the bundler accepted the mint. What happens to a created-but-not-
   // submitted op depends on `settlement` (see below).
   submitted: boolean;
   opId: string | null;
 };
 
 // Op + source links in one transaction (with a re-check so a concurrent run
-// can't double-mint); CP submission outside (HTTP latency shouldn't hold a
+// can't double-mint); the mint is submitted outside (HTTP latency shouldn't hold a
 // DB lock). Mirrors the PAY_AND_GO path in services/bank-sync/allocate.ts.
 export async function executeAllocationMint(args: {
   fund: AllocationRunFund;
@@ -170,9 +169,9 @@ export async function executeAllocationMint(args: {
   //  - "cron": leave it PENDING. The operation-status cron confirms it and
   //    sends the member the allocation-confirmation email; a failed submit
   //    is resubmitted by the mint-retry cron. (Period-close behavior.)
-  //  - "direct": settle in-line — CONFIRMED on submit (CP REST mints are
-  //    synchronous; the status cron would only rubber-stamp it a tick later),
-  //    FAILED on error. The status cron never sees the op, so NO confirmation
+  //  - "direct": settle in-line — CONFIRMED once the bundler accepted the
+  //    userop, FAILED when nothing was submitted (an unknown outcome stays
+  //    PENDING with its hash for the status cron). The status cron never sees the op, so NO confirmation
   //    email goes out (manual runs don't email members yet), and a FAILED op
   //    puts the member back in the "ready to allocate" list for another try.
   settlement: "cron" | "direct";
@@ -220,52 +219,59 @@ export async function executeAllocationMint(args: {
 
   if (!op) return { created: false, submitted: false, opId: null };
 
-  try {
-    const cp = getCitizenPayClient(fund);
-    const result = await cp.submitMint({
-      fundCitizenPayId: fund.citizenPayFundId,
-      toAccount: plan.account,
-      amount: plan.amount.toString(),
-      reference: op.id,
-    });
-    await prisma.tokenOperation.update({
-      where: { id: op.id },
-      data:
-        args.settlement === "direct"
-          ? {
-              txHash: result.txHash,
-              status: "CONFIRMED",
-              confirmedAt: new Date(),
-            }
-          : { txHash: result.txHash },
-    });
-    // CP's top-up endpoint submits a UserOp and returns the userOp hash, NOT
-    // the on-chain settlement tx hash the transfer history is keyed by — so
-    // annotating it directly would be invisible. Resolve via the bundler (or
-    // queue a pending annotation for the annotation-resolve cron).
-    await resolveOrEnqueueAnnotation({
-      fundId: fund.id,
-      chainId: fund.tokenChainId,
-      userOpHash: result.txHash,
-      kind: args.trigger,
-      note: args.note ?? null,
-      trigger: args.trigger,
-      triggeredByUserId: args.triggeredByUserId ?? null,
-      waitMs: args.annotationWaitMs,
-    });
-    return { created: true, submitted: true, opId: op.id };
-  } catch (e) {
-    console.error("[allocation-run] submitMint failed", op.id, e);
+  const outcome = await submitOperationMint(fund, {
+    id: op.id,
+    account: plan.account,
+    amount: plan.amount,
+  });
+
+  if (outcome.kind === "not-submitted") {
+    console.error("[allocation-run] mint not submitted", op.id, outcome.error);
     if (args.settlement === "direct") {
       // Surface the failure: FAILED ops don't block the member from a fresh
       // attempt (the candidate filter ignores them) and don't get picked up
       // by the mint-retry cron (which only resubmits PENDING ops).
       await prisma.tokenOperation.update({
         where: { id: op.id },
-        data: { status: "FAILED", errorMessage: String(e) },
+        data: { status: "FAILED", errorMessage: outcome.error },
       });
     }
-    // "cron": op stays PENDING with no txHash — the mint-retry cron resubmits.
+    // "cron": op stays PENDING with no hash — the mint-retry cron resubmits.
     return { created: true, submitted: false, opId: op.id };
   }
+
+  if (outcome.kind === "unknown") {
+    // May still land: never FAILED (that would let the member be minted
+    // again). The hash is on the op; the operation-status cron settles it.
+    console.error("[allocation-run] mint outcome unknown", op.id, outcome.error);
+    return { created: true, submitted: false, opId: op.id };
+  }
+
+  if (args.settlement === "direct") {
+    // Accepted by the bundler. A manual run marks it done right away so the
+    // admin sees it allocated (and no member email goes out, as before); the
+    // userop hash stays on the op for the reconcile action to verify.
+    await prisma.tokenOperation.update({
+      where: { id: op.id },
+      data: { status: "CONFIRMED", confirmedAt: new Date() },
+    });
+  }
+  // The stored hash is the userop hash, not the settlement tx the transfer
+  // history is keyed by — resolve via the bundler (or queue a pending
+  // annotation for the annotation-resolve cron).
+  try {
+    await resolveOrEnqueueAnnotation({
+      fundId: fund.id,
+      chainId: fund.tokenChainId,
+      userOpHash: outcome.userOpHash,
+      kind: args.trigger,
+      note: args.note ?? null,
+      trigger: args.trigger,
+      triggeredByUserId: args.triggeredByUserId ?? null,
+      waitMs: args.annotationWaitMs,
+    });
+  } catch (e) {
+    console.error("[allocation-run] annotation failed", op.id, e);
+  }
+  return { created: true, submitted: true, opId: op.id };
 }

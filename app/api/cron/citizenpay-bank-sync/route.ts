@@ -2,6 +2,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { syncFundBankTransactions } from "@/services/bank-sync/ingest";
+import { OPERATION_MINT_FUND_SELECT } from "@/services/token-operations/fund-mint";
 import { sweepCardTopUps } from "@/services/card-topup/settle";
 import { cronGate } from "@/services/cron/guard";
 import { prisma } from "@/services/db/prisma";
@@ -31,7 +32,9 @@ export async function GET(request: NextRequest) {
   const funds = await prisma.fund.findMany({
     where: { citizenPayFundId: { not: null } },
     select: {
-      id: true,
+      // Minter / token columns: PAY_AND_GO deposits mint from the fund's own
+      // minter Safe (services/token-operations/fund-mint.ts).
+      ...OPERATION_MINT_FUND_SELECT,
       name: true,
       citizenPayFundId: true,
       citizenPayApiKeyId: true,
@@ -52,19 +55,8 @@ export async function GET(request: NextRequest) {
     if (!f.citizenPayFundId) continue;
     try {
       const stats = await syncFundBankTransactions({
-        id: f.id,
-        name: f.name,
+        ...f,
         citizenPayFundId: f.citizenPayFundId,
-        citizenPayApiKeyId: f.citizenPayApiKeyId,
-        citizenPayApiKeyEnc: f.citizenPayApiKeyEnc,
-        tokenChainId: f.tokenChainId,
-        citizenPayLastSyncedAt: f.citizenPayLastSyncedAt,
-        allocationMode: f.allocationMode,
-        allocationCutoffDay: f.allocationCutoffDay,
-        confirmationEmailsPausedAt: f.confirmationEmailsPausedAt,
-        primaryColor: f.primaryColor,
-        logoUrl: f.logoUrl,
-        senderEmail: f.senderEmail,
       });
       results[f.id] = stats;
     } catch (e) {

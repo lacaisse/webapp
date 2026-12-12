@@ -16,7 +16,8 @@ type Op = {
   account: string;
   amount: string;
   cardTopUpId: string | null;
-  fund: { id: string; citizenPayFundId: string; citizenPayApiKeyId: null; citizenPayApiKeyEnc: null };
+  submittedAt: Date;
+  fund: { id: string; tokenDecimals: number };
 };
 const ops = vi.hoisted(() => [] as Op[]);
 
@@ -30,6 +31,8 @@ const prisma = vi.hoisted(() => ({
         if ("txHash" in where && where.txHash === null && op.txHash !== null) return false;
         const topUp = where.cardTopUp as { is: null } | undefined;
         if (topUp && topUp.is === null && op.cardTopUpId !== null) return false;
+        const age = where.submittedAt as { lt: Date } | undefined;
+        if (age && !(op.submittedAt < age.lt)) return false;
         return true;
       }),
     ),
@@ -38,24 +41,32 @@ const prisma = vi.hoisted(() => ({
 }));
 vi.mock("@/services/db/prisma", () => ({ prisma }));
 
-const cp = vi.hoisted(() => ({ submitMint: vi.fn() }));
-vi.mock("@/services/citizenpay/client", () => ({ getCitizenPayClient: () => cp }));
+// The retry mints from the fund's own minter Safe (fund-mint.ts), never
+// through Citizen Pay's top-up endpoint.
+const userop = vi.hoisted(() => ({ submitMintToken: vi.fn() }));
+vi.mock("@/services/token/userop", () => ({
+  submitMintToken: userop.submitMintToken,
+  attemptedUserOpHash: () => null,
+  failedBeforeSubmit: () => true,
+  UserOpError: class extends Error {},
+}));
 
 import { retryPendingMints } from "./retry";
 
-const fund = { id: "fund-1", citizenPayFundId: "t-1", citizenPayApiKeyId: null, citizenPayApiKeyEnc: null };
+const fund = { id: "fund-1", tokenDecimals: 6 };
+const old = new Date(Date.now() - 60 * 60_000);
 
 beforeEach(() => {
   vi.clearAllMocks();
   ops.length = 0;
-  cp.submitMint.mockResolvedValue({ txHash: "0xretried" });
+  userop.submitMintToken.mockResolvedValue({ userOpHash: "0xretried" });
 });
 
 describe("retryPendingMints", () => {
   it("skips a card top-up's in-flight mint and retries the others", async () => {
     ops.push(
-      { id: "op-topup", type: "MINT", status: "PENDING", txHash: null, account: "0xa", amount: "12.50", cardTopUpId: "topup-1", fund },
-      { id: "op-tier", type: "MINT", status: "PENDING", txHash: null, account: "0xb", amount: "40.00", cardTopUpId: null, fund },
+      { id: "op-topup", type: "MINT", status: "PENDING", txHash: null, account: "0xa", amount: "12.50", cardTopUpId: "topup-1", submittedAt: old, fund },
+      { id: "op-tier", type: "MINT", status: "PENDING", txHash: null, account: "0xb", amount: "40.00", cardTopUpId: null, submittedAt: old, fund },
     );
     const stats = await retryPendingMints();
 
@@ -65,9 +76,23 @@ describe("retryPendingMints", () => {
       }),
     );
     expect(stats).toEqual({ attempted: 1, submitted: 1, failed: 0 });
-    expect(cp.submitMint).toHaveBeenCalledTimes(1);
-    expect(cp.submitMint).toHaveBeenCalledWith(
-      expect.objectContaining({ reference: "op-tier" }),
+    expect(userop.submitMintToken).toHaveBeenCalledTimes(1);
+    expect(userop.submitMintToken).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "0xb", amount: BigInt(40_000_000) }),
     );
+    expect(prisma.tokenOperation.update).toHaveBeenCalledWith({
+      where: { id: "op-tier" },
+      data: { txHash: "0xretried", userOpHash: "0xretried" },
+    });
+  });
+
+  it("leaves a fresh op to the run that created it", async () => {
+    ops.push({
+      id: "op-fresh", type: "MINT", status: "PENDING", txHash: null, account: "0xc",
+      amount: "10.00", cardTopUpId: null, submittedAt: new Date(), fund,
+    });
+    const stats = await retryPendingMints();
+    expect(stats).toEqual({ attempted: 0, submitted: 0, failed: 0 });
+    expect(userop.submitMintToken).not.toHaveBeenCalled();
   });
 });

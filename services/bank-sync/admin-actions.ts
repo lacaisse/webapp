@@ -370,13 +370,7 @@ export async function attributeBankTransactionAction(input: {
     isAllocationEligible(member.status)
   ) {
     await mintTierAllocation({
-      fund: {
-        id: fund.id,
-        citizenPayFundId: fund.citizenPayFundId,
-        citizenPayApiKeyId: fund.citizenPayApiKeyId,
-        citizenPayApiKeyEnc: fund.citizenPayApiKeyEnc,
-        tokenChainId: fund.tokenChainId,
-      },
+      fund,
       bankTransactionId: tx.id,
       memberId: member.id,
       tierId: member.tierId,
