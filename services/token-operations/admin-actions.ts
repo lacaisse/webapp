@@ -7,12 +7,12 @@ import { z } from "zod";
 import { requireFundRole } from "@/services/auth/dal";
 import { hasRecentAuth } from "@/services/auth/step-up";
 import { REAUTH_REQUIRED, type ReauthRequiredError } from "@/services/auth/step-up-types";
-import { getCitizenPayClient } from "@/services/citizenpay/client";
 import { prisma } from "@/services/db/prisma";
 import { ANNOTATION_TRIGGERS } from "@/services/transaction-annotation/annotate";
 import { resolveOrEnqueueAnnotation } from "@/services/transaction-annotation/pending";
 
 import { burnDirect, mintDirect } from "./direct";
+import { annotatableHash, sendOpMint } from "./fund-mint";
 import { ManualBurnFormSchema, ManualMintFormSchema } from "./schemas";
 
 export type ManualMintResult =
@@ -34,9 +34,10 @@ const ManualMintSchema = z.object({
 
 // Manual mint to a member's primary card. Bypasses tier/bank-sync — used
 // for corrections, ad-hoc top-ups, and migration imports. Creates a PENDING
-// TokenOperation, submits to CP outside the transaction, then stamps the
-// tx hash. If submission fails the row stays PENDING and the polling cron
-// retries via services/token-operations/retry.ts.
+// TokenOperation, submits the mint from the fund's own minter Safe
+// (./fund-mint.ts), then stamps the userOp hash; the status cron confirms it
+// once the Transfer is on chain. If nothing was sent the row stays PENDING and
+// services/token-operations/retry.ts resubmits it.
 
 export async function manualMintAction(input: {
   memberId: string;
@@ -84,31 +85,30 @@ export async function manualMintAction(input: {
     },
   });
 
-  const cp = getCitizenPayClient(fund);
-  try {
-    const submitted = await cp.submitMint({
-      fundCitizenPayId: fund.citizenPayFundId,
-      toAccount: member.primaryCard.account,
-      amount: parsed.data.amount,
-      reference: op.id,
-    });
-    await prisma.tokenOperation.update({
-      where: { id: op.id },
-      data: { txHash: submitted.txHash },
-    });
-    // CP's top-up endpoint returns a userOp hash, not the settlement tx hash
-    // the transfer history is keyed by — resolve it (or queue for the
-    // annotation-resolve cron) so the annotation is visible.
-    await resolveOrEnqueueAnnotation({
-      fundId: fund.id,
-      chainId: fund.tokenChainId,
-      userOpHash: submitted.txHash,
-      kind: ANNOTATION_TRIGGERS.adminManualMint,
-      trigger: ANNOTATION_TRIGGERS.adminManualMint,
-      triggeredByUserId: user.id,
-    });
-  } catch (e) {
-    console.error("[citizenpay] submitMint failed for manual mint", e);
+  const sent = await sendOpMint(
+    { id: op.id, fundId: fund.id, account: member.primaryCard.account, amount: parsed.data.amount },
+    "submit",
+  );
+  if (sent.kind !== "submitted") {
+    console.error("[token-ops] manual mint", sent.kind, op.id, "error" in sent ? sent.error : "");
+  }
+  const userOpHash = annotatableHash(sent);
+  if (userOpHash) {
+    try {
+      // The submit returns a userOp hash, not the settlement tx hash the
+      // transfer history is keyed by — resolve it (or queue for the
+      // annotation-resolve cron) so the annotation is visible.
+      await resolveOrEnqueueAnnotation({
+        fundId: fund.id,
+        chainId: fund.tokenChainId,
+        userOpHash,
+        kind: ANNOTATION_TRIGGERS.adminManualMint,
+        trigger: ANNOTATION_TRIGGERS.adminManualMint,
+        triggeredByUserId: user.id,
+      });
+    } catch (e) {
+      console.error("[token-ops] annotation failed for manual mint", op.id, e);
+    }
   }
 
   revalidatePath(`/members/${member.id}`);
@@ -123,8 +123,8 @@ export async function manualMintAction(input: {
 // Bypasses member/card lookup — used from /token for ad-hoc on-chain
 // corrections, dev/test minting, and any flow where the operator already
 // knows the wallet address. Goes through the UserOp bundler
-// (services/token/userop.ts), NOT CP's REST submitMint, because the
-// recipient may not be a CP-registered card. Creates a TokenOperation
+// (services/token/userop.ts), like every mint now, and the recipient may not
+// be a CP-registered card. Creates a TokenOperation
 // row for audit regardless of outcome.
 //
 // These two are the operator-facing doors only. Internal flows that mint or

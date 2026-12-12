@@ -18,26 +18,6 @@ export type RegisteredCard = {
   status: CardStatus;
 };
 
-export type SubmitMintInput = {
-  fundCitizenPayId: string | null;
-  toAccount: string; // recipient wallet (typically a primary card's account)
-  amount: string; // Decimal as a string, preserved through the API
-  reference?: string; // free-text reference for audit (op id, member id, etc.)
-};
-
-export type SubmittedOperation = {
-  txHash: string;
-  status: "PENDING";
-};
-
-export type OperationStatus = "PENDING" | "CONFIRMED" | "FAILED";
-
-export type OperationStatusResult = {
-  txHash: string;
-  status: OperationStatus;
-  errorMessage?: string;
-};
-
 export type BankTransactionDirection = "INCOMING" | "OUTGOING";
 
 // Bank movement as reported by CitizenPay. `externalId` is CP's stable
@@ -153,10 +133,9 @@ export type CitizenPayProfile = {
   parent: string | null;
 };
 
-// Card-scoped operations against the v2 REST API. Distinct from
-// `submitMint` (which is the legacy address-based mint shim that will be
-// replaced by the bundler-based flow). Top-up and withdraw target a
-// specific card by serial — they're what the admin Cards UI invokes.
+// Card-scoped operations against the v2 REST API (Citizen Pay moves the
+// tokens with its own keys). La Caisse's member mints do NOT use these: they
+// go through the fund's own minter Safe (services/token-operations/fund-mint.ts).
 export type CardOperationInput = {
   serialNumber: string;
   amount: string; // Decimal as a string; converted to cents at the adapter

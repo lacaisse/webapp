@@ -22,6 +22,7 @@ import {
   sendMemberInvited,
 } from "@/services/email/transactional";
 import { ANNOTATION_TRIGGERS } from "@/services/transaction-annotation/annotate";
+import { annotatableHash, sendOpMint } from "@/services/token-operations/fund-mint";
 import { resolveOrEnqueueAnnotation } from "@/services/transaction-annotation/pending";
 import { isMemberDeletable } from "./eligibility";
 import { BuiltinSignupSchema } from "./schema";
@@ -130,7 +131,6 @@ export async function activateMemberAction(input: {
     { fundName: fund.name } as never,
   );
 
-  const cp = getCitizenPayClient(fund);
   const holderName = `${member.firstName} ${member.lastName}`.trim();
 
   const tx = await prisma.$transaction(async (tx) => {
@@ -212,35 +212,41 @@ export async function activateMemberAction(input: {
   scheduleCardHolderNamePublish(fund, card.id);
   scheduleCardHolderSync(card.id);
 
-  // Submit the referral mint to CitizenPay outside the transaction. On
-  // success we stamp the tx hash; on failure the op stays PENDING and the
-  // polling job retries.
+  // Submit the referral mint outside the transaction, from the fund's own
+  // minter Safe (services/token-operations/fund-mint.ts). On success we stamp
+  // the userOp hash (the status cron confirms it once the Transfer is on
+  // chain); when nothing was sent the op stays PENDING for the retry cron.
   if (tx.referralOpId && referral?.sponsor.primaryCard?.account) {
-    try {
-      const submitted = await cp.submitMint({
-        fundCitizenPayId: fund.citizenPayFundId,
-        toAccount: referral.sponsor.primaryCard.account,
-        amount: fund.referralBonusAmount!.toString(),
-        reference: tx.referralOpId,
-      });
-      await prisma.tokenOperation.update({
-        where: { id: tx.referralOpId },
-        data: { txHash: submitted.txHash },
-      });
-      // Reward mint fired by this admin's activation of the referee. CP's
-      // submitMint returns a userOp hash, not the settlement tx hash —
-      // resolve it (or queue for the annotation-resolve cron) so the
-      // annotation matches the transfer history.
-      await resolveOrEnqueueAnnotation({
+    const sent = await sendOpMint(
+      {
+        id: tx.referralOpId,
         fundId: fund.id,
-        chainId: fund.tokenChainId,
-        userOpHash: submitted.txHash,
-        kind: ANNOTATION_TRIGGERS.referralReward,
-        trigger: ANNOTATION_TRIGGERS.referralReward,
-        triggeredByUserId: user.id,
-      });
-    } catch (e) {
-      console.error("[citizenpay] submitMint failed for referral reward", e);
+        account: referral.sponsor.primaryCard.account,
+        amount: fund.referralBonusAmount!,
+      },
+      "submit",
+    );
+    if (sent.kind !== "submitted") {
+      console.error("[referral] reward mint", sent.kind, tx.referralOpId, "error" in sent ? sent.error : "");
+    }
+    const userOpHash = annotatableHash(sent);
+    if (userOpHash) {
+      try {
+        // Reward mint fired by this admin's activation of the referee. The
+        // submit returns a userOp hash, not the settlement tx hash — resolve
+        // it (or queue for the annotation-resolve cron) so the annotation
+        // matches the transfer history.
+        await resolveOrEnqueueAnnotation({
+          fundId: fund.id,
+          chainId: fund.tokenChainId,
+          userOpHash,
+          kind: ANNOTATION_TRIGGERS.referralReward,
+          trigger: ANNOTATION_TRIGGERS.referralReward,
+          triggeredByUserId: user.id,
+        });
+      } catch (e) {
+        console.error("[referral] annotation failed for referral reward", e);
+      }
     }
   }
 

@@ -30,7 +30,7 @@ vi.mock("@/services/card/publish-holder-name", () => publish);
 const holderSync = vi.hoisted(() => ({ scheduleCardHolderSync: vi.fn() }));
 vi.mock("@/services/card/holder-sync", () => holderSync);
 
-const cp = vi.hoisted(() => ({ registerCard: vi.fn(), submitMint: vi.fn() }));
+const cp = vi.hoisted(() => ({ registerCard: vi.fn() }));
 vi.mock("@/services/citizenpay/client", () => ({ getCitizenPayClient: () => cp }));
 vi.mock("@/services/card/notify", () => ({
   dispatchCardAssignedEmail: vi.fn(),
