@@ -707,7 +707,8 @@
           "ownersMissing": "Sommige huidige ondertekenaars bestaan niet op Celo. Zonder hen zijn er te weinig ondertekenaars om iets goed te keuren en zou de rekening vastzitten. Wijzig de ondertekenaars op Gnosis en probeer het opnieuw. Er is niets aangemaakt en er is geen geld verplaatst.",
           "config": "Deze rekening heeft op Gnosis een niet-standaard configuratie en kan daarom niet op Celo worden geactiveerd. Er is niets aangemaakt en er is geen geld verplaatst. Neem contact op met support.",
           "ownerChangeOpen": "Er staat op Gnosis nog een wijziging van ondertekenaars open. Rond ze af of trek ze in en activeer daarna de rekening op Celo.",
-          "limit": "De limiet voor rekeningen op Celo of activeringspogingen is bereikt. Neem contact op met support."
+          "limit": "De limiet voor rekeningen op Celo of activeringspogingen is bereikt. Neem contact op met support.",
+          "taken": "Iemand met de sleutels van de oorspronkelijke ondertekenaars heeft dit adres op Celo al gebruikt, dus La Caisse kan er niet voor instaan. Stuur er geen geld naartoe. De rekening op Gnosis blijft onaangetast. Neem contact op met support."
         },
         "missingOnCelo": "Deze ondertekenaar bestaat niet op Celo en kan daar niet goedkeuren.",
         "action": {
@@ -769,6 +770,7 @@
         "founders_unavailable": "Te weinig oorspronkelijke ondertekenaars kunnen goedkeuren. Er is niets aangemaakt op Celo en er is geen geld verplaatst.",
         "activation_stale": "De ondertekenaars op Gnosis zijn intussen gewijzigd, dus er is niets verstuurd. Begin de activering opnieuw.",
         "relayer_no_gas": "De relayer van La Caisse heeft niet genoeg CELO om de netwerkkosten te betalen. Stuur CELO naar zijn adres (op de pagina Rekeningen) en probeer het opnieuw.",
+        "celo_address_taken": "Iemand met de sleutels van de oorspronkelijke ondertekenaars heeft dit adres op Celo al gebruikt. Stuur er geen geld naartoe; de rekening op Gnosis blijft onaangetast. Neem contact op met support.",
         "unknown": "Er ging iets mis. Probeer het opnieuw.",
         "tokenNotEnabled": "Deze token is niet ingeschakeld voor dit fonds (Instellingen → Token).",
         "nameRequired": "Voer een naam in.",

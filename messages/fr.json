@@ -724,7 +724,8 @@
           "ownersMissing": "Certains signataires actuels n'existent pas sur Celo. Sans eux, il n'y aurait pas assez de signataires pour approuver quoi que ce soit et le compte serait bloqué. Modifiez les signataires sur Gnosis, puis réessayez. Rien n'a été créé et aucun argent n'a bougé.",
           "config": "Ce compte a une configuration non standard sur Gnosis et ne peut donc pas être activé sur Celo. Rien n'a été créé et aucun argent n'a bougé. Contactez le support.",
           "ownerChangeOpen": "Un changement de signataires est encore ouvert sur Gnosis. Terminez-le ou retirez-le, puis activez le compte sur Celo.",
-          "limit": "La limite de comptes sur Celo ou de tentatives d'activation est atteinte. Contactez le support."
+          "limit": "La limite de comptes sur Celo ou de tentatives d'activation est atteinte. Contactez le support.",
+          "taken": "Quelqu'un disposant des clés des signataires d'origine a déjà utilisé cette adresse sur Celo : La Caisse ne peut donc pas s'en porter garante. N'y envoyez pas d'argent. Le compte sur Gnosis n'est pas concerné. Contactez le support."
         },
         "missingOnCelo": "Ce signataire n'existe pas sur Celo et ne pourra pas y approuver.",
         "action": {
@@ -786,6 +787,7 @@
         "founders_unavailable": "Trop peu de signataires d'origine peuvent approuver. Rien n'a été créé sur Celo et aucun argent n'a bougé.",
         "activation_stale": "Les signataires ont changé sur Gnosis entre-temps : rien n'a été envoyé. Recommencez l'activation.",
         "relayer_no_gas": "Le relayeur de La Caisse n'a pas assez de CELO pour payer les frais de réseau. Envoyez des CELO à son adresse (indiquée sur la page Comptes), puis réessayez.",
+        "celo_address_taken": "Quelqu'un disposant des clés des signataires d'origine a déjà utilisé cette adresse sur Celo. N'y envoyez pas d'argent ; le compte sur Gnosis n'est pas concerné. Contactez le support.",
         "unknown": "Une erreur s'est produite. Réessayez.",
         "tokenNotEnabled": "Ce jeton n'est pas activé pour cette caisse (Paramètres → Jeton).",
         "nameRequired": "Saisissez un nom.",

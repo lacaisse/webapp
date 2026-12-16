@@ -5,7 +5,8 @@
 // null, { in }, { not }, { lt }, { gt }, and a nested `safe: {...}` filter.
 // Also OR: [...]. Data: plain values and { increment }. Uniques that matter here raise P2002.
 // Deleting a FundSafe cascades to its transactions, signatures and owners.
-// $transaction(fn) rolls every table back when fn throws.
+// $transaction(fn) undoes its own writes when fn throws, and models
+// pg_advisory_xact_lock taken with tx.$executeRaw.
 
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
@@ -99,7 +100,9 @@ export function createActivationFake() {
     }
   }
 
-  function apply(table: Table, row: Row, data: Row) {
+  type Journal = (() => void)[];
+
+  function apply(table: Table, row: Row, data: Row, journal?: Journal) {
     const next = { ...row };
     for (const [k, v] of Object.entries(data)) {
       if (v === undefined) continue;
@@ -108,21 +111,38 @@ export function createActivationFake() {
     }
     if (table === "fundSafe") next.updatedAt = new Date(Math.max(Date.now(), ((row.updatedAt as Date)?.getTime() ?? 0) + 1));
     checkUnique(table, next, row);
+    const before = { ...row };
     Object.assign(row, next);
+    // Undo per column; an increment is taken back as a decrement, so another
+    // transaction's increment of the same row in between is kept (Postgres
+    // would have made it wait on the row lock instead).
+    journal?.push(() => {
+      for (const [k, v] of Object.entries(data)) {
+        if (v === undefined) continue;
+        if (v && typeof v === "object" && "increment" in (v as Row)) row[k] = (row[k] as number) - ((v as Row).increment as number);
+        else row[k] = before[k];
+      }
+      if (table === "fundSafe") row.updatedAt = before.updatedAt;
+    });
   }
 
-  function cascade(safeIds: unknown[]) {
+  function remove(table: Table, gone: Row[], journal?: Journal) {
+    db[table] = db[table].filter((r) => !gone.includes(r));
+    journal?.push(() => db[table].push(...gone));
+  }
+
+  function cascade(safeIds: unknown[], journal?: Journal) {
     const txIds = db.fundSafeTransaction.filter((t) => safeIds.includes(t.safeId)).map((t) => t.id);
-    db.fundSafeSignature = db.fundSafeSignature.filter((s) => !txIds.includes(s.transactionId));
-    db.fundSafeTransaction = db.fundSafeTransaction.filter((t) => !safeIds.includes(t.safeId));
-    db.fundSafeOwner = db.fundSafeOwner.filter((o) => !safeIds.includes(o.safeId));
+    remove("fundSafeSignature", db.fundSafeSignature.filter((x) => txIds.includes(x.transactionId)), journal);
+    remove("fundSafeTransaction", db.fundSafeTransaction.filter((t) => safeIds.includes(t.safeId)), journal);
+    remove("fundSafeOwner", db.fundSafeOwner.filter((o) => safeIds.includes(o.safeId)), journal);
   }
 
   const guard = (table: Table, method: string) => {
     if (failOn.has(`${table}.${method}`)) throw new Error(`${table}.${method} failed (test)`);
   };
 
-  function model(table: Table) {
+  function model(table: Table, journal?: Journal) {
     return {
       findFirst: async (a: { where?: Where } = {}) => {
         guard(table, "findFirst");
@@ -147,38 +167,67 @@ export function createActivationFake() {
         const row = { id: `${table}-${++seq}`, ...(DEFAULTS[table]?.() ?? {}), ...a.data };
         checkUnique(table, row);
         db[table].push(row);
+        journal?.push(() => remove(table, [row]));
         return { ...row };
       },
       update: async (a: { where: Where; data: Row }) => {
         const row = db[table].find((r) => matches(table, r, a.where));
         if (!row) throw Object.assign(new Error("not found"), { code: "P2025" });
-        apply(table, row, a.data);
+        apply(table, row, a.data, journal);
         return { ...row };
       },
       updateMany: async (a: { where?: Where; data: Row }) => {
         guard(table, "updateMany");
         const rows = db[table].filter((r) => matches(table, r, a.where));
-        for (const r of rows) apply(table, r, a.data);
+        for (const r of rows) apply(table, r, a.data, journal);
         return { count: rows.length };
       },
       deleteMany: async (a: { where?: Where } = {}) => {
         const gone = db[table].filter((r) => matches(table, r, a.where));
-        db[table] = db[table].filter((r) => !gone.includes(r));
-        if (table === "fundSafe") cascade(gone.map((r) => r.id));
+        remove(table, gone, journal);
+        if (table === "fundSafe") cascade(gone.map((r) => r.id), journal);
         return { count: gone.length };
       },
     };
   }
 
+  // pg_advisory_xact_lock: held by the transaction that took it until it ends.
+  const locks = new Map<string, Promise<void>>();
+  const lockCalls: string[] = [];
+
   const prisma = {
     ...(Object.fromEntries(TABLES.map((t) => [t, model(t)])) as Record<Table, ReturnType<typeof model>>),
+    $executeRaw: async () => {
+      throw new Error("$executeRaw outside a transaction (test fake)");
+    },
+    // Interactive transactions only. A failure undoes this transaction's own
+    // writes (a journal, so concurrent transactions are not disturbed).
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
-      const snapshot = Object.fromEntries(TABLES.map((t) => [t, db[t].map((r) => ({ ...r }))])) as Record<Table, Row[]>;
+      const journal: Journal = [];
+      const releases: (() => void)[] = [];
+      const tx = {
+        ...(Object.fromEntries(TABLES.map((t) => [t, model(t, journal)])) as Record<Table, ReturnType<typeof model>>),
+        $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+          const sql = strings.join("?");
+          if (!/pg_advisory_xact_lock/.test(sql)) throw new Error(`unexpected SQL in test fake: ${sql}`);
+          const key = String(values[0]);
+          lockCalls.push(key);
+          const previous = locks.get(key) ?? Promise.resolve();
+          let release!: () => void;
+          const mine = new Promise<void>((r) => (release = r));
+          locks.set(key, previous.then(() => mine));
+          await previous;
+          releases.push(release);
+          return 1;
+        },
+      };
       try {
-        return await fn(prisma);
+        return await fn(tx);
       } catch (e) {
-        for (const t of TABLES) db[t] = snapshot[t];
+        for (const undo of journal.reverse()) undo();
         throw e;
+      } finally {
+        for (const r of releases) r();
       }
     },
   };
@@ -187,9 +236,12 @@ export function createActivationFake() {
     db,
     prisma,
     failOn,
+    lockCalls,
     reset() {
       for (const t of TABLES) db[t] = [];
       failOn.clear();
+      locks.clear();
+      lockCalls.length = 0;
     },
   };
 }
