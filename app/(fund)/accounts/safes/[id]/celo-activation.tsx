@@ -347,7 +347,7 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
           {statusBlock}
           {view.celoSafeId && (
             <Link href={`/accounts/safes/${view.celoSafeId}`} className={buttonVariants({ variant: "outline", size: "lg" })}>
-              {t("switch.celo")}
+              {t("action.openOnCelo")}
               <ArrowRight aria-hidden />
             </Link>
           )}
@@ -404,7 +404,9 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
             <DialogTitle>
               {confirming === "startAgain" ? t("action.startAgain") : t("action.cancel")}
             </DialogTitle>
-            <DialogDescription>{t("action.cancelConfirm")}</DialogDescription>
+            <DialogDescription>
+              {confirming === "startAgain" ? t("action.startAgainConfirm") : t("action.cancelConfirm")}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setConfirming(null)}>

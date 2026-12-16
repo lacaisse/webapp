@@ -737,6 +737,8 @@
           "retry": "Try again",
           "cancel": "Cancel activation",
           "cancelConfirm": "Cancel this activation? The approvals collected so far are deleted and would have to be given again. The account keeps working on Gnosis as before.",
+          "startAgainConfirm": "Start again? The approvals collected so far are for the previous list of signers and are deleted. The original signers will have to approve again.",
+          "openOnCelo": "Open on Celo",
           "startAgain": "Start again"
         },
         "pair": {
