@@ -427,7 +427,18 @@
         "externalHint": "Signe dans Safe'{Wallet}'.",
         "formerMember": "Ne fait plus partie de l'équipe — pensez à retirer ou remplacer ce signataire.",
         "serverKeyHint": "Signe avec une clé détenue par le serveur de La Caisse. À migrer vers une passkey.",
-        "replacedPasskeyHint": "Cette passkey a été remplacée (appareil perdu). Remplacez-la par la nouvelle."
+        "replacedPasskeyHint": "Cette passkey a été remplacée. Elle reste valable jusqu'à l'exécution du remplacement par la nouvelle.",
+        "externalTitle": "Wallet externe",
+        "heldBy": "Détenu par {name}",
+        "holderUnknown": "Personne détentrice non renseignée",
+        "labelIs": "Libellé : {label}",
+        "swap": {
+          "trigger": "Remplacer",
+          "title": "Remplacer {owner} ?",
+          "description": "Le signataire actuel est remplacé par un nouveau, en une seule transaction.",
+          "current": "Signataire actuel",
+          "confirm": "Proposer le remplacement"
+        }
       },
       "create": {
         "description": "Choisissez qui détient le Safe et combien de signataires doivent approuver chaque transaction.",
@@ -444,7 +455,38 @@
         "addExternal": "Ajouter un signataire externe",
         "removeExternal": "Retirer ce signataire",
         "deployHint": "Le Safe est déployé sur Gnosis par La Caisse, sans frais pour la caisse.",
-        "confirm": "Créer le Safe"
+        "confirm": "Créer le Safe",
+        "review": {
+          "open": "Vérifier",
+          "title": "Vérifiez « {name} » avant de le créer",
+          "intro": "Ces adresses contrôleront le Safe. Vérifiez chacune d'elles.",
+          "team": "Passkey d'équipe",
+          "external": "Wallet externe",
+          "registeredOn": "Clé de signature enregistrée le {date}",
+          "heldBy": "Détenu par {name}",
+          "heldByLabel": "Détenu par {name} · {label}",
+          "thresholdPeople": "{threshold} personnes sur {total} doivent signer chaque transaction.",
+          "thresholdKeys": "{threshold} signataires sur {total} doivent signer chaque transaction. Une même personne détient plusieurs d'entre eux.",
+          "chainCheck": "Après la création, La Caisse vérifie sur la blockchain que le Safe a exactement ces signataires et ce seuil.",
+          "back": "Retour"
+        },
+        "candidatesLoading": "Vérification de la clé de signature…",
+        "candidatesFailed": "Les clés de signature de l'équipe n'ont pas pu être vérifiées.",
+        "retry": "Réessayer",
+        "check": {
+          "address": "Impossible à choisir : l'adresse enregistrée ne correspond pas à la clé de signature. Cette personne doit remplacer sa passkey de signature.",
+          "verifiers": "Impossible à choisir : la clé de signature utilise des réglages de vérification inattendus. Cette personne doit remplacer sa passkey de signature.",
+          "code": "Impossible à choisir : le contrat à cette adresse ne correspond pas à la clé de signature. Cette personne doit remplacer sa passkey de signature."
+        },
+        "externalError": "Signataire externe {index} : {error}",
+        "holder": {
+          "label": "Qui détient ce wallet ?",
+          "pick": "Choisir une personne…",
+          "other": "Quelqu'un d'autre (saisir un nom)",
+          "name": "Nom de la personne",
+          "acknowledge": "J'ai vérifié cette adresse avec {name}, par téléphone ou en personne.",
+          "acknowledgeNoName": "J'ai vérifié cette adresse avec la personne qui la détient, par téléphone ou en personne."
+        }
       },
       "rename": {
         "trigger": "Renommer",
@@ -473,7 +515,8 @@
         "note": "Note (facultatif)",
         "notePlaceholder": "À quoi sert-il ?",
         "confirm": "Proposer",
-        "cardLabel": "Carte de {name}"
+        "cardLabel": "Carte de {name}",
+        "sendsTo": "Envoi vers"
       },
       "proposal": {
         "executed": "Signé et exécuté.",
@@ -627,7 +670,11 @@
           "roundsTwo": "Deux transactions du Safe : la conversion maintenant, puis le mint une fois exécutée.",
           "cost": "Coût de la conversion : environ {percent} %, inclus dans le prix",
           "costTiny": "Coût de la conversion : moins de 0,01 %, inclus dans le prix",
-          "costAmount": " ({amount} {symbol})"
+          "costAmount": " ({amount} {symbol})",
+          "market": "Valeur au cours du marché",
+          "ofMarket": "Minimum en % du marché",
+          "priceAsOf": "Cours du marché : 1 EUR = {rate} USD ({date})",
+          "belowFloor": "Le minimum est inférieur à {floor} % de la valeur au cours du marché : cette conversion serait refusée. Essayez un autre montant ou recotez plus tard."
         },
         "confirm": "Proposer",
         "steps": {
@@ -737,7 +784,7 @@
         "rules_spare_owner": "Gardez au moins un propriétaire de plus que le seuil (récupération après appareil perdu).",
         "rules_one_person": "Les clés d'une seule personne ne doivent pas suffire à atteindre le seuil.",
         "server_key_retired": "Cette clé serveur a été retirée. Signez plutôt avec votre passkey.",
-        "passkey_replaced": "Votre passkey sur ce Safe a été remplacée. Terminez d'abord le remplacement de propriétaire vers la nouvelle.",
+        "passkey_replaced": "La clé de signature d'un signataire a changé depuis la préparation de ce Safe. Créez un nouveau Safe.",
         "passkey_replace_pending": "Une de vos anciennes passkeys possède encore un Safe. Terminez son remplacement avant d'en créer une autre.",
         "passkey_rate_limited": "Trop de passkeys de signature créées aujourd'hui. Réessayez demain.",
         "tx_mismatch": "Cette transaction ne correspond pas à ce qui a été proposé. Elle ne peut être ni signée ni exécutée ; rejetez-la.",
@@ -748,9 +795,10 @@
         "price_refused": "Le prix proposé est trop éloigné du cours du marché. Réessayez plus tard.",
         "conversion_open": "Une conversion est encore en cours sur ce Safe. Terminez-la d'abord.",
         "signing_moved": "Les transactions se signent désormais sur la page de signature. Ouvrez-la depuis la transaction.",
-        "rate_limited": "Trop de tentatives. Patientez un instant et réessayez.",
+        "rate_limited": "Limite atteinte. Réessayez plus tard (le nombre de nouveaux Safes est limité par jour).",
         "holderRequired": "Indiquez qui détient cette clé.",
-        "holderNameTooLong": "Le nom est trop long (80 caractères max.)."
+        "holderNameTooLong": "Le nom est trop long (80 caractères max.).",
+        "acknowledgeRequired": "Confirmez que vous avez vérifié l'adresse avec la personne qui la détient."
       },
       "archived": {
         "title": "Safes archivés",
@@ -764,8 +812,8 @@
       },
       "rules": {
         "rules_spare_owner": "Gardez au moins un propriétaire de plus que le seuil : si un membre perd son appareil, les autres doivent encore atteindre le seuil et pouvoir remplacer sa clé.",
-        "rules_one_person": "Les clés d'une seule personne ne doivent pas suffire à atteindre le seuil : augmentez le seuil ou ajoutez un propriétaire.",
-        "why": "Une passkey vit sur l'appareil d'une personne. Pour se remettre d'un appareil perdu, le Safe garde un propriétaire de plus que son seuil, et personne ne peut atteindre le seuil seul."
+        "rules_one_person": "Les clés d'une seule personne ne doivent pas suffire à atteindre le seuil : augmentez le seuil ou ajoutez un signataire.",
+        "why": "Une passkey vit sur l'appareil d'une personne : le Safe garde donc un signataire de plus que son seuil, et le seuil dépasse ce qu'une seule personne détient. La Caisse compte les personnes d'après ce qui est saisi ici : elle ne peut pas vérifier qui détient réellement un wallet externe."
       },
       "passkey": {
         "noHandle": "Vous n'avez pas de passkey de signature pour cette caisse.",
@@ -773,7 +821,7 @@
         "registerTitle": "Créer votre passkey de signature",
         "replaceTitle": "Remplacer votre passkey de signature",
         "registerDescription": "Votre clé pour signer les transactions des Safes de cette caisse. Elle est créée sur cet appareil et ne le quitte jamais.",
-        "replaceDescription": "Appareil perdu ou compromis ? Créez une nouvelle passkey de signature. Chaque Safe que vous possédez avec l'ancienne demandera ensuite un remplacement de propriétaire, signé par les autres.",
+        "replaceDescription": "Appareil perdu ou compromis ? Créez une nouvelle passkey de signature. L'ancienne clé reste valable sur chaque Safe qui la liste, jusqu'à ce qu'un remplacement de signataire y soit exécuté.",
         "registeredTitle": "Passkey de signature prête",
         "registeredBody": "Votre adresse de propriétaire de Safe (un petit contrat qui vérifie les signatures de votre passkey) :",
         "backedUpHint": "Cette passkey est synchronisée avec votre gestionnaire de mots de passe ou la sauvegarde de votre compte : un nouvel appareil la récupère.",
@@ -783,7 +831,7 @@
         "explainOwnKey": "La clé privée est créée et gardée par votre appareil (Touch ID, Face ID, Windows Hello, une clé de sécurité…). La Caisse ne la détient jamais.",
         "explainPerFund": "C'est une clé de signature dédiée à cette caisse — pas votre passkey de connexion. Votre appareil l'affiche comme « Signing key · caisse · e-mail ».",
         "explainBackup": "Préférez une passkey qui se synchronise (trousseau iCloud, gestionnaire Google…) : une passkey liée à un seul appareil est perdue avec lui.",
-        "explainReplace": "Votre passkey précédente n'est plus proposée ici ; les Safes qu'elle possède affichent une étape « migrer vers la passkey » jusqu'à l'exécution du remplacement.",
+        "explainReplace": "Votre ancienne passkey reste valable sur les Safes qui la listent encore, jusqu'à l'exécution du remplacement. Ces Safes affichent une étape « migrer vers la passkey ».",
         "waiting": "En attente de votre appareil…",
         "registerConfirm": "Créer la passkey",
         "replaceConfirm": "Créer une nouvelle passkey",
@@ -797,12 +845,19 @@
         "registeredOn": "Enregistrée le {date}",
         "lastUsed": "dernière utilisation {date}",
         "notDeployedHint": "Le contrat de propriétaire n'est pas encore sur la chaîne ; il est nécessaire avant qu'un Safe puisse vous lister.",
-        "staleOwners": "{count, plural, one {# Safe liste encore} other {# Safes listent encore}} une de vos anciennes clés comme propriétaire. Ouvrez chacun pour proposer le remplacement :",
+        "staleOwners": "{count, plural, one {# Safe liste encore} other {# Safes listent encore}} une de vos anciennes clés. Elle reste valable jusqu'au remplacement. Ouvrez chaque Safe pour le proposer :",
         "none": "Vous n'avez pas encore de passkey de signature pour cette caisse. Il en faut une pour posséder un Safe.",
         "memberReady": "Passkey de signature prête",
         "memberNotDeployed": "Passkey enregistrée, contrat de propriétaire pas encore déployé",
         "memberMissing": "Pas encore de passkey de signature",
-        "deviceOnlyOwnerHint": "Passkey liée à un seul appareil : demandez-lui d'ajouter une sauvegarde, sinon les autres devront le ou la réintégrer après un appareil perdu."
+        "deviceOnlyOwnerHint": "Passkey liée à un seul appareil : demandez-lui d'ajouter une sauvegarde, sinon les autres devront le ou la réintégrer après un appareil perdu.",
+        "explainWebsite": "La clé est liée au site de cette caisse. Si l'appareil est perdu, les autres signataires devront la remplacer par une nouvelle.",
+        "quorumTitle": "À vérifier avant de remplacer",
+        "quorumBody": "Sans votre ancienne clé, ces Safes ont moins de clés utilisables que leur seuil :",
+        "quorumSafe": "{name} : {usable} restante(s), {threshold} requises",
+        "quorumConsequence": "Si l'ancien appareil est perdu, ils ne pourront plus rien signer, pas même le remplacement.",
+        "quorumConfirm": "J'ai compris et je veux remplacer ma clé.",
+        "quorumLoading": "Vérification de vos Safes…"
       },
       "migration": {
         "title": "Migrer vers les passkeys",
