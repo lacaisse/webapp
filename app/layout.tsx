@@ -2,6 +2,7 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import localFont from "next/font/local";
+import { headers } from "next/headers";
 import { NextIntlClientProvider } from "next-intl";
 import { DEFAULT_LOCALE } from "@/services/i18n/config";
 import { HtmlLang } from "./html-lang";
@@ -36,14 +37,22 @@ export const viewport: Viewport = {
   themeColor: "#c46a4a",
 };
 
-export default function RootLayout({
+// The Content-Security-Policy (lib/csp.ts, set by proxy.ts) trusts scripts by
+// a per-request nonce, which Next can only stamp on a page rendered for that
+// request: a prerendered shell carries no nonce and would not hydrate. So the
+// root reads the request before anything renders, which makes every page
+// request-bound, and `instant = false` tells the instant-navigation check that
+// this blocking root is intended. Price: no static shells.
+export const instant = false;
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // `lang` ships as the build-time default in the static shell (Cache
-  // Components can't read the locale cookie at prerender) and is corrected to
-  // the user's locale on the client by <HtmlLang />.
+  await headers();
+  // `lang` ships as the default locale and is corrected to the user's locale
+  // on the client by <HtmlLang />.
   return (
     <html
       lang={DEFAULT_LOCALE}

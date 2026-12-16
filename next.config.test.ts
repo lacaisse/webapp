@@ -36,3 +36,15 @@ describe("next.config", () => {
     expect(JSON.stringify(rest)).toBe(JSON.stringify(plain));
   });
 });
+
+describe("next.config headers", () => {
+  it("applies the security headers to every path", async () => {
+    const config = await loadConfig();
+    const rules = await (config.headers as () => Promise<{ source: string; headers: { key: string }[] }[]>)();
+    expect(rules).toHaveLength(1);
+    expect(rules[0].source).toBe("/:path*");
+    expect(rules[0].headers.map((h) => h.key)).toEqual(
+      expect.arrayContaining(["X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy"]),
+    );
+  });
+});

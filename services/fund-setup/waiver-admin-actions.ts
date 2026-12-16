@@ -16,7 +16,8 @@ import {
   WAIVER_MAX_USES_MAX,
   type CreateWaiverCodeInput,
 } from "./schema";
-import { formatWaiverCode, generateWaiverCode } from "./waiver-codes";
+import { generateWaiverCode } from "./waiver-code-generator";
+import { formatWaiverCode } from "./waiver-codes";
 
 // Apex /admin/waivers — platform admins (User.globalRole ADMIN) mint and
 // revoke subscription waiver codes. A fund OWNER redeems one on

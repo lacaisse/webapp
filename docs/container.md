@@ -130,6 +130,7 @@ Set by the image (do not put them in a bundle): `NODE_ENV=production`, `HOSTNAME
 | `SAFE_API_KEY` | no | yes | Safe Transaction Service |
 | `SAFE_TX_SERVICE_URL` | no | no | override of the Transaction Service base |
 | `COW_API_URL` | no | no | override of the CoW orderbook base |
+| `CSP_REPORT_ONLY` | no | no | `1` = the script policy is only reported, not enforced (a restart applies it; framing stays enforced) |
 | `GIT_COMMIT_SHA` | no | no | commit shown by the source link (Vercel uses `VERCEL_GIT_COMMIT_SHA`) |
 | `SEED_SYNTHETIC_OK` | seed only | no | must be `1` for `--seed` |
 | `SEED_STAFF_PASSWORD` | no | yes | password of the seeded fund staff (OWNER / OPERATOR); unset = they have none |

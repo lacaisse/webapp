@@ -3,24 +3,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   WAIVER_CODE_ALPHABET,
-  WAIVER_CODE_LENGTH,
   formatWaiverCode,
-  generateWaiverCode,
   isWellFormedWaiverCode,
   normaliseWaiverCode,
   waiverCodeState,
 } from "./waiver-codes";
 
-describe("generateWaiverCode", () => {
-  it("is 12 symbols of the alphabet, and not the same twice", () => {
-    const a = generateWaiverCode();
-    const b = generateWaiverCode();
-    expect(a).toHaveLength(WAIVER_CODE_LENGTH);
-    for (const ch of a) expect(WAIVER_CODE_ALPHABET).toContain(ch);
-    expect(isWellFormedWaiverCode(a)).toBe(true);
-    expect(a).not.toBe(b);
-  });
-
+describe("WAIVER_CODE_ALPHABET", () => {
   it("never contains the letters that read like digits", () => {
     expect(WAIVER_CODE_ALPHABET).not.toMatch(/[ILOU]/);
     expect(WAIVER_CODE_ALPHABET).toHaveLength(32);
@@ -34,11 +23,6 @@ describe("normaliseWaiverCode", () => {
 
   it("maps O to 0 and I / L to 1", () => {
     expect(normaliseWaiverCode("oil-OIL")).toBe("011011");
-  });
-
-  it("survives the formatted spelling round trip", () => {
-    const code = generateWaiverCode();
-    expect(normaliseWaiverCode(formatWaiverCode(code))).toBe(code);
   });
 });
 

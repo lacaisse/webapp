@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import { securityHeaders } from "./lib/csp";
 
 const nextConfig: NextConfig = {
   // Cache Components: data fetching is excluded from prerenders unless wrapped
@@ -22,6 +23,12 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/cards/[id]/onboarding-letter": ["./app/fonts/Geist-*.ttf"],
     "/(fund)/settings": ["./app/fonts/Geist-*.ttf"],
+  },
+
+  // Security headers on every response, static files included. The
+  // Content-Security-Policy is per request and comes from proxy.ts.
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders(process.env.NODE_ENV) }];
   },
 };
 

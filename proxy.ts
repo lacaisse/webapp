@@ -8,6 +8,13 @@ import {
   LOCALE_COOKIE_OPTIONS,
   langParamRedirect,
 } from "@/services/i18n/lang-param";
+import {
+  CSP_RESPONSE_HEADERS,
+  cspHeaders,
+  cspReportOnly,
+  createNonce,
+  scriptPolicy,
+} from "@/lib/csp";
 
 // Next 16 renamed `middleware.ts` to `proxy.ts` (function `proxy`).
 // Two responsibilities:
@@ -17,8 +24,9 @@ import {
 //      domain). Forwarded as `x-host-type`.
 //   2. For `fund` hosts, forward `x-fund-id` / `x-fund-domain` so app code
 //      doesn't re-parse Host. Read via services/fund/server.ts.
-//   3. Emit the `frame-ancestors` CSP for the fund's embeddable widgets
-//      (`/embed/*`), from the allowlist the same fund lookup already returns.
+//   3. Emit the Content-Security-Policy (lib/csp.ts): a per-request script
+//      nonce, and `frame-ancestors` — for the fund's embeddable widgets
+//      (`/embed/*`) from the allowlist the same fund lookup already returns.
 //   4. Turn a `?lang=<locale>` on a GET/HEAD into the `locale` cookie plus a
 //      redirect to the same URL without it (services/i18n/lang-param.ts).
 //
@@ -33,7 +41,8 @@ import {
 const AUTH_SUBDOMAIN = "auth";
 // Hosts that are NEVER funds — reserved infra subdomains. Treated as apex
 // for routing purposes (app code can still 404 on a per-route basis).
-const RESERVED_HOSTS = new Set(["www", "api", "admin", "app"]);
+// Keep in step with services/fund/schema.ts (names a fund may not take).
+const RESERVED_HOSTS = new Set(["www", "api", "admin", "app", "sign"]);
 
 // Member login pages (app/(fund-member), plan "Bread card-holder voting").
 // On a fund host that opted in (`Fund.memberLoginEnabled`) these public
@@ -71,6 +80,31 @@ export async function proxy(request: NextRequest) {
   request.headers.delete("x-host-type");
   request.headers.delete("x-pathname");
   request.headers.delete("x-search");
+  // Next takes the script nonce from the request's CSP header: never let a
+  // client choose it.
+  request.headers.delete("x-nonce");
+  request.headers.delete("content-security-policy");
+  request.headers.delete("content-security-policy-report-only");
+
+  // One nonce per request (lib/csp.ts). The request copy feeds Next's nonce
+  // lookup; the response gets the full policy in `withCsp`, and Next copies
+  // the response's headers into the request it renders too, which is why
+  // `cspHeaders` keeps the nonce in whatever enforced CSP it sends.
+  const nonce = createNonce();
+  const dev = process.env.NODE_ENV === "development";
+  request.headers.set("content-security-policy", scriptPolicy({ nonce, dev }));
+  const withCsp = (response: NextResponse, frameAncestors: string[] = ["'self'"]) => {
+    const headers = cspHeaders({
+      nonce,
+      dev,
+      profile: "app",
+      frameAncestors,
+      reportOnly: cspReportOnly(),
+    }).response;
+    for (const name of CSP_RESPONSE_HEADERS) response.headers.delete(name);
+    for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
+    return response;
+  };
 
   // Forward the request path so DAL helpers (requireUser) can build a
   // return_to without re-parsing the URL.
@@ -86,9 +120,7 @@ export async function proxy(request: NextRequest) {
   // never wait on, or fail with, the fund lookup — `/api/health` must answer
   // without the database. No `?lang=` redirect either.
   if (isPlatformPath(request.nextUrl.pathname)) {
-    const response = NextResponse.next({ request });
-    response.headers.set("Content-Security-Policy", "frame-ancestors 'self'");
-    return response;
+    return withCsp(NextResponse.next({ request }));
   }
 
   // `?lang=` from another origin (the Citizen Pay wallet's "Add funds" link):
@@ -108,8 +140,7 @@ export async function proxy(request: NextRequest) {
         langRedirect.locale,
         LOCALE_COOKIE_OPTIONS,
       );
-      redirect.headers.set("Content-Security-Policy", "frame-ancestors 'self'");
-      return redirect;
+      return withCsp(redirect);
     }
   }
 
@@ -194,25 +225,25 @@ export async function proxy(request: NextRequest) {
   // that grammar is ever widened, revisit this line.
   const path = request.nextUrl.pathname;
   if (hostType === "fund" && (path === "/embed" || path.startsWith("/embed/"))) {
-    const sources = ["'self'", ...embedAllowedDomains].join(" ");
-    response.headers.set("Content-Security-Policy", `frame-ancestors ${sources}`);
-  } else {
-    // Everything that is NOT a widget must not be framable by anyone else.
-    // The app sent no anti-framing header at all before this, which left the
-    // dashboard open to clickjacking: an attacker could load it invisibly over
-    // their own page and have an admin click through a destructive action
-    // without seeing it. `'self'` still permits our own same-origin frames.
-    //
-    // Note this only governs framing — it does not affect direct navigation to
-    // any page, including /embed/* opened top-level.
-    response.headers.set("Content-Security-Policy", "frame-ancestors 'self'");
+    return withCsp(response, ["'self'", ...embedAllowedDomains]);
   }
-
-  return response;
+  // Everything that is NOT a widget must not be framable by anyone else.
+  // The app sent no anti-framing header at all before this, which left the
+  // dashboard open to clickjacking: an attacker could load it invisibly over
+  // their own page and have an admin click through a destructive action
+  // without seeing it. `'self'` still permits our own same-origin frames.
+  //
+  // Note this only governs framing — it does not affect direct navigation to
+  // any page, including /embed/* opened top-level.
+  return withCsp(response);
 }
 
+// Everything but build assets and real static files (public/ and the
+// app/favicon.ico metadata file; proxy.test.ts keeps this list in step with
+// public/): any route — a page, an API route, an image route — must get the
+// x-fund-* stripping and the CSP above.
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static/|_next/image|favicon\\.ico$|(?:file|globe|next|vercel|window)\\.svg$|logo\\.(?:jpg|png)$).*)",
   ],
 };
