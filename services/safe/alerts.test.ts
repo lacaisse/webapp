@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The real sender, template and message files; only the database, Resend,
 // after() and the transaction decoder are replaced.
-import { writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { createTranslator } from "next-intl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -15,6 +16,9 @@ const h = vi.hoisted(() => ({
   inRequest: true,
   failFor: "",
   txStatus: "PENDING",
+  statusReads: 0,
+  // Statuses answered by successive reads, before falling back to txStatus.
+  statuses: [] as string[],
   signatures: 1,
   check: (() => ({})) as () => unknown,
 }));
@@ -124,7 +128,7 @@ vi.mock("@/services/db/prisma", () => {
           operation: 0,
           safeTxHash: HASH,
           summary: { kind: "TOKEN_TRANSFER", amount: "999999", recipientLabel: "STORED" },
-          status: h.txStatus,
+          status: (h.statusReads++, h.statuses.shift() ?? h.txStatus),
           txHash: `0x${"cd".repeat(32)}`,
           conversionId: null,
           safe: { address: SAFE, chainId: 100 },
@@ -164,6 +168,19 @@ async function send(a: SafeAlert) {
   return h.sent.map((m) => m.to).sort();
 }
 
+// Whether a fund-host path resolves to a page.tsx under app/(fund).
+function hasPage(path: string): boolean {
+  let dir = join(import.meta.dirname, "../../app/(fund)");
+  for (const segment of path.split("/").filter(Boolean)) {
+    const next = existsSync(join(dir, segment))
+      ? segment
+      : readdirSync(dir).find((name) => /^\[[^.\]]+\]$/.test(name));
+    if (!next) return false;
+    dir = join(dir, next);
+  }
+  return existsSync(join(dir, "page.tsx"));
+}
+
 const base = { fundId: "f1", safeId: "safe1", actorUserId: "signer" };
 const EVENTS: SafeAlert[] = [
   { ...base, event: "safe_created" },
@@ -186,6 +203,8 @@ beforeEach(() => {
   h.inRequest = true;
   h.failFor = "";
   h.txStatus = "PENDING";
+  h.statusReads = 0;
+  h.statuses = [];
   h.signatures = 1;
   h.check = confirmed;
   locale = "en";
@@ -239,6 +258,62 @@ describe("notifySafe", () => {
     h.signatures = 3;
     h.txStatus = "EXECUTED";
     expect(await send(signed)).toHaveLength(0);
+  });
+
+  describe("a signature while the transaction executes", () => {
+    const signed = () => notifySafe(EVENTS[2]!);
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ["FAILED", 2],
+      ["PENDING", 2],
+      ["EXECUTED", 0],
+    ])("waits for the outcome: %s sends %i", async (outcome, mails) => {
+      h.statuses = ["EXECUTING", "EXECUTING"];
+      h.txStatus = outcome;
+      signed();
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(h.sent).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      await Promise.all(h.pending.splice(0));
+      expect(h.sent).toHaveLength(mails);
+      expect(h.statusReads).toBe(3);
+    });
+
+    it("sends after 20 s when it is still executing", async () => {
+      h.txStatus = "EXECUTING";
+      signed();
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(h.sent).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      await Promise.all(h.pending.splice(0));
+      expect(h.sent).toHaveLength(2);
+      expect(h.statusReads).toBe(5); // the first read and four re-reads
+    });
+
+    it("does not wait outside a request scope", async () => {
+      h.inRequest = false;
+      h.txStatus = "EXECUTING";
+      signed();
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.waitFor(() => expect(h.sent).toHaveLength(2));
+      expect(h.statusReads).toBe(1);
+    });
+  });
+
+  it("links every event to a page that exists", async () => {
+    for (const event of EVENTS) {
+      h.emails.length = 0;
+      await send(event);
+      const link = h.sent[0]!.text.match(/http:\/\/acme\.localhost:3000(\/\S*)/)?.[1];
+      expect(link && hasPage(link), `${event.event}: ${link}`).toBe(true);
+    }
+    expect(hasPage("/accounts/safes")).toBe(false);
   });
 
   it("announces each new owner state once, whoever reports it", async () => {

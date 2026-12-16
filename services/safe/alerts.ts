@@ -54,17 +54,18 @@ export type SafeAlert = { fundId: string; safeId?: string; actorUserId?: string 
 
 export function notifySafe(a: SafeAlert): void {
   const at = new Date();
-  const run = async () => {
+  // `canWait`: only work that runs after the response may pause.
+  const run = async (canWait: boolean) => {
     try {
-      await deliver(a, at);
+      await deliver(a, at, canWait);
     } catch (e) {
       console.error("[safe.alerts] failed", a.event, a.fundId, e);
     }
   };
   try {
-    after(run);
+    after(() => run(true));
   } catch {
-    void run();
+    void run(false);
   }
 }
 
@@ -91,14 +92,14 @@ type TxFacts = {
   tokens: TxContext["tokens"];
 };
 
-async function deliver(a: SafeAlert, at: Date): Promise<void> {
+async function deliver(a: SafeAlert, at: Date, canWait: boolean): Promise<void> {
   const fund = await prisma.fund.findUnique({
     where: { id: a.fundId },
     select: { name: true, domain: true, primaryColor: true, logoUrl: true, timezone: true },
   });
   if (!fund) return;
 
-  const loaded = await loadFacts(a);
+  const loaded = await loadFacts(a, canWait);
   if (!loaded) return;
   const { facts, ref, userIds } = loaded;
 
@@ -140,6 +141,7 @@ async function deliver(a: SafeAlert, at: Date): Promise<void> {
 // the users to tell besides the fund's OWNERs. Null = nothing to send.
 async function loadFacts(
   a: SafeAlert,
+  canWait: boolean,
 ): Promise<{ facts: Facts; ref: string | null; userIds: string[] } | null> {
   const facts: Facts = {
     safe: null,
@@ -186,13 +188,15 @@ async function loadFacts(
     if (!tx) return null;
     ref = a.transactionId;
     if (a.event === "signed") {
-      // The signature that reached the threshold executes at once: the
-      // "executed" notice covers it.
-      if (tx.status === "EXECUTING" || tx.status === "EXECUTED") return null;
+      // Counted before any wait, so a later signature keeps its own notice.
       const count = await prisma.fundSafeSignature.count({
         where: { transactionId: a.transactionId },
       });
       ref = `${a.transactionId}.${count}`;
+      // The signature that reached the threshold executes at once: the
+      // "executed" notice covers it, but only if the execution succeeds.
+      const status = await settledStatus(a.fundId, a.transactionId, tx.status, canWait);
+      if (status === "EXECUTED") return null;
     }
     safeId = tx.safeId;
     const confirmed = await confirm(a.fundId, tx);
@@ -260,6 +264,29 @@ async function loadFacts(
   }
 
   return { facts, ref, userIds };
+}
+
+// Pauses between re-reads of an executing transaction: 20 s in total.
+const EXECUTING_WAITS_MS = [2_000, 3_000, 5_000, 10_000];
+
+async function settledStatus(
+  fundId: string,
+  transactionId: string,
+  status: string,
+  canWait: boolean,
+): Promise<string> {
+  if (!canWait) return status;
+  for (const ms of EXECUTING_WAITS_MS) {
+    if (status !== "EXECUTING") break;
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    const row = await prisma.fundSafeTransaction.findFirst({
+      where: { id: transactionId, safe: { fundId } },
+      select: { status: true },
+    });
+    if (!row) break;
+    status = row.status;
+  }
+  return status;
 }
 
 // "owners_changed" is announced once per new state: the app and the sync may
@@ -517,7 +544,8 @@ async function compose(
     const wallet = walletUrl(safe.chainId, safe.address);
     if (wallet) parts.push(t("link.wallet"), wallet);
   } else {
-    parts.push(t("link.app"), `${base}/accounts/safes`);
+    // Key events have no Safe: the signing-passkey card is on the accounts page.
+    parts.push(t("link.app"), `${base}/accounts`);
   }
   if (event === "executed" && safe && facts.tx?.txHash) {
     parts.push(t("link.explorer"), explorerTxUrl(safe.chainId, facts.tx.txHash));
