@@ -97,6 +97,7 @@ import {
   createSafeAction,
   listSafeSignerCandidatesAction,
   proposeOwnerChangeAction,
+  retryExecutionAction,
   retrySafeDeploymentAction,
   unarchiveSafeAction,
   withdrawProposalAction,
@@ -198,6 +199,15 @@ describe("step-up before writes", () => {
     const input = { safeId: "safe1", change: { kind: "CHANGE_THRESHOLD", threshold: 2 } } as const;
     expect(await proposeOwnerChangeAction(input)).toEqual(REAUTH);
     expect(proposals.proposeOwnerChange).not.toHaveBeenCalled();
+  });
+
+  it("the retries name the acting user, so the core can require an owner", async () => {
+    stepUp.stepUpRequired.mockResolvedValue(null);
+    proposals.retryExecution.mockResolvedValue({ executed: false, txHash: null });
+    await retrySafeDeploymentAction({ safeId: "safe1" });
+    await retryExecutionAction({ safeId: "safe1", transactionId: "tx1" });
+    expect(proposals.retrySafeDeployment).toHaveBeenCalledWith({ fundId: "fund1", safeId: "safe1", userId: "user1" });
+    expect(proposals.retryExecution).toHaveBeenCalledWith({ fundId: "fund1", transactionId: "tx1", userId: "user1" });
   });
 
   it("input errors come before step-up", async () => {

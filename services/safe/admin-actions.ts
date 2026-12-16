@@ -87,7 +87,7 @@ export async function retrySafeDeploymentAction(input: {
   safeId: string;
 }): Promise<SafeActionResult> {
   const t = await getTranslations();
-  const { fund } = await requireFundRole("ADMIN");
+  const { fund, user } = await requireFundRole("ADMIN");
 
   const parsed = SafeIdSchema.safeParse(input);
   if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
@@ -97,7 +97,7 @@ export async function retrySafeDeploymentAction(input: {
   if (stepUp) return stepUp;
 
   try {
-    await retrySafeDeployment({ fundId: fund.id, safeId: parsed.data.safeId });
+    await retrySafeDeployment({ fundId: fund.id, safeId: parsed.data.safeId, userId: user.id });
     revalidateSafe(parsed.data.safeId);
     return { ok: true };
   } catch (e) {
@@ -336,7 +336,7 @@ export async function retryExecutionAction(input: {
   transactionId: string;
 }): Promise<SignActionResult> {
   const t = await getTranslations();
-  const { fund } = await requireFundRole("ADMIN");
+  const { fund, user } = await requireFundRole("ADMIN");
 
   const parsed = SafeTxIdSchema.safeParse(input);
   if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
@@ -348,6 +348,7 @@ export async function retryExecutionAction(input: {
     const res = await retryExecution({
       fundId: fund.id,
       transactionId: parsed.data.transactionId,
+      userId: user.id,
     });
     revalidateSafe(parsed.data.safeId);
     return { ok: true, executed: res.executed, txHash: res.txHash };

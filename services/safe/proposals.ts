@@ -1289,7 +1289,7 @@ async function resolveNewOwner(
 // row after execution (refreshOwners). Display data like the labels.
 type SummaryHolder = { holderUserId: string | null; holderName: string | null };
 function withHolder(summary: SafeTxSummary, holder: SummaryHolder | null): SafeTxSummary {
-  return holder ? ({ ...summary, holder } as unknown as SafeTxSummary) : summary;
+  return holder ? ({ ...summary, holder } as SafeTxSummary) : summary;
 }
 
 export async function proposeOwnerChange(a: {
