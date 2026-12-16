@@ -261,7 +261,7 @@
     },
     "accounts": {
       "title": "Rekeningen",
-      "description": "De rekeningen die de tokens van het fonds bevatten. Elke rekening wordt beheerd met de sleutel van het fonds of met meerdere handtekeningen (een Safe). Bekijk per rekening het saldo en de transactiegeschiedenis.",
+      "description": "De rekeningen die de tokens van het fonds bevatten. Elke rekening wordt bewaard door de server van La Caisse (1 sleutel) of beheerd met meerdere handtekeningen (een Safe). Bekijk per rekening het saldo en de transactiegeschiedenis.",
       "notConnected": "Verbind dit fonds eerst met Citizen Pay om rekeningen aan te maken.",
       "balancesError": "Kon de on-chain saldi niet laden. Probeer het zo opnieuw.",
       "empty": "Nog geen rekeningen. Maak er een aan om te beginnen.",
@@ -275,8 +275,9 @@
         "balance": "Saldo"
       },
       "security": {
-        "fundKey": "Sleutel van het fonds",
-        "safe": "{threshold} {m, plural, one {handtekening} other {handtekeningen}}"
+        "fundKey": "Bewaard door de server van La Caisse (1 sleutel)",
+        "safe": "{threshold} {m, plural, one {handtekening} other {handtekeningen}}",
+        "fundKeyUse": "Voor dagelijks gebruik, niet voor reserves."
       },
       "detail": {
         "back": "Alle rekeningen",
@@ -286,10 +287,10 @@
       "create": {
         "trigger": "Nieuwe rekening",
         "title": "Rekening aanmaken",
-        "description": "Een nieuwe on-chain rekening afgeleid van de sleutel van het fonds.",
+        "description": "Een nieuwe on-chain rekening, bewaard door de server van La Caisse.",
         "securityLabel": "Beveiliging",
-        "securityFundKey": "Sleutel van het fonds",
-        "securityFundKeyHint": "Beheerd met de sleutel van het fonds, zoals de hoofdrekening. Handig voor dagelijks gebruik.",
+        "securityFundKey": "Server van La Caisse (1 sleutel)",
+        "securityFundKeyHint": "Bewaard door de server van La Caisse, zoals de hoofdrekening. Voor dagelijks gebruik, niet voor reserves.",
         "securitySafe": "Meerdere handtekeningen (Safe)",
         "securitySafeHint": "Geld beweegt pas als genoeg ondertekenaars tekenen, bv. 2 van 3. Voor reserves en grotere bedragen.",
         "name": "Naam",
@@ -361,6 +362,12 @@
         "transferFailed": "On-chain overdracht mislukt. Probeer het zo opnieuw.",
         "cannotTransferSource": "Bronrekeningen voor kaarten kunnen niet naar buiten overmaken.",
         "transfersFailed": "Kon de transacties niet laden. Probeer het zo opnieuw."
+      },
+      "reservesHint": "De eigen token van het fonds kan door de uitgever van het fonds worden aangemaakt en verbrand: reserves horen in EURe of xDAI in een Safe.",
+      "relayer": {
+        "summary": "Netwerkkosten: nog {balance} xDAI",
+        "notDeposit": "Dit adres betaalt alleen netwerkkosten. Het is geen stortingsadres.",
+        "explorer": "Bekijken in de explorer"
       }
     },
     "safes": {
@@ -3356,7 +3363,8 @@
       "emailMismatch": "Deze uitnodiging is naar een ander e-mailadres gestuurd.",
       "unverifiedPreexisting": "Dit account bestond al vóór de uitnodiging en het e-mailadres is nooit bevestigd. Stel uw wachtwoord opnieuw in via de aanmeldpagina om het te bevestigen en accepteer de uitnodiging daarna opnieuw.",
       "memberIsSigner": "Deze persoon ondertekent voor {safes}; zonder deze persoon zou de drempel niet meer gehaald kunnen worden. Verwijder de persoon eerst als ondertekenaar van de Safe."
-    }
+    },
+    "adminRoleHint": "Een beheerder kan Safe-transacties voorstellen en ze als eigenaar van de Safe ook ondertekenen."
   },
   "joinTeam": {
     "title": "Lid worden van {fundName}",

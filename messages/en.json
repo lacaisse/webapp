@@ -277,7 +277,7 @@
     },
     "accounts": {
       "title": "Accounts",
-      "description": "Accounts that hold the fund's tokens. Each one is controlled either by the fund's key or by several signatures (a Safe). See each one's balance and transaction history.",
+      "description": "Accounts that hold the fund's tokens. Each one is held by the La Caisse server (1 key) or controlled by several signatures (a Safe). See each one's balance and transaction history.",
       "notConnected": "Connect this fund to Citizen Pay first to create accounts.",
       "balancesError": "Couldn't load on-chain balances. Try again shortly.",
       "empty": "No accounts yet. Create one to get started.",
@@ -291,8 +291,9 @@
         "balance": "Balance"
       },
       "security": {
-        "fundKey": "Fund key",
-        "safe": "{threshold} {m, plural, one {signature} other {signatures}}"
+        "fundKey": "Held by the La Caisse server (1 key)",
+        "safe": "{threshold} {m, plural, one {signature} other {signatures}}",
+        "fundKeyUse": "For day-to-day use, not for reserves."
       },
       "detail": {
         "back": "All accounts",
@@ -302,10 +303,10 @@
       "create": {
         "trigger": "New account",
         "title": "Create account",
-        "description": "A new on-chain account derived from the fund's key.",
+        "description": "A new on-chain account held by the La Caisse server.",
         "securityLabel": "Security",
-        "securityFundKey": "Fund key",
-        "securityFundKeyHint": "Controlled by the fund's key, like the main account. Quick for day-to-day use.",
+        "securityFundKey": "La Caisse server (1 key)",
+        "securityFundKeyHint": "Held by the La Caisse server, like the main account. For day-to-day use, not for reserves.",
         "securitySafe": "Several signatures (Safe)",
         "securitySafeHint": "Money only moves when enough owners sign, e.g. 2 of 3. For reserves and larger sums.",
         "name": "Name",
@@ -377,6 +378,12 @@
         "transferFailed": "On-chain transfer failed. Try again shortly.",
         "cannotTransferSource": "Card-source accounts can't transfer out.",
         "transfersFailed": "Couldn't load transactions. Try again shortly."
+      },
+      "reservesHint": "The fund's own token can be created and burned by the fund's minter, so reserves belong in EURe or xDAI in a Safe.",
+      "relayer": {
+        "summary": "Network fees: {balance} xDAI left",
+        "notDeposit": "This address pays network fees only. It is not a deposit address.",
+        "explorer": "View on the explorer"
       }
     },
     "safes": {
@@ -3424,7 +3431,8 @@
       "emailMismatch": "This invitation was sent to a different email address.",
       "unverifiedPreexisting": "This account existed before the invitation and its email address was never confirmed. Reset your password from the sign-in page to confirm it, then accept the invitation again.",
       "memberIsSigner": "This person signs for {safes}, and without them the signature threshold could no longer be reached. Remove them from the Safe's owners first."
-    }
+    },
+    "adminRoleHint": "An admin can propose Safe transactions and, as an owner of the Safe, sign them."
   },
   "joinTeam": {
     "title": "Join {fundName}",
