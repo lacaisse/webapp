@@ -136,7 +136,7 @@ function rpcUrl(chainId: number): string {
   }
   let local: string | null;
   try {
-    local = localChainRpcUrl();
+    local = localChainRpcUrl(chainId);
   } catch (e) {
     throw new SafeError("config", (e as Error).message);
   }

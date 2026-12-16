@@ -37,6 +37,15 @@ describe("localChainRpcUrl", () => {
     }
   });
 
+  it("with LOCAL_CHAIN_ID, applies to that chain only", () => {
+    vi.stubEnv("LOCAL_CHAIN_RPC_URL", "http://127.0.0.1:8551");
+    vi.stubEnv("LOCAL_CHAIN_ID", "42220");
+    expect(localChainRpcUrl(42220)).toBe("http://127.0.0.1:8551/");
+    expect(localChainRpcUrl(100)).toBeNull();
+    vi.stubEnv("LOCAL_CHAIN_ID", "gnosis");
+    expect(() => localChainRpcUrl(100)).toThrow();
+  });
+
   it("replaces the Alchemy endpoint in alchemyRpc", async () => {
     vi.stubEnv("LOCAL_CHAIN_RPC_URL", "http://127.0.0.1:8551");
     vi.stubEnv("ALCHEMY_API_KEY", "");
