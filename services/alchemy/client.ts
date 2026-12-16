@@ -24,6 +24,32 @@ export function alchemyNetwork(chainId: number): string | null {
   return ALCHEMY_NETWORK[chainId] ?? null;
 }
 
+/**
+ * `LOCAL_CHAIN_RPC_URL` points every RPC client (this one and the Safe
+ * relayer) at a local node, e.g. a forked chain for end-to-end tests.
+ * Accepted only as http://127.0.0.1[:port] or http://localhost[:port];
+ * any other value is a configuration error. Unset = Alchemy.
+ */
+export function localChainRpcUrl(): string | null {
+  const raw = process.env.LOCAL_CHAIN_RPC_URL?.trim();
+  if (!raw) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("LOCAL_CHAIN_RPC_URL is not a URL");
+  }
+  if (
+    url.protocol !== "http:" ||
+    (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") ||
+    url.username !== "" ||
+    url.password !== ""
+  ) {
+    throw new Error("LOCAL_CHAIN_RPC_URL must be http://127.0.0.1 or http://localhost");
+  }
+  return url.toString();
+}
+
 function requireApiKey(): string {
   const key = process.env.ALCHEMY_API_KEY;
   if (!key) {
@@ -46,7 +72,7 @@ export async function alchemyRpc<T>(
   method: string,
   params: unknown[],
 ): Promise<T> {
-  const url = `https://${network}.g.alchemy.com/v2/${requireApiKey()}`;
+  const url = localChainRpcUrl() ?? `https://${network}.g.alchemy.com/v2/${requireApiKey()}`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },

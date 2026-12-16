@@ -19,7 +19,7 @@ import {
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { gnosis } from "viem/chains";
 
-import { alchemyNetwork } from "@/services/alchemy/client";
+import { alchemyNetwork, localChainRpcUrl } from "@/services/alchemy/client";
 import {
   ERC1271_ABI,
   ERC1271_MAGIC_VALUE,
@@ -134,6 +134,13 @@ function rpcUrl(chainId: number): string {
   if (!network) {
     throw new SafeError("unsupported_chain", `No Alchemy network for chainId ${chainId}`);
   }
+  let local: string | null;
+  try {
+    local = localChainRpcUrl();
+  } catch (e) {
+    throw new SafeError("config", (e as Error).message);
+  }
+  if (local) return local;
   const key = process.env.ALCHEMY_API_KEY;
   if (!key) throw new SafeError("config", "ALCHEMY_API_KEY is not set");
   return `https://${network}.g.alchemy.com/v2/${key}`;
