@@ -15,6 +15,8 @@ import { prisma } from "@/services/db/prisma";
 //   - OauthRefreshToken / OauthAccessToken / OauthClientAssertion (the MCP
 //     OAuth provider keeps every rotated refresh token and never prunes;
 //     deleting a refresh row cascades to the access-token rows it minted)
+//   - AuthAttempt (attempt limits, services/auth/db-limiter.ts): a row past
+//     its window counts for nothing, so it goes without the grace period
 //
 // Vercel injects `Authorization: Bearer ${CRON_SECRET}` on cron-triggered
 // requests. We reject anything else so the endpoint isn't a free
@@ -33,6 +35,7 @@ export async function GET(request: NextRequest) {
     oauthRefreshToken,
     oauthAccessToken,
     oauthClientAssertion,
+    authAttempt,
   ] = await Promise.all([
     prisma.authExchange.deleteMany({ where: { expiresAt: { lt: cutoff } } }),
     prisma.citizenPayConnectAttempt.deleteMany({
@@ -47,6 +50,7 @@ export async function GET(request: NextRequest) {
     prisma.oauthClientAssertion.deleteMany({
       where: { expiresAt: { lt: cutoff } },
     }),
+    prisma.authAttempt.deleteMany({ where: { expiresAt: { lt: new Date() } } }),
   ]);
   return NextResponse.json({
     authExchange: authExchange.count,
@@ -54,5 +58,6 @@ export async function GET(request: NextRequest) {
     oauthRefreshToken: oauthRefreshToken.count,
     oauthAccessToken: oauthAccessToken.count,
     oauthClientAssertion: oauthClientAssertion.count,
+    authAttempt: authAttempt.count,
   });
 }

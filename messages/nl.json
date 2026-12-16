@@ -121,6 +121,28 @@
         "subject": "Een kas starten met uw La Caisse-account",
         "text": "Hallo,\n\nIemand — waarschijnlijk u — is op La Caisse een kas beginnen aanmaken met dit adres, dat al een account heeft. Om uw kas op dat account aan te maken, logt u hier in:\n\n{url}\n\nWas u dit niet, negeer dan dit bericht: er is niets aangemaakt of gewijzigd.\n\nHet La Caisse-team"
       }
+    },
+    "security": {
+      "emails": {
+        "passkeyAdded": {
+          "subject": "Er is een passkey toegevoegd aan je La Caisse-account",
+          "text": "Hallo,\n\nEen nieuwe passkey kan nu inloggen op het La Caisse-account {email}.\n\nWas jij dit niet? Stel dan meteen je wachtwoord opnieuw in: dat verwijdert alle passkeys en meldt alle apparaten af.\n\nHet La Caisse-team"
+        },
+        "passkeyRemoved": {
+          "subject": "Er is een passkey verwijderd van je La Caisse-account",
+          "text": "Hallo,\n\nEen passkey is verwijderd van het La Caisse-account {email}.\n\nWas jij dit niet? Stel dan meteen je wachtwoord opnieuw in: dat verwijdert alle passkeys en meldt alle apparaten af.\n\nHet La Caisse-team"
+        },
+        "passwordReset": {
+          "subject": "Het wachtwoord van je La Caisse-account is gewijzigd",
+          "text": "Hallo,\n\nHet wachtwoord van het La Caisse-account {email} is zojuist opnieuw ingesteld. Alle apparaten zijn afgemeld en gekoppelde apps moeten opnieuw inloggen.{passkeys, plural, =0 {} one { De passkey van dit account is verwijderd: voeg hem opnieuw toe via de beveiligingspagina van je account als je hem gebruikt.} other { De # passkeys van dit account zijn verwijderd: voeg ze opnieuw toe via de beveiligingspagina van je account als je ze gebruikt.}}\n\nWas jij dit niet? Stel je wachtwoord dan opnieuw in en neem contact met ons op.\n\nHet La Caisse-team"
+        }
+      },
+      "errors": {
+        "rateLimited": "Te veel pogingen. Wacht enkele minuten en probeer het opnieuw.",
+        "stepUpRequired": "Bevestig dat jij het bent voordat je je passkeys wijzigt.",
+        "emailNotVerified": "Bevestig je e-mailadres voordat je passkeys toevoegt of wijzigt.",
+        "verifyInvalid": "Deze bevestigingslink is ongeldig of verlopen. Vraag een nieuwe aan."
+      }
     }
   },
   "funds": {

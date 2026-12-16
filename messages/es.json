@@ -116,6 +116,28 @@
         "subject": "Crear una caja con su cuenta de La Caisse",
         "text": "Hola:\n\nAlguien — probablemente usted — ha empezado a crear una caja en La Caisse con esta dirección, que ya tiene una cuenta. Para crear su caja en esa cuenta, inicie sesión aquí:\n\n{url}\n\nSi no fue usted, ignore este mensaje: no se ha creado ni cambiado nada.\n\nEl equipo de La Caisse"
       }
+    },
+    "security": {
+      "emails": {
+        "passkeyAdded": {
+          "subject": "Se ha añadido una llave de acceso a tu cuenta de La Caisse",
+          "text": "Hola:\n\nUna nueva llave de acceso ya puede iniciar sesión en la cuenta de La Caisse {email}.\n\nSi no has sido tú, restablece tu contraseña ahora mismo: al hacerlo se eliminan todas las llaves de acceso y se cierra la sesión en todos los dispositivos.\n\nEl equipo de La Caisse"
+        },
+        "passkeyRemoved": {
+          "subject": "Se ha eliminado una llave de acceso de tu cuenta de La Caisse",
+          "text": "Hola:\n\nSe ha eliminado una llave de acceso de la cuenta de La Caisse {email}.\n\nSi no has sido tú, restablece tu contraseña ahora mismo: al hacerlo se eliminan todas las llaves de acceso y se cierra la sesión en todos los dispositivos.\n\nEl equipo de La Caisse"
+        },
+        "passwordReset": {
+          "subject": "Se ha cambiado la contraseña de tu cuenta de La Caisse",
+          "text": "Hola:\n\nSe acaba de restablecer la contraseña de la cuenta de La Caisse {email}. Se ha cerrado la sesión en todos los dispositivos y las aplicaciones conectadas deberán volver a iniciar sesión.{passkeys, plural, =0 {} one { Se ha eliminado la llave de acceso de esta cuenta: vuelve a añadirla desde la página de seguridad de tu cuenta si la usas.} other { Se han eliminado las # llaves de acceso de esta cuenta: vuelve a añadirlas desde la página de seguridad de tu cuenta si las usas.}}\n\nSi no has sido tú, vuelve a restablecer tu contraseña y contacta con nosotros.\n\nEl equipo de La Caisse"
+        }
+      },
+      "errors": {
+        "rateLimited": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
+        "stepUpRequired": "Confirma que eres tú antes de cambiar tus llaves de acceso.",
+        "emailNotVerified": "Confirma tu dirección de correo antes de añadir o cambiar llaves de acceso.",
+        "verifyInvalid": "Este enlace de confirmación no es válido o ha caducado. Pide uno nuevo."
+      }
     }
   },
   "funds": {
