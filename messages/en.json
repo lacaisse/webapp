@@ -696,7 +696,18 @@
         "server_key_retired": "This server-held key was retired. Sign with your passkey instead.",
         "passkey_replaced": "Your passkey on this Safe was replaced. Finish the owner swap to the new one first.",
         "passkey_replace_pending": "A previous passkey of yours still owns a Safe. Finish its swap before replacing again.",
-        "passkey_rate_limited": "Too many signing passkeys registered today. Try again tomorrow."
+        "passkey_rate_limited": "Too many signing passkeys registered today. Try again tomorrow.",
+        "tx_mismatch": "This transaction does not match what was proposed. It cannot be signed or executed; reject it instead.",
+        "signer_mismatch": "This signing key does not match its signer address. Signing with it is blocked.",
+        "owner_refused": "This owner cannot be added to the Safe.",
+        "recipient_refused": "Payments to this address are not allowed from this Safe.",
+        "replace_below_quorum": "After this replacement some Safes would have fewer usable keys than their threshold. Confirm to continue.",
+        "price_refused": "The quoted price is too far from the market rate. Try again later.",
+        "conversion_open": "A conversion is still in progress on this Safe. Finish it first.",
+        "signing_moved": "Transactions are now signed on the signing page. Open it from the transaction.",
+        "rate_limited": "Too many attempts. Wait a moment and try again.",
+        "holderRequired": "Enter who holds this key.",
+        "holderNameTooLong": "The name is too long (80 characters max)."
       },
       "archived": {
         "title": "Archived Safes",

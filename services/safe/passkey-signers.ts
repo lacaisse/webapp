@@ -415,3 +415,35 @@ export async function verifyPasskeySignerAssertion(a: {
   }
   return verified;
 }
+
+// ---------------------------------------------------------------------------
+// Interface fixed by plan lc2 (stage 0). Bodies: worker signer-keys.
+
+export type SignerCheck =
+  | { ok: true; address: Address; deployed: boolean }
+  | { ok: false; reason: "address" | "verifiers" | "code" };
+
+/** The row's address against the one derived offline, its verifiers against config, and the code on chain. */
+export async function checkPasskeySigner(row: PasskeySignerRow, chainId: number): Promise<SignerCheck> {
+  void row;
+  void chainId;
+  throw new Error("checkPasskeySigner: not implemented yet");
+}
+
+/** The caller's key that the Safe lists: the active one first, else a replaced one. */
+export async function passkeyForSafe(a: {
+  fundId: string;
+  safeId: string;
+  userId: string;
+}): Promise<PasskeySignerRow | null> {
+  void a;
+  throw new Error("passkeyForSafe: not implemented yet");
+}
+
+export type QuorumRisk = { safeId: string; name: string; threshold: number; usableAfter: number };
+
+/** Safes that would have fewer usable keys than their threshold if the user replaced their key now. */
+export async function replacementQuorumRisks(a: { fundId: string; userId: string }): Promise<QuorumRisk[]> {
+  void a;
+  throw new Error("replacementQuorumRisks: not implemented yet");
+}

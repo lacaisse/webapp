@@ -679,7 +679,18 @@
         "server_key_retired": "Deze serversleutel is ingetrokken. Teken met je passkey.",
         "passkey_replaced": "Je passkey op deze Safe is vervangen. Rond eerst de eigenaarswissel naar de nieuwe af.",
         "passkey_replace_pending": "Een vorige passkey van jou bezit nog een Safe. Rond die wissel af voor je opnieuw vervangt.",
-        "passkey_rate_limited": "Te veel handtekening-passkeys vandaag geregistreerd. Probeer het morgen opnieuw."
+        "passkey_rate_limited": "Te veel handtekening-passkeys vandaag geregistreerd. Probeer het morgen opnieuw.",
+        "tx_mismatch": "Deze transactie komt niet overeen met wat is voorgesteld. Ze kan niet worden ondertekend of uitgevoerd; wijs ze af.",
+        "signer_mismatch": "Deze ondertekeningssleutel komt niet overeen met zijn ondertekenaarsadres. Ondertekenen ermee is geblokkeerd.",
+        "owner_refused": "Deze eigenaar kan niet aan de Safe worden toegevoegd.",
+        "recipient_refused": "Betalingen naar dit adres zijn vanuit deze Safe niet toegestaan.",
+        "replace_below_quorum": "Na deze vervanging zouden sommige Safes minder bruikbare sleutels hebben dan hun drempel. Bevestig om door te gaan.",
+        "price_refused": "De voorgestelde prijs wijkt te veel af van de marktkoers. Probeer het later opnieuw.",
+        "conversion_open": "Er loopt nog een conversie op deze Safe. Rond die eerst af.",
+        "signing_moved": "Transacties worden nu op de ondertekeningspagina ondertekend. Open die vanuit de transactie.",
+        "rate_limited": "Te veel pogingen. Wacht even en probeer het opnieuw.",
+        "holderRequired": "Geef aan wie deze sleutel beheert.",
+        "holderNameTooLong": "De naam is te lang (max. 80 tekens)."
       },
       "archived": {
         "title": "Gearchiveerde Safes",

@@ -103,3 +103,16 @@ async function resolveTarget(
   const apexUrl = new URL(getApexUrl("/"));
   return { origin: apexUrl.origin, host: apexUrl.hostname, path: "/" };
 }
+
+/**
+ * When `returnTo` points at a fund's own custom domain (not a subdomain of
+ * APP_DOMAIN), that host and the fund's name; else null.
+ *
+ * Interface fixed by plan lc2 (stage 0). Body: worker auth-core.
+ */
+export async function customDomainTarget(
+  returnTo?: string | null,
+): Promise<{ host: string; fundName: string } | null> {
+  void returnTo;
+  return null;
+}

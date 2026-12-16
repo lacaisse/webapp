@@ -107,3 +107,38 @@ describe("ADDRESS checksum (EIP-55)", () => {
     }
   });
 });
+
+describe("external owner holder", () => {
+  const owner = { address: "0x9999999999999999999999999999999999999999", label: "Treasurer" };
+
+  it("stays optional", () => {
+    expect(ExternalOwnerSchema.parse(owner)).toEqual(owner);
+  });
+
+  it("takes a team member or a cleaned, bounded name", () => {
+    expect(ExternalOwnerSchema.parse({ ...owner, holder: { userId: "u1" }, acknowledged: true }).holder).toEqual({
+      userId: "u1",
+    });
+    expect(ExternalOwnerSchema.parse({ ...owner, holder: { name: " Ann‮ " } }).holder).toEqual({ name: "Ann" });
+    expect(ExternalOwnerSchema.safeParse({ ...owner, holder: { name: "​" } }).success).toBe(false);
+    expect(ExternalOwnerSchema.safeParse({ ...owner, holder: { name: "x".repeat(81) } }).success).toBe(false);
+  });
+
+  it("refuses both kinds at once, and an acknowledgement that is not true", () => {
+    expect(ExternalOwnerSchema.safeParse({ ...owner, holder: { userId: "u1", name: "Ann" } }).success).toBe(false);
+    expect(ExternalOwnerSchema.safeParse({ ...owner, acknowledged: false }).success).toBe(false);
+  });
+
+  it("is accepted on external ADD and SWAP owner changes", () => {
+    const add = ProposeOwnerChangeSchema.parse({
+      safeId: "s",
+      change: { kind: "ADD_OWNER", threshold: 2, address: owner.address, holder: { name: "Ann" }, acknowledged: true },
+    });
+    expect(add.change).toMatchObject({ holder: { name: "Ann" }, acknowledged: true });
+    const swap = ProposeOwnerChangeSchema.parse({
+      safeId: "s",
+      change: { kind: "SWAP_OWNER", oldOwner: owner.address, address: owner.address, holder: { userId: "u2" } },
+    });
+    expect(swap.change).toMatchObject({ holder: { userId: "u2" } });
+  });
+});

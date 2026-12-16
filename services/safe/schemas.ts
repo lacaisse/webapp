@@ -54,9 +54,29 @@ const THRESHOLD = z
   .int()
   .min(1, "fund.safes.errors.thresholdInvalid");
 
+// Who holds an external owner's key: a team member (counted as that person
+// by the owner rules) or a typed name. Optional until the forms send it.
+const HOLDER_NAME = z
+  .string()
+  .transform(stripInvisible)
+  .pipe(
+    z
+      .string()
+      .min(1, "fund.safes.errors.holderRequired")
+      .max(80, "fund.safes.errors.holderNameTooLong"),
+  );
+export const ExternalOwnerHolderSchema = z.union([
+  z.object({ userId: z.string().min(1) }).strict(),
+  z.object({ name: HOLDER_NAME }).strict(),
+]);
+export type ExternalOwnerHolder = z.infer<typeof ExternalOwnerHolderSchema>;
+
 export const ExternalOwnerSchema = z.object({
   address: ADDRESS,
   label: cleanText(60, "fund.safes.errors.labelTooLong"),
+  holder: ExternalOwnerHolderSchema.optional(),
+  // The operator confirmed who holds the key.
+  acknowledged: z.literal(true).optional(),
 });
 
 export const CreateSafeSchema = z
@@ -176,6 +196,8 @@ const NewOwnerFields = {
   memberUserId: z.string().min(1).optional(),
   address: ADDRESS.optional(),
   label: cleanText(60, "fund.safes.errors.labelTooLong").optional(),
+  holder: ExternalOwnerHolderSchema.optional(),
+  acknowledged: z.literal(true).optional(),
 };
 const hasOneNewOwner = (v: { memberUserId?: string; address?: string }) =>
   Boolean(v.memberUserId) !== Boolean(v.address);

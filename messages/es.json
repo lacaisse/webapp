@@ -674,7 +674,18 @@
         "server_key_retired": "Esta clave del servidor fue retirada. Firma con tu passkey.",
         "passkey_replaced": "Tu passkey en este Safe fue reemplazada. Termina primero el cambio de propietario a la nueva.",
         "passkey_replace_pending": "Una passkey anterior tuya todavía posee un Safe. Termina su reemplazo antes de crear otra.",
-        "passkey_rate_limited": "Demasiadas passkeys de firma creadas hoy. Inténtalo de nuevo mañana."
+        "passkey_rate_limited": "Demasiadas passkeys de firma creadas hoy. Inténtalo de nuevo mañana.",
+        "tx_mismatch": "Esta transacción no coincide con lo propuesto. No se puede firmar ni ejecutar; recházala.",
+        "signer_mismatch": "Esta clave de firma no coincide con su dirección de firmante. La firma con ella está bloqueada.",
+        "owner_refused": "Este propietario no se puede añadir al Safe.",
+        "recipient_refused": "Los pagos a esta dirección no están permitidos desde este Safe.",
+        "replace_below_quorum": "Tras este reemplazo, algunos Safes tendrían menos claves utilizables que su umbral. Confirma para continuar.",
+        "price_refused": "El precio ofrecido se aleja demasiado del tipo de mercado. Inténtalo más tarde.",
+        "conversion_open": "Hay una conversión en curso en este Safe. Termínala primero.",
+        "signing_moved": "Las transacciones ahora se firman en la página de firma. Ábrela desde la transacción.",
+        "rate_limited": "Demasiados intentos. Espera un momento y vuelve a intentarlo.",
+        "holderRequired": "Indica quién tiene esta clave.",
+        "holderNameTooLong": "El nombre es demasiado largo (máx. 80 caracteres)."
       },
       "archived": {
         "title": "Safes archivados",
