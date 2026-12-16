@@ -2,113 +2,151 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useCallback } from "react";
-
-import type {
-  ProposeActionResult,
-  SignActionResult,
-  SigningPasskeyHandle,
-} from "@/services/safe/action-types";
-import { signTransactionWithPasskeyAction } from "@/services/safe/passkey-actions";
 import {
-  assertSigningPasskey,
-  ceremonyErrorMessage,
-  isCeremonyCancelled,
-} from "@/services/safe/passkey-client";
-import type { Hex } from "@/services/safe/types";
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
-// Client glue for signing with the member's passkey. `handle` is the current
-// user's signing credential for this fund (null when they have none, or own
-// the Safe with a legacy server key — then the plain sign action applies).
+import type { ShownTx } from "@/components/safe-signing/decide";
+import { LazySignTxDialog } from "@/components/safe-signing/lazy";
+import type { SignTxOutcome } from "@/components/safe-signing/sign-tx-dialog";
+import type { ProposeActionResult, SigningPasskeyHandle } from "@/services/safe/action-types";
+import {
+  prepareSigningAction,
+  signTransactionWithPasskeyAction,
+} from "@/services/safe/passkey-actions";
 
-export type PasskeySignOutcome =
-  | { kind: "signed"; executed: boolean; txHash: string | null }
-  | { kind: "cancelled" }
-  | { kind: "error"; error: string };
+// Client glue for signing with the member's passkey. Every signature goes
+// through the signing dialog (components/safe-signing): the browser decodes
+// and hashes the raw fields itself and signs only the hash it computed.
 
-export function usePasskeySigning(handle: SigningPasskeyHandle | null) {
-  const t = useTranslations("fund.safes.passkey");
+export type SignRequest = {
+  safeId: string;
+  transactionId: string;
+  shown: ShownTx;
+  threshold?: number | null;
+};
 
-  const sign = useCallback(
-    async (a: { safeId: string; transactionId: string; safeTxHash: string }): Promise<PasskeySignOutcome> => {
-      if (!handle) return { kind: "error", error: t("noHandle") };
-      let response;
-      try {
-        response = await assertSigningPasskey(handle, a.safeTxHash as Hex);
-      } catch (e) {
-        if (isCeremonyCancelled(e)) return { kind: "cancelled" };
-        return { kind: "error", error: ceremonyErrorMessage(e, t("ceremonyFailed")) };
-      }
-      const res: SignActionResult = await signTransactionWithPasskeyAction({
-        safeId: a.safeId,
-        transactionId: a.transactionId,
-        response,
-      });
-      if ("error" in res) return { kind: "error", error: res.error };
-      return { kind: "signed", executed: res.executed, txHash: res.txHash };
-    },
-    [handle, t],
+type HostApi = { request: (r: SignRequest) => Promise<SignTxOutcome> };
+const SignTxHostContext = createContext<HostApi | null>(null);
+
+/** The fund-page bindings of the signing dialog: the actions of this host. */
+export function signTxActions(safeId: string) {
+  return {
+    prepare: (transactionId: string) => prepareSigningAction({ transactionId }),
+    submit: (a: { transactionId: string; response: unknown }) =>
+      signTransactionWithPasskeyAction({ safeId, transactionId: a.transactionId, response: a.response }),
+  };
+}
+
+/**
+ * Hosts the signing dialog for the dialogs below it that propose and then
+ * sign (useProposeAndSign), so they need not render it themselves.
+ */
+export function SignTxHost({
+  labels,
+  children,
+}: {
+  labels?: Record<string, string>;
+  children: ReactNode;
+}) {
+  const [current, setCurrent] = useState<(SignRequest & { resolve: (o: SignTxOutcome) => void }) | null>(null);
+  const currentRef = useRef(current);
+  useEffect(() => {
+    currentRef.current = current;
+  }, [current]);
+
+  const request = useCallback(
+    (r: SignRequest) =>
+      new Promise<SignTxOutcome>((resolve) => {
+        // A request still open is closed first (never two at once).
+        currentRef.current?.resolve({ kind: "closed" });
+        setCurrent({ ...r, resolve });
+      }),
+    [],
   );
+  const api = useMemo<HostApi>(() => ({ request }), [request]);
 
-  return { sign, available: handle !== null };
+  const actions = current ? signTxActions(current.safeId) : null;
+  return (
+    <SignTxHostContext.Provider value={api}>
+      {children}
+      {current && actions && (
+        <LazySignTxDialog
+          open
+          transactionId={current.transactionId}
+          shown={current.shown}
+          threshold={current.threshold ?? null}
+          labels={labels}
+          prepare={actions.prepare}
+          submit={actions.submit}
+          onFinished={(outcome) => {
+            current.resolve(outcome);
+            setCurrent(null);
+          }}
+        />
+      )}
+    </SignTxHostContext.Provider>
+  );
 }
 
 // What a propose dialog shows once the proposal exists: executed right
-// away, waiting for the others, or — a passkey proposer who dismissed the
-// prompt — proposed but not yet signed by them.
+// away, waiting for the others, or — a passkey proposer who closed the
+// signing dialog — proposed but not yet signed by them.
 export type ProposalOutcome = {
   transactionId: string;
   executed: boolean;
   txHash: string | null;
-  // The proposer's own signature is still missing (ceremony cancelled /
-  // failed); `error` carries why when it failed.
+  // The proposer's own signature is still missing (dialog closed / refused);
+  // `error` carries why when it failed.
   unsigned: boolean;
   error: string | null;
 };
 
 /**
  * Finish a proposal: when the action says the proposer must sign with their
- * passkey, run the ceremony right away so one click proposes AND signs. A
- * dismissed prompt leaves a valid unsigned proposal the member can sign from
+ * passkey, open the signing dialog right away so one flow proposes AND signs.
+ * A closed dialog leaves a valid unsigned proposal the member can sign from
  * the pending list.
  */
 export function useProposeAndSign(safeId: string, handle: SigningPasskeyHandle | null) {
-  const passkey = usePasskeySigning(handle);
+  const t = useTranslations("fund.safes.passkey");
+  const host = useContext(SignTxHostContext);
 
   const finish = useCallback(
     async (res: Extract<ProposeActionResult, { ok: true }>): Promise<ProposalOutcome> => {
-      if (!res.awaitingSignature) {
-        return {
-          transactionId: res.transactionId,
-          executed: res.executed,
-          txHash: res.txHash,
-          unsigned: false,
-          error: null,
-        };
-      }
-      const outcome = await passkey.sign({
-        safeId,
+      const done = (executed: boolean, txHash: string | null): ProposalOutcome => ({
         transactionId: res.transactionId,
-        safeTxHash: res.safeTxHash,
+        executed,
+        txHash,
+        unsigned: false,
+        error: null,
       });
-      if (outcome.kind === "signed") {
-        return {
-          transactionId: res.transactionId,
-          executed: outcome.executed,
-          txHash: outcome.txHash,
-          unsigned: false,
-          error: null,
-        };
-      }
-      return {
+      const unsigned = (error: string | null): ProposalOutcome => ({
         transactionId: res.transactionId,
         executed: false,
         txHash: null,
         unsigned: true,
-        error: outcome.kind === "error" ? outcome.error : null,
-      };
+        error,
+      });
+      if (!res.awaitingSignature) return done(res.executed, res.txHash);
+      if (!handle) return unsigned(t("noHandle"));
+      if (!host) return unsigned(null);
+      const outcome = await host.request({
+        safeId,
+        transactionId: res.transactionId,
+        shown: { transactionId: res.transactionId, safeTxHash: res.safeTxHash },
+      });
+      if (outcome.kind === "signed") return done(outcome.executed, outcome.txHash);
+      return unsigned(outcome.kind === "error" ? outcome.error : null);
     },
-    [passkey, safeId],
+    [handle, host, safeId, t],
   );
 
   return { finish };
