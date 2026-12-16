@@ -26,6 +26,9 @@ const relayer = vi.hoisted(() => ({
   deployPasskeySigner: vi.fn(),
   predictPasskeySignerAddress: vi.fn(),
   publicClientFor: vi.fn(),
+  // Read live before every execution (services/safe/proposals.ts tryExecute).
+  readSafeConfig: vi.fn(async () => ({})),
+  describeSafeConfigDrift: vi.fn(() => null),
 }));
 vi.mock("@/services/safe/relayer", () => relayer);
 

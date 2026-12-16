@@ -20,6 +20,12 @@ function matchValue(v: unknown, cond: unknown): boolean {
   if (typeof cond === "object" && cond !== null) {
     const c = cond as Record<string, unknown>;
     if ("in" in c) return (c.in as unknown[]).includes(v);
+    if ("gte" in c) {
+      if (v === null || v === undefined) return false;
+      const a = v instanceof Date ? v.getTime() : (v as number);
+      const b = c.gte instanceof Date ? c.gte.getTime() : (c.gte as number);
+      return a >= b;
+    }
     if ("not" in c) return v !== c.not;
     if ("lt" in c) {
       if (v === null || v === undefined) return false;
@@ -54,6 +60,7 @@ export function createFakePrisma() {
     fundTokenAccount: [] as Row[],
     fundMember: [] as Row[],
     user: [] as Row[],
+    fund: [] as Row[],
   };
 
   const safeOf = (row: Row) => db.fundSafe.find((s) => s.id === row.safeId);
@@ -130,6 +137,7 @@ export function createFakePrisma() {
         return r ? withSafeInclude(r, a.include) : null;
       },
       findMany: async (a: { where?: Where }) => db.fundSafe.filter((s) => matches(s, a.where)),
+      count: async (a: { where?: Where }) => db.fundSafe.filter((s) => matches(s, a.where)).length,
       create: async (a: { data: Row }) => {
         const { owners, ...data } = a.data;
         const row: Row = {
@@ -169,8 +177,15 @@ export function createFakePrisma() {
       },
     },
     fundSafeOwner: {
-      findMany: async (a: { where: Where }) =>
-        db.fundSafeOwner.filter((o) => matches(o, a.where)).map((o) => ({ ...o })),
+      // `select: { passkey }` (passkeyForSafe) attaches the signer row.
+      findMany: async (a: { where: Where; select?: Row }) =>
+        db.fundSafeOwner
+          .filter((o) => matches(o, a.where))
+          .map((o) =>
+            a.select?.passkey
+              ? { ...o, passkey: (db.fundPasskeySigner.find((p) => p.id === o.passkeyId) as Row | undefined) ?? null }
+              : { ...o },
+          ),
       findFirst: async (a: { where: Where }) => {
         const r = db.fundSafeOwner.find((o) => matches(o, a.where));
         return r ? { ...r } : null;
@@ -384,6 +399,19 @@ export function createFakePrisma() {
     fundDisplayToken: {
       findFirst: async (a: { where: Where }) => {
         const r = db.fundDisplayToken.find((t) => matches(t, a.where));
+        return r ? { ...r } : null;
+      },
+      findMany: async (a: { where?: Where }) =>
+        db.fundDisplayToken.filter((t) => matches(t, a.where)).map((t) => ({ ...t })),
+    },
+    // For services/safe/verify/context.ts (txContextFor). A test that seeds
+    // no fund gets one without a token of its own (the chain's built-ins only).
+    fund: {
+      findUnique: async (a: { where: { id: string } }) => {
+        if (db.fund.length === 0) {
+          return { id: a.where.id, tokenAddress: null, tokenSymbol: null, tokenChainId: 0 };
+        }
+        const r = db.fund.find((f) => f.id === a.where.id);
         return r ? { ...r } : null;
       },
     },

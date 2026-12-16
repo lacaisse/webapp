@@ -12,15 +12,39 @@
 //                   person (their passkey plus any legacy server key) — one
 //                   person's keys alone never meet the threshold.
 // A Safe owned by external wallets only is left to its owners' judgement.
+//
+// An external wallet may carry a holder (FundSafeOwner.holderUserId /
+// holderName): a team member's wallet counts as that member, a typed name as
+// one person per normalised name. An external owner without a holder counts
+// as nobody in particular (as before holders existed).
 
 import type { SafeErrorCode } from "@/services/safe/types";
 
 export type RuleOwner = {
   kind: "MEMBER" | "EXTERNAL" | "PASSKEY";
-  // Who the key belongs to (user id) for MEMBER / PASSKEY owners; null for
-  // an external address or an orphaned team key.
+  // Who the key belongs to: the user id for MEMBER / PASSKEY owners and for
+  // an external wallet held by a team member, `name:<normalised name>` for an
+  // external wallet with a typed holder (externalPersonId); null for an
+  // external address with no holder recorded, or an orphaned team key.
   personId: string | null;
 };
+
+/** The person behind an external owner, from its holder columns (null = no holder recorded). */
+export function externalPersonId(holder: {
+  holderUserId?: string | null;
+  holderName?: string | null;
+}): string | null {
+  if (holder.holderUserId) return holder.holderUserId;
+  const name = normaliseHolderName(holder.holderName);
+  return name ? `name:${name}` : null;
+}
+
+/** Case, width and spacing do not make two holder names two people. */
+export function normaliseHolderName(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const n = name.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+  return n || null;
+}
 
 export type OwnerRuleViolation = Extract<SafeErrorCode, "rules_spare_owner" | "rules_one_person">;
 
@@ -33,7 +57,8 @@ export function maxOwnersPerPerson(owners: RuleOwner[]): number {
   const counts = new Map<string, number>();
   let orphans = 0;
   for (const o of owners) {
-    if (o.kind === "EXTERNAL") continue;
+    // An external wallet counts only when its holder is recorded.
+    if (o.kind === "EXTERNAL" && o.personId === null) continue;
     if (o.personId === null) {
       orphans++;
       continue;
