@@ -1,0 +1,12 @@
+# Changes to these paths need a review from the code owner.
+/services/safe/     @kevpay
+/services/auth/     @kevpay
+/services/crypto/   @kevpay
+/services/convert/  @kevpay
+/services/token/    @kevpay
+/prisma/            @kevpay
+/proxy.ts           @kevpay
+/lib/csp.ts         @kevpay
+/.github/           @kevpay
+/package.json       @kevpay
+/package-lock.json  @kevpay
