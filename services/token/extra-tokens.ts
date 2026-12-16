@@ -2,12 +2,14 @@
 import type { Address } from "viem";
 
 import { formatTokenAmount } from "@/services/alchemy/format";
+import { CELO_CHAIN_ID } from "@/services/safe/config";
 
 // Balances the Accounts pages can show next to the fund token. Accounts and
 // Safes can hold more than the fund's own token — gas (the chain's native
 // coin) and euro stablecoins are the common ones. Each fund opts in per token
 // (Fund.showNativeBalance / Fund.showEureBalance, Settings → Token); a chain
-// without an entry here shows nothing extra.
+// without an entry here shows nothing extra. Celo is the exception to the
+// opt-in: the two switches are about Gnosis, and CELO is always shown there.
 //
 // Besides these built-ins, a fund can register any other ERC-20 on its chain
 // (FundDisplayToken, Settings → Token → Custom tokens); those carry the key
@@ -58,6 +60,9 @@ export const EXTRA_TOKENS_BY_CHAIN: Record<number, ExtraToken[]> = {
       address: "0x420CA0f9B9b604cE0fd9C18EF134C705e5Fa3430",
     },
   ],
+  // Celo. CELO is also an ERC-20 over the same balance (CELO_TOKEN_ADDRESS);
+  // it is listed once, as the native coin.
+  [CELO_CHAIN_ID]: [{ key: "native", symbol: "CELO", decimals: 18, address: null }],
 };
 
 export type BalanceDisplaySettings = {
@@ -72,6 +77,7 @@ export type BalanceDisplaySettings = {
  */
 export function enabledExtraTokens(fund: BalanceDisplaySettings): ExtraToken[] {
   const tokens = EXTRA_TOKENS_BY_CHAIN[fund.tokenChainId] ?? [];
+  if (fund.tokenChainId === CELO_CHAIN_ID) return tokens;
   return tokens.filter((tok) =>
     tok.key === "native" ? fund.showNativeBalance : fund.showEureBalance,
   );

@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 const { findMany } = vi.hoisted(() => ({ findMany: vi.fn() }));
 vi.mock("@/services/db/prisma", () => ({ prisma: { fundDisplayToken: { findMany } } }));
 
-import { getDisplayTokens } from "./display-tokens";
+import { getDisplayTokens, listCustomDisplayTokens } from "./display-tokens";
 import { customTokenKey, isCustomTokenKey } from "./extra-tokens";
 
 const USDCE = "0x2a22f9c3b484c3629090FeED35F17Ff8F88f76F0";
@@ -49,7 +49,7 @@ describe("getDisplayTokens", () => {
     // Scoped to the fund, in registration order.
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { fundId: "fund-1" },
+        where: { fundId: "fund-1", chainId: 100 },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       }),
     );
@@ -68,6 +68,39 @@ describe("getDisplayTokens", () => {
     expect(
       await getDisplayTokens(fund({ id: "fund-3", showNativeBalance: false, showEureBalance: false })),
     ).toEqual([]);
+  });
+});
+
+describe("getDisplayTokens on Celo", () => {
+  it("lists CELO whatever the Gnosis switches say, then the fund's Celo tokens", async () => {
+    findMany.mockResolvedValue([{ address: USDCE, symbol: "USDC", decimals: 6 }]);
+    const tokens = await getDisplayTokens(
+      fund({ id: "fund-4", showNativeBalance: false, showEureBalance: false }),
+      42220,
+    );
+    expect(tokens.map((t) => [t.key, t.symbol, t.address])).toEqual([
+      ["native", "CELO", null],
+      [`custom:${USDCE.toLowerCase()}`, "USDC", USDCE],
+    ]);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { fundId: "fund-4", chainId: 42220 } }),
+    );
+  });
+
+  it("never carries xDAI or EURe over", async () => {
+    findMany.mockResolvedValue([]);
+    const tokens = await getDisplayTokens(fund({ id: "fund-5" }), 42220);
+    expect(tokens.map((t) => t.symbol)).toEqual(["CELO"]);
+  });
+});
+
+describe("listCustomDisplayTokens", () => {
+  it("filters on the chain only when one is given", async () => {
+    findMany.mockResolvedValue([]);
+    await listCustomDisplayTokens("fund-1", 42220);
+    expect(findMany.mock.calls[0]![0].where).toEqual({ fundId: "fund-1", chainId: 42220 });
+    await listCustomDisplayTokens("fund-1");
+    expect(findMany.mock.calls[1]![0].where).toEqual({ fundId: "fund-1", chainId: undefined });
   });
 });
 
