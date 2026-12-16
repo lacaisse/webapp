@@ -108,6 +108,7 @@ export function PendingTxCard({
   const router = useRouter();
   const [retrying, startRetry] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [rejectOpen, setRejectOpen] = useState(false);
   const stepUp = useStepUp(hasPasskey);
 
   const signatureFor = (address: string) =>
@@ -344,8 +345,13 @@ export function PendingTxCard({
               {t("tx.retry")}
             </Button>
           )}
-          {canReject && (
+          {(canReject || rejectOpen) && (
+            // Kept while open: proposing the rejection refreshes this card
+            // (canReject turns false) while the dialog still has to say how
+            // the signing ended.
             <RejectDialog
+              open={rejectOpen}
+              onOpenChange={setRejectOpen}
               safeId={safeId}
               tx={tx}
               threshold={threshold}
@@ -583,6 +589,8 @@ function ServerKeySignDialog({
 }
 
 function RejectDialog({
+  open,
+  onOpenChange: setOpen,
   safeId,
   tx,
   threshold,
@@ -590,6 +598,8 @@ function RejectDialog({
   hasPasskey,
   passkey,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   safeId: string;
   tx: SafeTxView;
   threshold: number;
@@ -600,7 +610,6 @@ function RejectDialog({
   const t = useTranslations("fund.safes.tx");
   const tRoot = useTranslations();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   // The rejection exists but the proposer closed the signing dialog.
@@ -680,7 +689,7 @@ function RejectDialog({
             onClick={() => setOpen(false)}
             disabled={pending}
           >
-            {tRoot("common.cancel")}
+            {unsigned ? tRoot("common.close") : tRoot("common.cancel")}
           </Button>
           {!unsigned && (
           <Button
