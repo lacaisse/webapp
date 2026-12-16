@@ -2415,6 +2415,90 @@
         "viewText": "Texte",
         "viewHtml": "HTML",
         "noBody": "Le corps a été effacé ou n'a jamais été enregistré."
+      },
+      "safeAlert": {
+        "event": {
+          "safe_created": {
+            "subject": "{fundName} : nouveau Safe {safeName}",
+            "intro": "Un Safe a été créé pour {fundName}.",
+            "notYou": "Si vous n'attendiez pas ce Safe, prévenez dès maintenant les autres propriétaires de la caisse et n'y envoyez pas d'argent."
+          },
+          "proposed": {
+            "subject": "{fundName} : transaction proposée sur {safeName}",
+            "intro": "Une transaction a été proposée sur un Safe de {fundName} et attend des signatures.",
+            "notYou": "Si vous n'attendiez pas cette transaction, ne la signez pas. Ouvrez le Safe, rejetez la transaction et prévenez les autres propriétaires de la caisse."
+          },
+          "signed": {
+            "subject": "{fundName} : transaction signée sur {safeName}",
+            "intro": "Une signature a été ajoutée à une transaction d'un Safe de {fundName}.",
+            "notYou": "Si une signature a été donnée en votre nom sans vous, ou si vous n'attendiez pas cette transaction, rejetez-la et prévenez dès maintenant les autres propriétaires de la caisse."
+          },
+          "executed": {
+            "subject": "{fundName} : transaction exécutée sur {safeName}",
+            "intro": "Une transaction a été exécutée sur un Safe de {fundName}. Elle ne peut pas être annulée.",
+            "notYou": "Si vous ne vous y attendiez pas, contactez dès maintenant les autres propriétaires de la caisse et vérifiez toutes les transactions en attente sur ce Safe."
+          },
+          "owners_changed": {
+            "subject": "{fundName} : propriétaires modifiés sur {safeName}",
+            "intro": "Les propriétaires ou le nombre de signatures requises d'un Safe de {fundName} ont changé. La configuration actuelle figure ci-dessous.",
+            "notYou": "Si vous n'attendiez pas ce changement, contactez dès maintenant les autres propriétaires de la caisse et n'envoyez pas d'argent à ce Safe avant vérification."
+          },
+          "key_registered": {
+            "subject": "{fundName} : nouvelle passkey de signature",
+            "intro": "Une passkey de signature a été enregistrée pour {fundName}.",
+            "notYou": "Si ce n'est ni vous ni une personne que vous connaissez, changez le mot de passe du compte concerné, prévenez un propriétaire de la caisse et n'approuvez pas l'ajout de cette clé à un Safe."
+          },
+          "key_replaced": {
+            "subject": "{fundName} : passkey de signature remplacée",
+            "intro": "Une passkey de signature de {fundName} a été remplacée.",
+            "notYou": "Si ce n'est ni vous ni une personne que vous connaissez, changez le mot de passe du compte concerné, prévenez un propriétaire de la caisse et rejetez toute proposition qui ajoute la nouvelle clé à un Safe."
+          },
+          "config_drift": {
+            "subject": "{fundName} : vérifiez la configuration de {safeName}",
+            "intro": "La configuration d'un Safe de {fundName} diffère de celle attendue.",
+            "notYou": "Si personne dans votre équipe n'a fait ce changement, ne signez et n'exécutez rien sur ce Safe et contactez dès maintenant les autres propriétaires de la caisse."
+          }
+        },
+        "confirmed": "Ce que fait la transaction, lu dans la transaction elle-même :",
+        "unconfirmed": "La description de cette transaction n'a pas pu être confirmée. Ne vous fiez pas à ce qu'elle est censée faire et vérifiez ces valeurs brutes avant toute signature :",
+        "field": {
+          "safe": "Safe : {value}",
+          "address": "Adresse : {value}",
+          "network": "Réseau : {value}",
+          "keyHolder": "Titulaire de la clé : {value}",
+          "by": "Par : {value}",
+          "byUnknown": "Par : non enregistré (détecté par une vérification automatique ou fait hors de La Caisse)",
+          "when": "Quand : {value}",
+          "hash": "safeTxHash : {value}",
+          "rawTo": "Adresse appelée (brute, peut être un contrat) : {value}",
+          "rawValue": "Valeur brute (wei) : {value}",
+          "threshold": "Signatures requises : {value}",
+          "owner": "Propriétaire : {value}",
+          "ownerNamed": "Propriétaire : {value} ({name})"
+        },
+        "call": {
+          "transfer": "Envoyer {amount} {symbol} à {to}",
+          "transferNative": "Envoyer {amount} de la monnaie native à {to}",
+          "transferUnknown": "Envoyer {units} unités du jeton {token} à {to}",
+          "approve": "Autoriser {spender} à dépenser {amount} {symbol}",
+          "approveUnknown": "Autoriser {spender} à dépenser {units} unités du jeton {token}",
+          "addOwner": "Ajouter le propriétaire {owner} ; signatures requises ensuite : {threshold}",
+          "removeOwner": "Retirer le propriétaire {owner} ; signatures requises ensuite : {threshold}",
+          "swapOwner": "Remplacer le propriétaire {oldOwner} par {newOwner}",
+          "changeThreshold": "Passer le nombre de signatures requises à {threshold}",
+          "reject": "Annuler la transaction en position {nonce} (ne déplace rien)",
+          "cowPresign": "Approuver l'ordre d'échange CoW {uid}",
+          "unwrap": "Déballer {amount} de la monnaie native emballée",
+          "wrap": "Emballer {amount} de la monnaie native",
+          "breadMint": "Émettre du BREAD pour {receiver} avec {amount} de la monnaie native",
+          "breadBurn": "Détruire {amount} BREAD ; la monnaie revient à {receiver}",
+          "unknown": "Appel inconnu vers {to}"
+        },
+        "link": {
+          "app": "Ouvrir dans La Caisse :",
+          "wallet": "Page du Safe dans Safe'{'Wallet'}' (une passkey de signature ne peut pas y signer) :",
+          "explorer": "Explorateur de blocs :"
+        }
       }
     },
     "settings": {

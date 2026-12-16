@@ -2415,6 +2415,90 @@
         "viewText": "Text",
         "viewHtml": "HTML",
         "noBody": "Body was cleared or never populated."
+      },
+      "safeAlert": {
+        "event": {
+          "safe_created": {
+            "subject": "{fundName}: new Safe {safeName}",
+            "intro": "A Safe was created for {fundName}.",
+            "notYou": "If you did not expect this Safe, tell the other fund owners now and do not send money to it."
+          },
+          "proposed": {
+            "subject": "{fundName}: transaction proposed on {safeName}",
+            "intro": "A transaction was proposed on a Safe of {fundName} and is waiting for signatures.",
+            "notYou": "If you did not expect this transaction, do not sign it. Open the Safe, reject the transaction and tell the other fund owners."
+          },
+          "signed": {
+            "subject": "{fundName}: transaction signed on {safeName}",
+            "intro": "A signature was added to a transaction on a Safe of {fundName}.",
+            "notYou": "If a signature was given in your name without you, or you did not expect this transaction, reject the transaction and tell the other fund owners now."
+          },
+          "executed": {
+            "subject": "{fundName}: transaction executed on {safeName}",
+            "intro": "A transaction was executed on a Safe of {fundName}. It cannot be undone.",
+            "notYou": "If you did not expect this, contact the other fund owners now and check every pending transaction on this Safe."
+          },
+          "owners_changed": {
+            "subject": "{fundName}: owners changed on {safeName}",
+            "intro": "The owners or the required number of signatures of a Safe of {fundName} changed. The current setup is listed below.",
+            "notYou": "If you did not expect this change, contact the other fund owners now and do not send money to this Safe until it is checked."
+          },
+          "key_registered": {
+            "subject": "{fundName}: new signing passkey",
+            "intro": "A signing passkey was registered for {fundName}.",
+            "notYou": "If this was not you or someone you know, change the password of the account concerned, tell a fund owner and do not approve adding this key to a Safe."
+          },
+          "key_replaced": {
+            "subject": "{fundName}: signing passkey replaced",
+            "intro": "A signing passkey of {fundName} was replaced.",
+            "notYou": "If this was not you or someone you know, change the password of the account concerned, tell a fund owner and reject any proposal that adds the new key to a Safe."
+          },
+          "config_drift": {
+            "subject": "{fundName}: check the configuration of {safeName}",
+            "intro": "The configuration of a Safe of {fundName} differs from the expected one.",
+            "notYou": "If nobody in your team made this change, do not sign or execute anything on this Safe and contact the other fund owners now."
+          }
+        },
+        "confirmed": "What the transaction does, read from the transaction itself:",
+        "unconfirmed": "The description of this transaction could not be confirmed. Do not rely on what it is said to do, and check these raw values before anyone signs:",
+        "field": {
+          "safe": "Safe: {value}",
+          "address": "Address: {value}",
+          "network": "Network: {value}",
+          "keyHolder": "Key holder: {value}",
+          "by": "By: {value}",
+          "byUnknown": "By: not recorded (found by an automatic check or made outside La Caisse)",
+          "when": "When: {value}",
+          "hash": "safeTxHash: {value}",
+          "rawTo": "Sent to (raw address, can be a contract): {value}",
+          "rawValue": "Raw value (wei): {value}",
+          "threshold": "Signatures required: {value}",
+          "owner": "Owner: {value}",
+          "ownerNamed": "Owner: {value} ({name})"
+        },
+        "call": {
+          "transfer": "Send {amount} {symbol} to {to}",
+          "transferNative": "Send {amount} of the native coin to {to}",
+          "transferUnknown": "Send {units} units of token {token} to {to}",
+          "approve": "Allow {spender} to spend {amount} {symbol}",
+          "approveUnknown": "Allow {spender} to spend {units} units of token {token}",
+          "addOwner": "Add owner {owner}; signatures required afterwards: {threshold}",
+          "removeOwner": "Remove owner {owner}; signatures required afterwards: {threshold}",
+          "swapOwner": "Replace owner {oldOwner} with {newOwner}",
+          "changeThreshold": "Change the signatures required to {threshold}",
+          "reject": "Cancel the transaction at position {nonce} (moves nothing)",
+          "cowPresign": "Approve CoW swap order {uid}",
+          "unwrap": "Unwrap {amount} of the wrapped native coin",
+          "wrap": "Wrap {amount} of the native coin",
+          "breadMint": "Mint BREAD to {receiver} with {amount} of the native coin",
+          "breadBurn": "Burn {amount} BREAD; the coin goes to {receiver}",
+          "unknown": "Unknown call to {to}"
+        },
+        "link": {
+          "app": "Open in La Caisse:",
+          "wallet": "Safe page in Safe'{'Wallet'}' (a signing passkey cannot sign there):",
+          "explorer": "Block explorer:"
+        }
       }
     },
     "settings": {
