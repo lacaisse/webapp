@@ -22,8 +22,9 @@ import { NextResponse, type NextRequest } from "next/server";
 //     `Authorization: Bearer ${CRON_SECRET}` on cron-triggered requests. In
 //     production the secret is mandatory: unset means every cron route
 //     answers 503 rather than running for anyone who finds the URL (review
-//     S19). Outside production (CRON_ALLOW_NONPROD) an unset secret skips
-//     the check, for local runs.
+//     S19). The same holds on every deployed instance, Vercel previews
+//     included, when CRON_ALLOW_NONPROD is set. Only a local run
+//     (CRON_ALLOW_NONPROD) skips the check when the secret is unset.
 //
 // Returns a Response to short-circuit the handler with, or null to proceed.
 export function cronGate(request: NextRequest): NextResponse | null {
@@ -41,7 +42,7 @@ export function cronGate(request: NextRequest): NextResponse | null {
   }
 
   const expected = process.env.CRON_SECRET;
-  if (!expected && production) {
+  if (!expected && isDeployedInstance()) {
     console.error("[cron] CRON_SECRET is not set — refusing to run cron routes");
     return new NextResponse("Cron secret not configured", { status: 503 });
   }
@@ -62,6 +63,15 @@ export function isProductionDeployment(): boolean {
   return (
     process.env.VERCEL_ENV === "production" || isContainerDeployment()
   );
+}
+
+/**
+ * Reachable by others: any Vercel deployment (`vercel dev` reports
+ * "development") or the container image.
+ */
+function isDeployedInstance(): boolean {
+  const vercel = process.env.VERCEL_ENV;
+  return (!!vercel && vercel !== "development") || isContainerDeployment();
 }
 
 /**
