@@ -11,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { parseHttpUrl } from "@/lib/http-url";
 import { getCurrentUser } from "@/services/auth/dal";
 import { readSignedOAuthQuery } from "@/services/auth/oauth-resume";
 import { buildPostAuthRedirect } from "@/services/auth/redirects";
@@ -65,10 +66,10 @@ export default async function LoginPage({
       <CardHeader>
         {fundHint && (
           <div className="mb-2 flex items-center gap-3">
-            {fundHint.logoUrl ? (
+            {parseHttpUrl(fundHint.logoUrl) ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={fundHint.logoUrl}
+                src={parseHttpUrl(fundHint.logoUrl) ?? undefined}
                 alt={fundHint.name}
                 className="h-10 w-auto object-contain"
               />

@@ -2,6 +2,7 @@
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
+import { parseHttpUrl } from "@/lib/http-url";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { getCurrentFund } from "@/services/fund/server";
 import { getHostType } from "@/services/host/server";
@@ -30,10 +31,10 @@ export default async function FundMemberLayout({
   return (
     <main className="flex flex-1 flex-col items-center bg-muted/40 px-4 py-10">
       <div className="mb-6 flex flex-col items-center gap-2 text-center">
-        {fund.logoUrl ? (
+        {parseHttpUrl(fund.logoUrl) ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={fund.logoUrl}
+            src={parseHttpUrl(fund.logoUrl) ?? undefined}
             alt={fund.name}
             className="h-12 w-auto object-contain"
           />

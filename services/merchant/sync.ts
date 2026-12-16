@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import "server-only";
 
+import { isHttpUrl } from "@/lib/http-url";
 import { getCitizenPayClient } from "@/services/citizenpay/client";
 import { prisma } from "@/services/db/prisma";
 
@@ -188,7 +189,7 @@ function profilePatch(profile: {
   if (profile.description && profile.description.trim().length > 0) {
     patch.description = profile.description;
   }
-  if (profile.image) patch.logoUrl = profile.image;
+  if (profile.image && isHttpUrl(profile.image)) patch.logoUrl = profile.image;
   return patch;
 }
 

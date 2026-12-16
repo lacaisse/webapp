@@ -3959,6 +3959,7 @@
         "nameRequired": "Bedrijfsnaam is verplicht.",
         "contactNameRequired": "Contactpersoon is verplicht.",
         "emailInvalid": "Voer een geldig e-mailadres in.",
+        "urlInvalid": "Voer een geldig webadres in dat begint met http:// of https://.",
         "addressRequired": "Adres is verplicht.",
         "postalCodeRequired": "Postcode is verplicht.",
         "cityRequired": "Stad is verplicht.",

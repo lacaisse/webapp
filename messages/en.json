@@ -4045,6 +4045,7 @@
         "nameRequired": "Business name is required.",
         "contactNameRequired": "Contact name is required.",
         "emailInvalid": "Enter a valid email address.",
+        "urlInvalid": "Enter a valid web address starting with http:// or https://.",
         "addressRequired": "Address is required.",
         "postalCodeRequired": "Postal code is required.",
         "cityRequired": "City is required.",

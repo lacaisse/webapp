@@ -8,6 +8,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
+import { parseHttpUrl } from "@/lib/http-url";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -293,10 +294,10 @@ export function TopUpForm({
                     : "border-input bg-background hover:bg-muted",
                 )}
               >
-                {bank.logoUrl ? (
+                {parseHttpUrl(bank.logoUrl) ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={bank.logoUrl}
+                    src={parseHttpUrl(bank.logoUrl) ?? undefined}
                     alt=""
                     className="size-8 shrink-0 rounded object-contain"
                     loading="lazy"

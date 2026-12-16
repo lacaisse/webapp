@@ -32,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { parseHttpUrl } from "@/lib/http-url";
 import { maskValue } from "@/lib/privacy";
 import { cn } from "@/lib/utils";
 import { formatTokenAmount, isZeroAddress } from "@/services/alchemy/format";
@@ -113,6 +114,9 @@ async function MerchantDetail({
   });
 
   if (!merchant) notFound();
+  // Shown as an image and a link only when they are http(s) URLs.
+  const logoSrc = parseHttpUrl(merchant.logoUrl);
+  const websiteHref = parseHttpUrl(merchant.website);
 
   // No `builtinKey` filter here, unlike the member page: resolveBuiltin in
   // services/onboarding/admin-actions.ts rejects a builtinKey on any non-MEMBER
@@ -203,13 +207,13 @@ async function MerchantDetail({
       </div>
 
       <header className="flex items-start gap-4">
-        {merchant.logoUrl && (
+        {logoSrc && (
           // Merchant-supplied arbitrary URL — use a plain <img> rather than
           // next/image so we don't have to allowlist every possible host in
           // next.config (and we don't route untrusted URLs through the optimizer).
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={merchant.logoUrl}
+            src={logoSrc}
             alt=""
             width={56}
             height={56}
@@ -312,9 +316,9 @@ async function MerchantDetail({
                 )}
               </DtDd>
               <DtDd label={t("contact.website")}>
-                {merchant.website ? (
+                {websiteHref ? (
                   <a
-                    href={merchant.website}
+                    href={websiteHref}
                     target="_blank"
                     rel="noreferrer noopener"
                     className="hover:underline"
@@ -322,7 +326,7 @@ async function MerchantDetail({
                     {merchant.website}
                   </a>
                 ) : (
-                  "—"
+                  merchant.website || "—"
                 )}
               </DtDd>
               <DtDd label={t("contact.address")}>

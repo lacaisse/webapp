@@ -4045,6 +4045,7 @@
         "nameRequired": "Le nom du commerce est requis.",
         "contactNameRequired": "Le nom de la personne de contact est requis.",
         "emailInvalid": "Saisissez une adresse email valide.",
+        "urlInvalid": "Saisissez une adresse web valide commençant par http:// ou https://.",
         "addressRequired": "L'adresse est requise.",
         "postalCodeRequired": "Le code postal est requis.",
         "cityRequired": "La ville est requise.",

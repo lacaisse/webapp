@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Wallet } from "lucide-react";
 
+import { parseHttpUrl } from "@/lib/http-url";
 import { Sensitive } from "@/components/privacy/sensitive";
 import { cn } from "@/lib/utils";
 
@@ -28,11 +29,11 @@ export function OwnerAvatar({
       aria-hidden
     >
       {external ? <Wallet className="size-4" /> : initials(name)}
-      {!external && image ? (
+      {!external && parseHttpUrl(image) ? (
         <Sensitive kind="name" mask="">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={image}
+            src={parseHttpUrl(image) ?? undefined}
             alt=""
             className="absolute inset-0 size-full object-cover"
           />

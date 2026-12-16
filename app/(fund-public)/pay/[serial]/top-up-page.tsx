@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { parseHttpUrl } from "@/lib/http-url";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -70,10 +71,10 @@ export async function TopUpPage({ fund, serial }: { fund: Fund; serial: string }
 
       <Card>
         <CardHeader className="items-center text-center">
-          {fund.logoUrl && (
+          {parseHttpUrl(fund.logoUrl) && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={fund.logoUrl}
+              src={parseHttpUrl(fund.logoUrl) ?? undefined}
               alt={fund.name}
               className="mx-auto mb-2 h-12 w-auto object-contain"
             />

@@ -2,6 +2,7 @@
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
+import { parseHttpUrl } from "@/lib/http-url";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import {
   Card,
@@ -50,10 +51,10 @@ export default async function TopUpReturnPage({
       </div>
       <Card>
         <CardHeader className="items-center text-center">
-          {fund.logoUrl && (
+          {parseHttpUrl(fund.logoUrl) && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={fund.logoUrl}
+              src={parseHttpUrl(fund.logoUrl) ?? undefined}
               alt={fund.name}
               className="mx-auto mb-2 h-12 w-auto object-contain"
             />

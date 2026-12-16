@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import "server-only";
 
+import { parseHttpUrl } from "@/lib/http-url";
 import { getBalances } from "@/services/alchemy/balances";
 import { formatTokenAmount } from "@/services/alchemy/format";
 import { prisma } from "@/services/db/prisma";
@@ -238,8 +239,9 @@ export async function getPublicMerchants(
     id: m.id,
     name: m.name,
     description: m.description,
-    logoUrl: m.logoUrl,
-    website: m.website,
+    // Public links and images: http(s) only, anything else reads as unset.
+    logoUrl: parseHttpUrl(m.logoUrl),
+    website: parseHttpUrl(m.website),
     conditions: m.conditions,
     address: m.address,
     postalCode: m.postalCode,

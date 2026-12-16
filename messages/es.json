@@ -3950,6 +3950,7 @@
         "nameRequired": "El nombre del negocio es obligatorio.",
         "contactNameRequired": "El nombre de contacto es obligatorio.",
         "emailInvalid": "Introduce una dirección de correo válida.",
+        "urlInvalid": "Introduce una dirección web válida que empiece por http:// o https://.",
         "addressRequired": "La dirección es obligatoria.",
         "postalCodeRequired": "El código postal es obligatorio.",
         "cityRequired": "La ciudad es obligatoria.",

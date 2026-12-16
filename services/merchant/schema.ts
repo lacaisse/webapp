@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 
+import { httpUrlSchema } from "@/lib/http-url";
+
 // Built-in merchant signup fields (per the form spec in the design pass):
 //   required: name, address, postalCode, city, country, contactName, email
 //   optional: description, website, phone, logoUrl
 // Anything beyond this is an OnboardingField extra written to applicationData.
 
 const REQUIRED_TEXT = z.string().min(1);
+
+// Website and logo are shown as links and images: absolute http(s) only.
+const OPTIONAL_LINK = z
+  .union([z.literal(""), httpUrlSchema("merchants.signup.errors.urlInvalid")])
+  .optional();
 
 export const BuiltinMerchantSignupSchema = z.object({
   name: REQUIRED_TEXT.refine((v) => v.trim().length > 0, {
@@ -18,8 +25,8 @@ export const BuiltinMerchantSignupSchema = z.object({
   }),
   email: z.string().email({ error: "merchants.signup.errors.emailInvalid" }),
   phone: z.string().optional(),
-  website: z.string().optional(),
-  logoUrl: z.string().optional(),
+  website: OPTIONAL_LINK,
+  logoUrl: OPTIONAL_LINK,
   address: REQUIRED_TEXT.refine((v) => v.trim().length > 0, {
     error: "merchants.signup.errors.addressRequired",
   }),

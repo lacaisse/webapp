@@ -18,6 +18,7 @@ import {
   consumeVerificationToken,
   peekVerificationToken,
 } from "@/services/email/verification";
+import { parseHttpUrl } from "@/lib/http-url";
 import { getFundUrl, requireCurrentFund } from "@/services/fund/server";
 import { ConfirmLoginVerification } from "./confirm-login-verification";
 
@@ -122,10 +123,11 @@ export default async function VerifyEmailPage({
     await dispatchMemberWelcomeSafe(fund, result.memberId);
   }
 
-  const successUrl =
+  const successUrl = parseHttpUrl(
     result.entity === "merchant"
       ? fund.merchantSignupSuccessUrl
-      : fund.memberSignupSuccessUrl;
+      : fund.memberSignupSuccessUrl,
+  );
   redirect(successUrl ?? "/verify-email/success");
 }
 
