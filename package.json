@@ -18,9 +18,9 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
-    "@better-auth/mcp": "~1.7.14",
-    "@better-auth/oauth-provider": "~1.7.14",
-    "@better-auth/passkey": "~1.7.14",
+    "@better-auth/mcp": "~1.7.30",
+    "@better-auth/oauth-provider": "~1.7.30",
+    "@better-auth/passkey": "~1.7.30",
     "@hookform/resolvers": "^5.9.1",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@prisma/adapter-pg": "^7.10.0",
@@ -28,7 +28,7 @@
     "@react-pdf/renderer": "^4.9.0",
     "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.3",
-    "better-auth": "~1.7.14",
+    "better-auth": "~1.7.30",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "leaflet": "^1.9.4",
@@ -67,7 +67,11 @@
     "vitest": "^4.1.10"
   },
   "overrides": {
-    "@better-auth/core": "~1.7.14",
-    "effect": "~3.22.1"
+    "@better-auth/core": "~1.7.30",
+    "better-call": "1.4.6",
+    "effect": "~3.22.1",
+    "license-checker-rseidelsohn": {
+      "tar": "^8.1.9"
+    }
   }
 }
