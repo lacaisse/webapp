@@ -19,6 +19,7 @@ import {
 import {
   MAX_ACTIVATION_BROADCASTS,
   broadcastOutcome,
+  ownerCodeKind,
   decodeSetupOwners,
   foundingInitializer,
   predictFoundingAddress,
@@ -439,9 +440,10 @@ async function todayOwners(dir: OwnerDirectory, today: OwnerSet) {
       keys.push(keyOf(d.passkey));
     } else if (d.kind === "EXTERNAL") {
       // An outside contract owner (a nested Safe…) that has no code on Celo
-      // could not sign there.
-      if (await hasContractCode(GNOSIS_CHAIN_ID, getAddress(address))) {
-        missingOnCelo = !(await hasContractCode(CELO_CHAIN_ID, getAddress(address)));
+      // could not sign there. A wallet with an EIP-7702 delegation has code
+      // too, but signs with its key on any chain: not a contract here.
+      if ((await ownerCodeKind(GNOSIS_CHAIN_ID, getAddress(address))) === "contract") {
+        missingOnCelo = (await ownerCodeKind(CELO_CHAIN_ID, getAddress(address))) === "none";
       }
     }
     list.push({ address: getAddress(address), label: d.label, missingOnCelo });
@@ -898,11 +900,10 @@ async function settleClaim(row: CeloRow): Promise<{ outcome: DeployOutcome | nul
     if (outcome === "success") minedHash = row.deployTxHash as Hex;
     if (outcome === "reverted") code = "tx_reverted";
   }
-  const released = await prisma.fundSafe.updateMany({
-    where: { id: row.id, status: "DEPLOYING", updatedAt: row.updatedAt },
-    data: { status: "ACTIVATING", errorMessage: minedHash ? null : code },
-  });
-  if (released.count === 0) return { outcome: { outcome: "deploying" }, minedHash: null };
+  // A mined batch is finished by the attempt that follows (EXECUTED there).
+  if (!(await release(row.id, minedHash ? null : code, row.updatedAt))) {
+    return { outcome: { outcome: "deploying" }, minedHash: null };
+  }
   return { outcome: null, minedHash };
 }
 
@@ -1077,20 +1078,28 @@ async function send(
   // Reverted: maybe someone else got there first. The chain decides.
   const state = await readActivationChainState(CELO_CHAIN_ID, batch.safeAddress);
   if (state.deployed && (sameOwnerSet(state, today) || state.nonce > 0)) return finish(primary, fresh, tx, null);
-  if (tx) {
-    await prisma.fundSafeTransaction.updateMany({
-      where: { id: tx.id, status: "EXECUTING" },
-      data: { status: "PENDING", txHash: null },
-    });
-  }
   await release(row.id, "tx_reverted");
   return { outcome: "failed", code: "tx_reverted" };
 }
 
-async function release(rowId: string, code: string): Promise<void> {
-  await prisma.fundSafe.updateMany({
-    where: { id: rowId, status: "DEPLOYING" },
-    data: { status: "ACTIVATING", errorMessage: code },
+/**
+ * DEPLOYING -> ACTIVATING, and in the same database transaction the owner
+ * update back to PENDING without a hash, so approvals can be collected again.
+ * `updatedAt` makes it a compare-and-set on the claim's age (cron races).
+ * False when the row was not DEPLOYING (any more).
+ */
+async function release(rowId: string, code: string | null, updatedAt?: Date): Promise<boolean> {
+  return prisma.$transaction(async (db) => {
+    const res = await db.fundSafe.updateMany({
+      where: { id: rowId, status: "DEPLOYING", ...(updatedAt ? { updatedAt } : {}) },
+      data: { status: "ACTIVATING", errorMessage: code },
+    });
+    if (res.count === 0) return false;
+    await db.fundSafeTransaction.updateMany({
+      where: { safeId: rowId, kind: "MATCH_OWNERS", status: "EXECUTING" },
+      data: { status: "PENDING", txHash: null },
+    });
+    return true;
   });
 }
 
