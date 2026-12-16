@@ -149,10 +149,7 @@ export function summaryLine(
   opts: { names?: Record<string, string>; kind?: string } = {},
 ): string {
   const { names } = opts;
-  if (!summary) {
-    if (opts.kind === "MATCH_OWNERS") return t("celo.tx.matchOwners");
-    return t(`tx.kinds.${opts.kind ?? "UNKNOWN"}`);
-  }
+  if (!summary) return t(`tx.kinds.${opts.kind ?? "UNKNOWN"}`);
   switch (summary.kind) {
     case "TOKEN_TRANSFER": {
       // The symbol frozen on the summary (xDAI / EURe / fund token); rows

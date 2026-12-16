@@ -18,7 +18,7 @@ describe("MATCH_OWNERS summary", () => {
   it("is parsed, described and reports its threshold change", () => {
     expect(parseSummary(MATCH)).toEqual(MATCH);
     expect(summaryLine(MATCH, t, null)).toBe("celo.tx.matchOwners");
-    expect(summaryLine(null, t, null, { kind: "MATCH_OWNERS" })).toBe("celo.tx.matchOwners");
+    expect(summaryLine(null, t, null, { kind: "MATCH_OWNERS" })).toBe("tx.kinds.MATCH_OWNERS");
     expect(thresholdChange(MATCH)).toEqual({ kind: "MATCH_OWNERS", from: 2, to: 1 });
   });
 });

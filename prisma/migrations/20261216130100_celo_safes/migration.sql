@@ -2,6 +2,9 @@
 -- uniqueness: existing rows cannot violate anything, and the previous release
 -- keeps running against this schema.
 
+-- Fail fast on a busy table instead of queueing every other query behind it.
+SET lock_timeout = '5s';
+
 -- AlterTable
 ALTER TABLE "Fund" ADD COLUMN     "celoEnabledAt" TIMESTAMP(3);
 
