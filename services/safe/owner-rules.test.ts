@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   checkOwnerChange,
+  externalPersonId,
   hasTeamOwner,
   maxOwnersPerPerson,
   ownerRuleDeficits,
@@ -100,6 +101,25 @@ describe("owner rules (lost-key recovery)", () => {
   it("a 2-of-3 with one member and two externals (the prod shape) passes", () => {
     expect(ownerRuleViolation([member("k"), external, external], 2)).toBeNull();
     // …and still passes once the member key became a passkey.
+    expect(ownerRuleViolation([passkey("k"), external, external], 2)).toBeNull();
+  });
+
+  it("an external wallet with a holder counts as that person", () => {
+    const held = (holder: { holderUserId?: string; holderName?: string }): RuleOwner => ({
+      kind: "EXTERNAL",
+      personId: externalPersonId(holder),
+    });
+    // k's passkey plus a hardware wallet k holds: k alone meets 2.
+    expect(ownerRuleViolation([passkey("k"), held({ holderUserId: "k" }), external], 2)).toBe("rules_one_person");
+    // Two wallets held by one typed name (spelled differently) count as one person.
+    expect(maxOwnersPerPerson([held({ holderName: "Ana  Diaz" }), held({ holderName: " ana diaz" })])).toBe(2);
+    expect(
+      ownerRuleViolation([passkey("k"), held({ holderName: "Ana Diaz" }), held({ holderName: "ANA DIAZ" })], 2),
+    ).toBe("rules_one_person");
+    // Different holders: fine.
+    expect(ownerRuleViolation([passkey("k"), held({ holderName: "Ana" }), held({ holderUserId: "m" })], 2)).toBeNull();
+    // No holder recorded: counted as before.
+    expect(externalPersonId({})).toBeNull();
     expect(ownerRuleViolation([passkey("k"), external, external], 2)).toBeNull();
   });
 });

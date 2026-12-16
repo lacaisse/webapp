@@ -7,15 +7,17 @@ export type SafeSignerShape = {
   name: string;
   threshold: number;
   // MEMBER (legacy server key) and PASSKEY owners belong to a person;
-  // EXTERNAL owners sign in Safe{Wallet}.
-  owners: { kind: "MEMBER" | "EXTERNAL" | "PASSKEY"; userId: string | null }[];
+  // EXTERNAL owners sign in Safe{Wallet}. `replaced`: a PASSKEY owner whose
+  // key was replaced (it still signs until its swap executes, but a lost
+  // device is why keys get replaced, so it is not counted on).
+  owners: { kind: "MEMBER" | "EXTERNAL" | "PASSKEY"; userId: string | null; replaced?: boolean }[];
 };
 
 /**
  * Safes that could no longer reach their threshold if `leavingUserId` lost
  * ADMIN access: reachable signers are the other team owners (server key or
  * passkey) whose user is still ADMIN+ (`adminUserIds`) plus every EXTERNAL
- * owner.
+ * owner. A replaced passkey is never counted as reachable.
  */
 export function blockingSafes(
   safes: SafeSignerShape[],
@@ -27,7 +29,10 @@ export function blockingSafes(
       const reachable = s.owners.filter(
         (o) =>
           o.kind === "EXTERNAL" ||
-          (o.userId !== null && o.userId !== leavingUserId && adminUserIds.has(o.userId)),
+          (!o.replaced &&
+            o.userId !== null &&
+            o.userId !== leavingUserId &&
+            adminUserIds.has(o.userId)),
       ).length;
       return reachable < s.threshold;
     })
