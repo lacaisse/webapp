@@ -5,11 +5,10 @@
 // server and the browser decode the same raw fields with this one module.
 // A mismatch or an unknown call blocks Sign and execution; Reject stays possible.
 //
-// Interface fixed by plan lc2 (stage 0). Bodies: worker verify-core.
+// Interface fixed by plan lc2 (stage 0); rules per kind in check.ts.
 
 import type { JsonCowOrder } from "@/services/convert/cow-order";
-import type { FundSafeTxKind } from "@/services/db/generated/enums";
-import type { Address, Hex, SafeTxSummary } from "@/services/safe/types";
+import type { Address, Hex } from "@/services/safe/types";
 
 /** The fields that make up the safeTxHash (gas fields are always zero here). */
 export type RawSafeTx = {
@@ -48,7 +47,9 @@ export type DecodedSafeTx = {
 
 /** What the check needs besides the row: known tokens and the fund's CoW orders. */
 export type TxContext = {
-  tokens: { address: Address | null; symbol: string; decimals: number }[]; // null = native
+  // address null = native. `key` is the transfer token key the summary names
+  // ("fund", "native", "eure", "custom:<lowercased address>"); symbol is display only.
+  tokens: { address: Address | null; symbol: string; decimals: number; key?: string }[];
   orders: JsonCowOrder[];
 };
 
@@ -68,18 +69,6 @@ export type TxCheck =
   | { ok: true; decoded: DecodedSafeTx }
   | { ok: false; reason: TxMismatch; decoded: DecodedSafeTx | null };
 
-export function decodeSafeTx(raw: RawSafeTx): DecodedSafeTx {
-  void raw;
-  throw new Error("decodeSafeTx: not implemented yet");
-}
-
-export function checkSafeTx(a: {
-  raw: RawSafeTx;
-  safeTxHash: Hex;
-  kind: FundSafeTxKind;
-  summary: SafeTxSummary;
-  ctx: TxContext;
-}): TxCheck {
-  void a;
-  throw new Error("checkSafeTx: not implemented yet");
-}
+// Implementations: decode.ts (strict decoder + hashes) and check.ts (one rule per kind).
+export { decodeSafeTx } from "./decode";
+export { checkSafeTx } from "./check";
