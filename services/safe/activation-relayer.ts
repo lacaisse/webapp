@@ -251,6 +251,29 @@ export async function signersToCreate(chainId: number, keys: SignerKey[]): Promi
   return out;
 }
 
+export type CodeKind = "none" | "delegated" | "contract";
+
+/**
+ * What the code at an address says about it. An EIP-7702 delegation
+ * (exactly 23 bytes: 0xef0100 ‖ address) is an ordinary wallet that signs
+ * with its key, on any chain: "delegated", not a contract.
+ */
+export function codeKind(code: Hex | undefined | null): CodeKind {
+  if (!code || code === "0x") return "none";
+  if (code.length === 2 + 23 * 2 && code.toLowerCase().startsWith("0xef0100")) return "delegated";
+  return "contract";
+}
+
+/** The code kind of `address` on `chainId`, read from the chain. */
+export async function ownerCodeKind(chainId: number, address: Address): Promise<CodeKind> {
+  try {
+    return codeKind(await publicClientFor(chainId).getCode({ address: getAddress(address) }));
+  } catch (e) {
+    if (isSafeError(e)) throw e;
+    throw new SafeError("relayer_failed", `Code read failed: ${message(e)}`);
+  }
+}
+
 /** The deployment transaction of a Gnosis Safe, if it was a direct createProxyWithNonce on our factory. */
 export async function readFoundingCalldata(a: {
   chainId: number;

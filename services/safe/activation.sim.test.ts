@@ -220,6 +220,13 @@ describe.skipIf(!RUN)("Celo activation, simulated on forno (eth_call only)", () 
     expect(String(err.message)).not.toMatch(/alchemy|forno|simulation-only/);
   }, 120_000);
 
+  it("ownerCodeKind on Celo: a contract and an empty address", async () => {
+    const ar = await import("./activation-relayer");
+    const { safeContractsFor } = await import("./config");
+    expect(await ar.ownerCodeKind(CELO, safeContractsFor(CELO).proxyFactory)).toBe("contract");
+    expect(await ar.ownerCodeKind(CELO, getAddress(`0x${"7".repeat(40)}`))).toBe("none");
+  }, 60_000);
+
   it("signersToCreate checks each address against the factory and keeps those without code", async () => {
     const ar = await import("./activation-relayer");
     const { passkeyVerifiersFor } = await import("./config");

@@ -18,6 +18,7 @@ const chain = vi.hoisted(() => ({
   celo: { deployed: false, owners: [] as string[], threshold: 0, nonce: 0 },
   celoCode: new Set<string>(),
   gnosisCode: new Set<string>(),
+  delegated: new Set<string>(), // EIP-7702 wallets (on both chains)
   outcome: "success" as "success" | "reverted" | "pending" | "unknown",
   noGas: false,
   sends: [] as unknown[],
@@ -103,6 +104,11 @@ vi.mock("@/services/safe/activation-relayer", async (importOriginal) => {
       return hash;
     }),
     broadcastOutcome: vi.fn(async () => chain.outcome),
+    ownerCodeKind: vi.fn(async (chainId: number, address: string) => {
+      const lc = address.toLowerCase();
+      if (chain.delegated.has(lc)) return "delegated";
+      return (chainId === 42220 ? chain.celoCode : chain.gnosisCode).has(lc) ? "contract" : "none";
+    }),
   };
 });
 
@@ -117,7 +123,8 @@ import {
   setPasskeyLost,
   startActivation,
 } from "./activation";
-import { predictFoundingAddress, type ActivationBatch } from "./activation-relayer";
+import { codeKind, predictFoundingAddress, type ActivationBatch } from "./activation-relayer";
+import { contractSignature } from "./passkey-signature";
 import { SAFE_ABI } from "./abi";
 import { safeContractsFor } from "./config";
 import { SENTINEL_OWNERS, decodeMultiSendCallOnly } from "./safe-tx";
@@ -211,6 +218,7 @@ function seed(a: { founding: string[]; foundingThreshold: number; storeFounding?
     celo: { deployed: false, owners: [], threshold: 0, nonce: 0 },
     celoCode: new Set<string>(),
     gnosisCode: new Set<string>(),
+    delegated: new Set<string>(),
     outcome: "success",
     noGas: false,
     sends: [],
@@ -619,5 +627,96 @@ describe("founding set", () => {
     await expect(getActivationView({ fundId: OTHER_FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "not_found" });
     await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
     await expect(startActivation({ fundId: FUND, safeId: celoRow()!.id as string, userId: "u1" })).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("outside owners with code", () => {
+  const D = addr(0xd1); // a wallet with an EIP-7702 delegation
+
+  it("codeKind: a 23-byte 0xef0100 delegation is a wallet, other code a contract", () => {
+    expect(codeKind("0x")).toBe("none");
+    expect(codeKind(undefined)).toBe("none");
+    expect(codeKind(`0xef0100${"ab".repeat(20)}`)).toBe("delegated");
+    expect(codeKind(`0xEF0100${"AB".repeat(20)}`)).toBe("delegated");
+    expect(codeKind(`0xef0100${"ab".repeat(21)}`)).toBe("contract");
+    expect(codeKind("0x6080604052")).toBe("contract");
+  });
+
+  it("a delegated wallet among today's signers gives no warning and does not block", async () => {
+    seed({ founding: [P1, P2, P3], foundingThreshold: 2 });
+    changeGnosis([D, P1, P2, P3].map(String), 4);
+    chain.delegated.add(D.toLowerCase());
+    let view = await getActivationView({ fundId: FUND, safeId: "g1", userId: "u1" });
+    expect(view.today.find((o) => o.address === D)).toMatchObject({ missingOnCelo: false });
+    expect(view.blockReason).toBeNull();
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).resolves.toMatchObject({ oneClick: false });
+
+    // a real contract without code on Celo is flagged, and with threshold 4 of 4 it locks the Safe
+    await cancelActivation({ fundId: FUND, safeId: "g1" });
+    chain.delegated.clear();
+    chain.gnosisCode.add(D.toLowerCase());
+    view = await getActivationView({ fundId: FUND, safeId: "g1", userId: "u1" });
+    expect(view.today.find((o) => o.address === D)).toMatchObject({ missingOnCelo: true });
+    expect(view.blockReason).toBe("owners_missing");
+  });
+});
+
+describe("approvals again after a failed send", () => {
+  beforeEach(async () => {
+    seed({ founding: [P1, P2, S4], foundingThreshold: 2 });
+    changeGnosis([P3, P2, S4].map(String), 2);
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    await approve("u1", "pk1");
+  });
+  // P1's stored approval stops being valid (e.g. a passkey signer that no longer answers).
+  const spoilP1 = () => {
+    db.fundSafeSignature.find((x) => x.ownerAddress === P1)!.signature = contractSignature(P1, "0xbad");
+  };
+
+  it("reverted: the update is PENDING again, another founder approves and it goes through", async () => {
+    chain.outcome = "reverted";
+    chain.mineOnSend = false;
+    const res = await approveActivationWithServerKey({ fundId: FUND, safeId: "g1", userId: "u4" });
+    expect(res.deploy).toEqual({ outcome: "failed", code: "tx_reverted" });
+    expect(celoRow()!.status).toBe("ACTIVATING");
+    expect(activationTx()).toMatchObject({ status: "PENDING", txHash: null });
+    spoilP1();
+    chain.outcome = "success";
+    chain.mineOnSend = true;
+    expect((await getActivationView({ fundId: FUND, safeId: "g1", userId: "u2" })).sign).toMatchObject({ mode: "passkey", passkeyId: "pk2" });
+    expect((await approve("u2", "pk2")).deploy).toEqual({ outcome: "active" });
+    expect(chain.sends).toHaveLength(2);
+    expect(celoRow()!.status).toBe("ACTIVE");
+    expect(activationTx()).toMatchObject({ status: "EXECUTED", executedBy: "relayer" });
+  });
+
+  it("vanished: the cron releases row and update together, waits, then another founder's approval sends", async () => {
+    chain.outcome = "pending";
+    chain.mineOnSend = false;
+    await approveActivationWithServerKey({ fundId: FUND, safeId: "g1", userId: "u4" });
+    expect(activationTx()).toMatchObject({ status: "EXECUTING" });
+    spoilP1();
+    celoRow()!.updatedAt = new Date(Date.now() - 6 * 60 * 1000);
+    chain.outcome = "unknown";
+    expect(await resumeStuckActivations()).toEqual({ checked: 1, activated: 0 });
+    expect(celoRow()).toMatchObject({ status: "ACTIVATING", errorMessage: "relayer_failed" });
+    expect(activationTx()).toMatchObject({ status: "PENDING", txHash: null });
+    expect(chain.sends).toHaveLength(1); // only S4 is valid now: waiting, nothing sent
+    chain.outcome = "success";
+    chain.mineOnSend = true;
+    expect((await approve("u2", "pk2")).deploy).toEqual({ outcome: "active" });
+    expect(chain.sends).toHaveLength(2);
+    expect(activationTx()).toMatchObject({ status: "EXECUTED" });
+  });
+
+  it("mined but finished late: released and then EXECUTED, not left PENDING", async () => {
+    chain.outcome = "pending";
+    chain.mineOnSend = false;
+    await approveActivationWithServerKey({ fundId: FUND, safeId: "g1", userId: "u4" });
+    mine(chain.sends[0] as Batch);
+    chain.outcome = "success";
+    celoRow()!.updatedAt = new Date(Date.now() - 6 * 60 * 1000);
+    expect(await resumeStuckActivations()).toEqual({ checked: 1, activated: 1 });
+    expect(activationTx()).toMatchObject({ status: "EXECUTED", executedBy: "relayer", txHash: expect.stringMatching(/^0x/) });
   });
 });
