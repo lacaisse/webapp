@@ -97,7 +97,16 @@ export type SafeTxSummary =
       validUntil?: string; // ISO
       calls: { to: Address; label: string; value?: string }[]; // value in wei when non-zero
     }
-  | { kind: "REJECTION"; rejectsNonce: number };
+  | { kind: "REJECTION"; rejectsNonce: number }
+  | {
+      // Owner changes on a Celo Safe that bring it to the Gnosis signer set
+      // (one MultiSendCallOnly batch).
+      kind: "MATCH_OWNERS";
+      added: { address: Address; label: string | null }[];
+      removed: { address: Address; label: string | null }[];
+      threshold: number; // threshold after the change
+      previousThreshold: number;
+    };
 
 // Why an owner row should be swapped for the member's current passkey
 // signer (services/safe/migration.ts).
@@ -127,7 +136,15 @@ export type SafeErrorCode =
   | "rules_one_person" // owner rules: one person's keys alone must not meet the threshold
   | "server_key_retired" // LEGACY key no longer signs (migrated / erased)
   | "operation_refused" // DelegateCall to anything but MultiSendCallOnly
-  | "invalid_state"; // e.g. acting on a non-ACTIVE safe or non-PENDING tx
+  | "invalid_state" // e.g. acting on a non-ACTIVE safe or non-PENDING tx
+  | "celo_off" // the fund has not switched Celo on
+  | "celo_limit" // the per-fund cap on Celo accounts or activation sends
+  | "chains_differ" // paired change refused: signer sets differ between chains
+  | "owner_change_open" // a signer change is still open on Gnosis
+  | "founding_unknown" // the signer set the address came from can't be found
+  | "founders_unavailable" // too few founding signers can still approve
+  | "activation_stale" // signers changed on Gnosis since approvals started
+  | "relayer_no_gas"; // the relayer can't pay for the send
 
 export class SafeError extends Error {
   readonly code: SafeErrorCode;

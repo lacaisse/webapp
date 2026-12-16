@@ -27,6 +27,8 @@ import {
   type AlchemyTransfer,
 } from "@/services/alchemy/transfers";
 
+import { getDisplayTokens } from "@/services/token/display-tokens";
+
 import { loadSafeTransfers, type SafeTransfersFund } from "./transfers";
 
 const list = vi.mocked(listTransfersForAccount);
@@ -68,6 +70,13 @@ beforeEach(() => {
 });
 
 describe("loadSafeTransfers", () => {
+  it("reads the given chain instead of the fund's token chain", async () => {
+    list.mockResolvedValue({ transfers: [], nextPageKey: null });
+    await loadSafeTransfers("fund", FUND, SAFE, null, 42220);
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ chainId: 42220 }));
+    expect(getDisplayTokens).toHaveBeenCalledWith(expect.objectContaining({ tokenChainId: 42220 }));
+  });
+
   it("asks for the fund token, EURe and xDAI when both toggles are on", async () => {
     list.mockResolvedValue({ transfers: [], nextPageKey: null });
     await loadSafeTransfers("fund", FUND, SAFE, "cur");

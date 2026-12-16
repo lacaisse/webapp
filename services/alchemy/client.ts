@@ -18,6 +18,7 @@ const ALCHEMY_NETWORK: Record<number, string> = {
   137: "polygon-mainnet",
   8453: "base-mainnet",
   42161: "arb-mainnet",
+  42220: "celo-mainnet",
 };
 
 export function alchemyNetwork(chainId: number): string | null {

@@ -43,6 +43,49 @@
 import { SafeError, type Address, type Hex } from "@/services/safe/types";
 
 export const GNOSIS_CHAIN_ID = 100;
+export const CELO_CHAIN_ID = 42220;
+// CELO as an ERC-20: the same balance as the native coin (token duality,
+// docs.celo.org/specs/token-duality), so it is never listed as a custom token.
+export const CELO_TOKEN_ADDRESS: Address = "0x471EcE3750Da237f93B8E339c536989b8978a438";
+
+type SafeChain = {
+  label: "Gnosis" | "Celo";
+  nativeSymbol: "xDAI" | "CELO";
+  lowGasWei: bigint; // relayer balance below which the UI warns
+};
+
+const SAFE_CHAINS: Record<number, SafeChain> = {
+  [GNOSIS_CHAIN_ID]: {
+    label: "Gnosis",
+    nativeSymbol: "xDAI",
+    lowGasWei: BigInt("50000000000000000"), // 0.05
+  },
+  [CELO_CHAIN_ID]: {
+    label: "Celo",
+    nativeSymbol: "CELO",
+    lowGasWei: BigInt("1000000000000000000"), // 1
+  },
+};
+
+function safeChain(chainId: number): SafeChain {
+  const chain = SAFE_CHAINS[chainId];
+  if (!chain) {
+    throw new SafeError("unsupported_chain", `Unsupported Safe chain ${chainId}`);
+  }
+  return chain;
+}
+
+export function chainLabel(chainId: number): "Gnosis" | "Celo" {
+  return safeChain(chainId).label;
+}
+
+export function nativeSymbol(chainId: number): "xDAI" | "CELO" {
+  return safeChain(chainId).nativeSymbol;
+}
+
+export function lowGasWei(chainId: number): bigint {
+  return safeChain(chainId).lowGasWei;
+}
 
 export type SafeContracts = {
   version: "1.4.1";
@@ -54,13 +97,18 @@ export type SafeContracts = {
 // Canonical Safe 1.4.1 deployments (safe-global/safe-deployments). Verified to
 // have code on Gnosis; SafeL2.VERSION() returns "1.4.1". SafeL2 (not Safe)
 // because it emits the SafeMultiSigTransaction events the tx-service indexes.
+// Celo has the same deployments at the same addresses, which is what lets one
+// account have the same address on both chains.
+const SAFE_1_4_1: SafeContracts = {
+  version: "1.4.1",
+  singleton: "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762",
+  proxyFactory: "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67",
+  fallbackHandler: "0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99",
+};
+
 export const SAFE_CONTRACTS_BY_CHAIN: Record<number, SafeContracts> = {
-  [GNOSIS_CHAIN_ID]: {
-    version: "1.4.1",
-    singleton: "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762",
-    proxyFactory: "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67",
-    fallbackHandler: "0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99",
-  },
+  [GNOSIS_CHAIN_ID]: SAFE_1_4_1,
+  [CELO_CHAIN_ID]: SAFE_1_4_1,
 };
 
 // Canonical MultiSendCallOnly 1.4.1 (safe-global/safe-deployments): the one
@@ -72,6 +120,7 @@ export const SAFE_CONTRACTS_BY_CHAIN: Record<number, SafeContracts> = {
 // to any other address.
 export const MULTISEND_CALL_ONLY_BY_CHAIN: Record<number, Address> = {
   [GNOSIS_CHAIN_ID]: "0x9641d764fc13c8B624c04430C7356C1C7C8102e2",
+  [CELO_CHAIN_ID]: "0x9641d764fc13c8B624c04430C7356C1C7C8102e2",
 };
 
 export function multiSendCallOnlyFor(chainId: number): Address {
@@ -92,7 +141,8 @@ export function multiSendCallOnlyFor(chainId: number): Address {
 // (P-256) signatures with the RIP-7212 precompile at 0x…0100 first and the
 // Solidity verifier (DaimoP256Verifier / FreshCryptoLib) as fallback. Both
 // verified on Gnosis 2026-10-29: factory + fallback have code, the precompile
-// answers the spec test vector with 1.
+// answers the spec test vector with 1. Same addresses on Celo (the precompile
+// answers 1 there too, checked 2026-12-16).
 export type SafePasskeyContracts = {
   moduleVersion: "0.2.1";
   signerFactory: Address;
@@ -100,13 +150,16 @@ export type SafePasskeyContracts = {
   p256Fallback: Address;
 };
 
+const SAFE_PASSKEY_0_2_1: SafePasskeyContracts = {
+  moduleVersion: "0.2.1",
+  signerFactory: "0x1d31F259eE307358a26dFb23EB365939E8641195",
+  p256Precompile: "0x0000000000000000000000000000000000000100",
+  p256Fallback: "0xc2b78104907F722DABAc4C69f826a522B2754De4",
+};
+
 export const SAFE_PASSKEY_CONTRACTS_BY_CHAIN: Record<number, SafePasskeyContracts> = {
-  [GNOSIS_CHAIN_ID]: {
-    moduleVersion: "0.2.1",
-    signerFactory: "0x1d31F259eE307358a26dFb23EB365939E8641195",
-    p256Precompile: "0x0000000000000000000000000000000000000100",
-    p256Fallback: "0xc2b78104907F722DABAc4C69f826a522B2754De4",
-  },
+  [GNOSIS_CHAIN_ID]: SAFE_PASSKEY_0_2_1,
+  [CELO_CHAIN_ID]: SAFE_PASSKEY_0_2_1,
 };
 
 export function safePasskeyContractsFor(chainId: number): SafePasskeyContracts {
@@ -147,6 +200,7 @@ export function safeContractsFor(chainId: number): SafeContracts {
 // hosted tx-service path (`/tx-service/gno/api`).
 export const SAFE_CHAIN_SHORT_NAMES: Record<number, string> = {
   [GNOSIS_CHAIN_ID]: "gno",
+  [CELO_CHAIN_ID]: "celo",
 };
 
 function shortNameFor(chainId: number): string {
@@ -181,11 +235,19 @@ export function safeWalletTxUrl(
 /**
  * Base URL of the Safe Transaction Service API for `chainId`, ending in
  * `/api` (paths are appended as `/v1/...`, `/v2/...`). `SAFE_TX_SERVICE_URL`
- * overrides it (self-hosted service, tests); otherwise the hosted service at
- * api.safe.global. Null when the chain has no Safe short name.
+ * (Gnosis) and `SAFE_TX_SERVICE_URL_CELO` (Celo) override it (self-hosted
+ * service, tests); otherwise the hosted service at api.safe.global. A service
+ * indexes one chain, so neither variable applies to the other. Null when the
+ * chain has no Safe short name.
  */
 export function txServiceBaseUrl(chainId: number): string | null {
-  const override = process.env.SAFE_TX_SERVICE_URL?.trim();
+  const override = (
+    chainId === GNOSIS_CHAIN_ID
+      ? process.env.SAFE_TX_SERVICE_URL
+      : chainId === CELO_CHAIN_ID
+        ? process.env.SAFE_TX_SERVICE_URL_CELO
+        : undefined
+  )?.trim();
   if (override) return override.replace(/\/+$/, "");
   const short = SAFE_CHAIN_SHORT_NAMES[chainId];
   if (!short) return null;
@@ -195,6 +257,7 @@ export function txServiceBaseUrl(chainId: number): string | null {
 const EXPLORER_BASE: Record<number, string> = {
   1: "https://etherscan.io",
   [GNOSIS_CHAIN_ID]: "https://gnosisscan.io",
+  [CELO_CHAIN_ID]: "https://celoscan.io",
 };
 
 // Unknown chains fall back to blockscan's multi-chain search so a link never

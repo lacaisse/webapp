@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
   UserMinus,
   UserPlus,
+  Users,
 } from "lucide-react";
 
 import type { FundSafeTxKind } from "@/services/db/generated/enums";
@@ -20,6 +21,7 @@ const ICONS: Record<FundSafeTxKind, React.ComponentType<{ className?: string }>>
   CHANGE_THRESHOLD: SlidersHorizontal,
   REJECTION: Ban,
   CONVERSION: Repeat,
+  MATCH_OWNERS: Users,
 };
 
 // Round glyph for a Safe transaction kind. Hook-free (server + client).
