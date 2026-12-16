@@ -96,6 +96,7 @@ import {
   archiveSafeAction,
   createSafeAction,
   listSafeSignerCandidatesAction,
+  proposeOwnerChangeAction,
   retrySafeDeploymentAction,
   unarchiveSafeAction,
   withdrawProposalAction,
@@ -190,6 +191,13 @@ describe("step-up before writes", () => {
     expect(signers.ensurePasskeySignerDeployed).not.toHaveBeenCalled();
     expect(signers.findActivePasskeySigner).not.toHaveBeenCalled();
     expect(signers.beginSigningPasskeyRegistration).not.toHaveBeenCalled();
+  });
+
+  it("an owner change asks a passkey proposer too", async () => {
+    proposals.actingOwnerKind.mockResolvedValue("PASSKEY");
+    const input = { safeId: "safe1", change: { kind: "CHANGE_THRESHOLD", threshold: 2 } } as const;
+    expect(await proposeOwnerChangeAction(input)).toEqual(REAUTH);
+    expect(proposals.proposeOwnerChange).not.toHaveBeenCalled();
   });
 
   it("input errors come before step-up", async () => {

@@ -256,7 +256,9 @@ export async function proposeOwnerChangeAction(
   const parsed = ProposeOwnerChangeSchema.safeParse(input);
   if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
 
-  const stepUp = await requireProposerStepUp(t, { fundId: fund.id, safeId: parsed.data.safeId, userId: user.id });
+  // Owners and threshold decide who controls the Safe: every proposer, a
+  // passkey owner too, re-authenticates.
+  const stepUp = await requireStepUp(t);
   if (stepUp) return stepUp;
 
   try {

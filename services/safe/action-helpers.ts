@@ -56,7 +56,8 @@ export async function requireStepUp(t: T): Promise<ActionError | null> {
 // owners sign it with their own keys, can be withdrawn by the proposer or a
 // fund OWNER, counts against the per-proposer cap and is announced to the
 // owners by mail. So only legacy server-key proposers (whose proposal is
-// signed by the server on the spot) are asked to re-authenticate here.
+// signed by the server on the spot) are asked to re-authenticate here. Owner
+// changes ask every proposer (requireStepUp).
 export async function requireProposerStepUp(
   t: T,
   a: { fundId: string; safeId: string; userId: string },
