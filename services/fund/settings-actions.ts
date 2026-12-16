@@ -354,7 +354,7 @@ export async function addDisplayTokenAction(
     return { error: t("fund.settings.token.customTokens.errors.alreadyShown") };
   }
   const existing = await prisma.fundDisplayToken.findMany({
-    where: { fundId: fund.id },
+    where: { fundId: fund.id, chainId: fund.tokenChainId },
     select: { address: true },
   });
   if (existing.some((row) => same(row.address))) {
@@ -389,6 +389,7 @@ export async function addDisplayTokenAction(
     const token = await prisma.fundDisplayToken.create({
       data: {
         fundId: fund.id,
+        chainId: fund.tokenChainId,
         address: meta.address,
         symbol: meta.symbol,
         name: meta.name,
@@ -419,7 +420,7 @@ export async function removeDisplayTokenAction(
   }
   // Scoped by the host fund: an id from another fund deletes nothing.
   const res = await prisma.fundDisplayToken.deleteMany({
-    where: { id: parsed.data.id, fundId: fund.id },
+    where: { id: parsed.data.id, fundId: fund.id, chainId: fund.tokenChainId },
   });
   if (res.count === 0) {
     return { error: t("fund.settings.token.customTokens.errors.notFound") };

@@ -18,6 +18,7 @@ import {
   relayerAddress,
   relayerBalance,
 } from "@/services/safe/relayer";
+import { CELO_CHAIN_ID } from "@/services/safe/config";
 import {
   loadSafeTransfers,
   type SafeTransfersFund,
@@ -32,6 +33,14 @@ import { isDeployedAddress, parseSummary, shortAddress } from "./format";
 // share a round-trip. Every query is scoped by the fund id the page got from
 // requireFundRole() — a safe id from the URL is never trusted on its own.
 // Balance / relayer reads degrade instead of failing the page.
+
+// The Celo row of a Gnosis Safe, if one exists (at most one per chain).
+export type CeloCompanion = { id: string; status: FundSafeStatus };
+
+const celoCompanion = {
+  where: { chainId: CELO_CHAIN_ID },
+  select: { id: true, status: true },
+} as const;
 
 type TokenContext = {
   tokenAddress: string | null;
@@ -58,6 +67,7 @@ export type SafeListRow = {
   ownerCount: number;
   pendingCount: number;
   balance: string | null; // human token units, null when unavailable
+  celo: CeloCompanion | null;
 };
 
 async function balancesFor(
@@ -94,12 +104,14 @@ export const getSafes = cache(
     token: TokenContext,
   ): Promise<{ safes: SafeListRow[]; balancesError: boolean }> => {
     const rows = await prisma.fundSafe.findMany({
-      where: { fundId, archivedAt: null },
+      // A Celo row is the same account: it is listed with its Gnosis row.
+      where: { fundId, archivedAt: null, primarySafeId: null },
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
         name: true,
         chainId: true,
+        companions: celoCompanion,
         address: true,
         threshold: true,
         status: true,
@@ -134,6 +146,7 @@ export const getSafes = cache(
         ownerCount: r._count.owners,
         pendingCount: r._count.transactions,
         balance: byAddress.get(r.address.toLowerCase()) ?? null,
+        celo: r.companions[0] ?? null,
       })),
       balancesError: error,
     };
@@ -212,6 +225,8 @@ export type SafeDetail = {
   errorMessage: string | null;
   configWarning: string | null; // non-canonical wiring found by sync (review S6)
   lastSyncedAt: string | null;
+  primarySafeId: string | null; // set on a Celo row: its Gnosis Safe
+  celo: CeloCompanion | null; // set on a Gnosis row that has a Celo row
   owners: SafeOwnerView[]; // current (not removed)
   formerOwners: SafeOwnerView[]; // removed on chain, kept for labels
   transactions: SafeTxView[]; // nonce desc, then createdAt desc
@@ -228,6 +243,7 @@ export const getSafe = cache(
     const safe = await prisma.fundSafe.findFirst({
       where: { id: safeId, fundId, archivedAt: null },
       include: {
+        companions: celoCompanion,
         owners: {
           orderBy: { addedAt: "asc" },
           include: {
@@ -351,6 +367,8 @@ export const getSafe = cache(
       errorMessage: safe.errorMessage,
       configWarning: safe.configWarning,
       lastSyncedAt: safe.lastSyncedAt?.toISOString() ?? null,
+      primarySafeId: safe.primarySafeId,
+      celo: safe.companions[0] ?? null,
       owners: owners.filter((_, i) => safe.owners[i]!.removedAt == null),
       formerOwners: owners.filter((_, i) => safe.owners[i]!.removedAt != null),
       transactions,
@@ -428,14 +446,16 @@ export const getSigningPasskeyStatus = cache(
           { signer: { is: { userId } } },
         ],
       },
-      select: { safe: { select: { id: true, name: true } } },
+      select: { safe: { select: { id: true, name: true, primarySafeId: true } } },
     });
     const seen = new Set<string>();
     const staleOwnerSafes: { id: string; name: string }[] = [];
     for (const s of stale) {
-      if (seen.has(s.safe.id)) continue;
-      seen.add(s.safe.id);
-      staleOwnerSafes.push(s.safe);
+      // A Celo row points to its Gnosis account: one entry per account.
+      const id = s.safe.primarySafeId ?? s.safe.id;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      staleOwnerSafes.push({ id, name: s.safe.name });
     }
     return {
       id: row.id,
@@ -453,19 +473,35 @@ export const getSigningPasskeyStatus = cache(
 );
 
 // Archived Safes (hidden from the main list, restorable — review S7).
-export type ArchivedSafeRow = { id: string; name: string; address: string; archivedAt: string };
+export type ArchivedSafeRow = {
+  id: string;
+  name: string;
+  chainId: number;
+  address: string;
+  archivedAt: string;
+  celo: CeloCompanion | null;
+};
 
 export const getArchivedSafes = cache(async (fundId: string): Promise<ArchivedSafeRow[]> => {
   const rows = await prisma.fundSafe.findMany({
-    where: { fundId, archivedAt: { not: null } },
+    where: { fundId, archivedAt: { not: null }, primarySafeId: null },
     orderBy: { archivedAt: "desc" },
-    select: { id: true, name: true, address: true, archivedAt: true },
+    select: {
+      id: true,
+      name: true,
+      chainId: true,
+      address: true,
+      archivedAt: true,
+      companions: celoCompanion,
+    },
   });
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
+    chainId: r.chainId,
     address: r.address,
     archivedAt: r.archivedAt!.toISOString(),
+    celo: r.companions[0] ?? null,
   }));
 });
 
@@ -600,11 +636,11 @@ export const getSafeTransfersFirstPage = cache(
     chainId: number,
     address: string,
   ): Promise<SafeTransfersPage & { error: boolean }> => {
-    if (chainId !== fund.tokenChainId || !isDeployedAddress(address)) {
+    if (!isDeployedAddress(address)) {
       return { transfers: [], nextCursor: null, error: false };
     }
     try {
-      const page = await loadSafeTransfers(fundId, fund, address, null);
+      const page = await loadSafeTransfers(fundId, fund, address, null, chainId);
       return { ...page, error: false };
     } catch (e) {
       console.warn("[safes] first transfers page failed", e);

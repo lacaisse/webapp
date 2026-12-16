@@ -13,7 +13,8 @@ import { isDeployedAddress } from "./safes/format";
 // showEureBalance) and its custom tokens (FundDisplayToken) — the list from
 // services/token/display-tokens.ts::getDisplayTokens. One call per
 // page with every address on it; a chain hiccup degrades to `error: true` and
-// an empty map — the page shows "—" for those lines, never fails.
+// an empty map — the page shows "—" for those lines, never fails. A call
+// covers one chain: the fund's token chain unless told otherwise (Celo Safes).
 
 export type ExtraBalance = {
   key: ExtraTokenKey;
@@ -30,6 +31,7 @@ export const getExtraBalances = cache(
   async (
     fund: DisplayTokensFund,
     addresses: string[],
+    chainId: number = fund.tokenChainId,
   ): Promise<ExtraBalances> => {
     // Undeployed Safes carry a `pending:<nonce>` placeholder, not an address.
     const real = [
@@ -38,17 +40,17 @@ export const getExtraBalances = cache(
     if (real.length === 0) return { byAddress: new Map(), error: false };
 
     try {
-      const tokens = await getDisplayTokens(fund);
+      const tokens = await getDisplayTokens(fund, chainId);
       if (tokens.length === 0) return { byAddress: new Map(), error: false };
       const perToken = await Promise.all(
         tokens.map(async (tok) => {
           const rows = tok.address
             ? await getBalances({
-                chainId: fund.tokenChainId,
+                chainId,
                 contractAddress: tok.address,
                 addresses: real,
               })
-            : await getNativeBalances({ chainId: fund.tokenChainId, addresses: real });
+            : await getNativeBalances({ chainId, addresses: real });
           return { tok, raw: new Map(rows.map((r) => [r.address, r.rawBalance])) };
         }),
       );

@@ -56,11 +56,20 @@ describe("addDisplayTokenAction", () => {
     expect(meta.readErc20Metadata).toHaveBeenCalledWith(100, USDCE);
     expect(db.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { fundId: "fund-1", address: USDCE, symbol: "USDC.e", name: "Bridged USDC", decimals: 6 },
+        data: {
+          fundId: "fund-1",
+          chainId: 100,
+          address: USDCE,
+          symbol: "USDC.e",
+          name: "Bridged USDC",
+          decimals: 6,
+        },
       }),
     );
     expect(res).toMatchObject({ ok: true, token: { id: "dt-1", symbol: "USDC.e" } });
-    expect(db.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { fundId: "fund-1" } }));
+    expect(db.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { fundId: "fund-1", chainId: 100 } }),
+    );
     expect(revalidatePath).toHaveBeenCalledWith("/settings");
     expect(revalidatePath).toHaveBeenCalledWith("/accounts", "layout");
   });
@@ -100,10 +109,12 @@ describe("addDisplayTokenAction", () => {
 });
 
 describe("removeDisplayTokenAction", () => {
-  it("deletes only within the host fund", async () => {
+  it("deletes only within the host fund and the token's chain", async () => {
     db.deleteMany.mockResolvedValue({ count: 1 });
     expect(await removeDisplayTokenAction({ id: "dt-1" })).toEqual({ ok: true });
-    expect(db.deleteMany).toHaveBeenCalledWith({ where: { id: "dt-1", fundId: "fund-1" } });
+    expect(db.deleteMany).toHaveBeenCalledWith({
+      where: { id: "dt-1", fundId: "fund-1", chainId: 100 },
+    });
 
     db.deleteMany.mockResolvedValue({ count: 0 }); // e.g. another fund's id
     expect(await removeDisplayTokenAction({ id: "dt-other" })).toEqual({ error: `${K}notFound` });
