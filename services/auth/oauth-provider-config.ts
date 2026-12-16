@@ -158,6 +158,12 @@ export function memberAccessTokenClaims(user: {
   return { email: user.email, email_verified: user.emailVerified };
 }
 
+/** localhost, 127.0.0.0/8 or [::1]: a redirect there stays on the user's machine. */
+export function isLoopbackRedirectHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return h === "localhost" || h === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(h);
+}
+
 /**
  * The provider options shared by production (services/auth/better-auth.ts)
  * and the wallet flow test. `mcpResource` is the apex MCP resource the
@@ -187,6 +193,11 @@ export function oauthProviderOptions(args: { mcpResource: string }) {
     // Cursor / older Claude Code omit application_type; their loopback
     // redirect URIs make them native clients, not web ones.
     clientRegistrationDefaultApplicationType: "infer" as const,
+    // better-auth >= 1.7.2x refuses http: loopback redirects for "web"
+    // clients. Clients registered as "web" before the "infer" default (and
+    // the wallet's local bench entry) use them, so keep accepting exactly
+    // the loopback hosts, as before the update. Nothing else on http:.
+    allowInsecureRedirectUri: (url: URL) => isLoopbackRedirectHost(url.hostname),
     customAccessTokenClaims: ({
       user,
     }: {
