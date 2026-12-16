@@ -856,6 +856,7 @@
           "amount": "Bedrag",
           "recipient": "Ontvanger",
           "token": "Tokencontract",
+          "contract": "Contract",
           "spender": "Toegestaan adres",
           "newOwner": "Nieuwe ondertekenaar",
           "removedOwner": "Verwijderde ondertekenaar",

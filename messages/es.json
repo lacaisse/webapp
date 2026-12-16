@@ -851,6 +851,7 @@
           "amount": "Importe",
           "recipient": "Destinatario",
           "token": "Contrato del token",
+          "contract": "Contrato",
           "spender": "Dirección autorizada",
           "newOwner": "Nuevo firmante",
           "removedOwner": "Firmante quitado",

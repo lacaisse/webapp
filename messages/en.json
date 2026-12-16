@@ -873,6 +873,7 @@
           "amount": "Amount",
           "recipient": "Recipient",
           "token": "Token contract",
+          "contract": "Contract",
           "spender": "Allowed address",
           "newOwner": "New owner",
           "removedOwner": "Removed owner",

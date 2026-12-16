@@ -873,6 +873,7 @@
           "amount": "Montant",
           "recipient": "Destinataire",
           "token": "Contrat du jeton",
+          "contract": "Contrat",
           "spender": "Adresse autorisée",
           "newOwner": "Nouveau signataire",
           "removedOwner": "Signataire retiré",

@@ -72,17 +72,22 @@ export function decideSigning(a: { prepared: PreparedTx; shown: ShownTx }): Sign
     mismatch: TxMismatch | null = null,
   ): SigningDecision => ({ ok: false, reason, mismatch, decoded });
 
-  if (prepared.transactionId !== shown.transactionId) return block("changed");
-  if (shown.raw && !sameRaw(shown.raw, prepared.raw)) return block("changed");
-  if (shown.safeTxHash && lower(shown.safeTxHash) !== lower(prepared.safeTxHash)) return block("changed");
-  if (shown.kind && shown.kind !== prepared.kind) return block("changed");
-
-  let decoded: DecodedSafeTx;
+  // Decoded first so that even a refusal shows what the server sent.
+  let decodedOrNull: DecodedSafeTx | null;
   try {
-    decoded = decodeSafeTx(prepared.raw);
+    decodedOrNull = decodeSafeTx(prepared.raw);
   } catch {
-    return block("invalid");
+    decodedOrNull = null;
   }
+
+  const changed =
+    prepared.transactionId !== shown.transactionId ||
+    (shown.raw && !sameRaw(shown.raw, prepared.raw)) ||
+    (shown.safeTxHash && lower(shown.safeTxHash) !== lower(prepared.safeTxHash)) ||
+    (shown.kind && shown.kind !== prepared.kind);
+  if (changed) return block("changed", decodedOrNull);
+  if (!decodedOrNull) return block("invalid");
+  const decoded = decodedOrNull;
   if (lower(decoded.safeTxHash) !== lower(prepared.safeTxHash)) return block("hash", decoded, "hash");
 
   if (shown.summary) {

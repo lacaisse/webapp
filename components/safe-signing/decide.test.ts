@@ -102,6 +102,8 @@ describe("decideSigning", () => {
     const evil = rawTransfer(EVE, parseUnits("12.5", 6));
     const d = decideSigning({ prepared: { ...prepared, raw: evil, safeTxHash: hashOf(evil) }, shown });
     expect(d).toMatchObject({ ok: false, reason: "changed" });
+    // what the server sends now is still shown, decoded
+    expect(d.decoded?.calls[0]).toMatchObject({ type: "erc20_transfer", to: EVE });
   });
 
   it("another transaction id, hash or kind than the card's blocks", () => {

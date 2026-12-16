@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { BREAD_CONTRACTS_BY_CHAIN } from "@/services/convert/assets";
 import { explorerAddressUrl } from "@/services/safe/config";
 import type { DecodedCall, DecodedSafeTx, RawSafeTx, TxContext } from "@/services/safe/verify/types";
 
@@ -165,6 +166,10 @@ function CallFacts({
 }) {
   const t = useTranslations("fund.safes.verify");
   const chainId = raw.chainId;
+  // The decoder only recognises these calls at the chain's configured
+  // contracts, so the configured address is the one called.
+  const bread = Object.hasOwn(BREAD_CONTRACTS_BY_CHAIN, chainId) ? BREAD_CONTRACTS_BY_CHAIN[chainId] : null;
+  const contract = (a: string | undefined): [string, ReactNode][] => (a ? [[t("fields.contract"), address(a)]] : []);
   const head = (text: ReactNode, danger = false) => (
     <p className={cn("text-sm font-medium break-words", danger && "text-destructive")}>
       {index !== null && <span className="mr-1 tabular-nums text-muted-foreground">{index}.</span>}
@@ -274,14 +279,14 @@ function CallFacts({
       return (
         <>
           {head(t("calls.unwrap"))}
-          {fields([[t("fields.amount"), amount(pinnedAmount(call.units, "WXDAI", null))]])}
+          {fields([[t("fields.amount"), amount(pinnedAmount(call.units, "WXDAI", null))], ...contract(bread?.wxdai)])}
         </>
       );
     case "wxdai_deposit":
       return (
         <>
           {head(t("calls.wrap"))}
-          {fields([[t("fields.amount"), amount(nativeAmount(chainId, ctx, call.value))]])}
+          {fields([[t("fields.amount"), amount(nativeAmount(chainId, ctx, call.value))], ...contract(bread?.wxdai)])}
         </>
       );
     case "bread_mint":
@@ -291,6 +296,7 @@ function CallFacts({
           {fields([
             [t("fields.amount"), amount(nativeAmount(chainId, ctx, call.value))],
             [t("fields.receiver"), address(call.receiver)],
+            ...contract(bread?.bread),
           ])}
         </>
       );
@@ -301,6 +307,7 @@ function CallFacts({
           {fields([
             [t("fields.amount"), amount(pinnedAmount(call.units, "BREAD", null))],
             [t("fields.receiver"), address(call.receiver)],
+            ...contract(bread?.bread),
           ])}
         </>
       );
