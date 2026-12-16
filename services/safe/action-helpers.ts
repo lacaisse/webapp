@@ -3,10 +3,13 @@ import "server-only";
 
 import type { getTranslations } from "next-intl/server";
 import { refresh, revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 
-import { hasRecentAuth } from "@/services/auth/step-up";
+import { stepUpRequired } from "@/services/auth/step-up";
+import { getFundUrl, toRoutableFundHost } from "@/services/fund/host";
 
-import { REAUTH_REQUIRED, type ActionError, type ProposeActionResult } from "./action-types";
+import type { ActionError, ProposeActionResult } from "./action-types";
+import { signingPasskeyRpId } from "./passkey-rp";
 import { actingOwnerKind, type ProposeResult } from "./proposals";
 import { isSafeError } from "./types";
 
@@ -40,20 +43,21 @@ export function errorFor(t: T, e: unknown, context: string): string {
   return t("fund.safes.errors.unknown" as never);
 }
 
-// Step-up (review S4): proposing, signing, rejecting and retrying move the
-// Safe's money or change who controls it, so a session cookie alone is not
-// enough — the acting user must have re-entered their password or asserted
-// a passkey within the last 10 minutes. Checked after the role and input
+// Step-up: actions that move the Safe's money or change who controls it (or
+// who may) need more than a session cookie — the acting user must have
+// re-entered their password or asserted a login passkey within the last 10
+// minutes (services/auth/step-up.ts). Checked after the role and input
 // checks, before anything is written; the dialogs understand the code.
 export async function requireStepUp(t: T): Promise<ActionError | null> {
-  if (await hasRecentAuth()) return null;
-  return { error: t("auth.errors.reauthRequired" as never), code: REAUTH_REQUIRED };
+  return stepUpRequired(t);
 }
 
-// A passkey owner's proposal is stored unsigned (withdrawable, moving
-// nothing) and the signing ceremony that follows is itself the step-up, so
-// the re-authentication before the proposal is only asked of legacy
-// server-key proposers.
+// A passkey owner's proposal is stored unsigned: it moves nothing until other
+// owners sign it with their own keys, can be withdrawn by the proposer or a
+// fund OWNER, counts against the per-proposer cap and is announced to the
+// owners by mail. So only legacy server-key proposers (whose proposal is
+// signed by the server on the spot) are asked to re-authenticate here. Owner
+// changes ask every proposer (requireStepUp).
 export async function requireProposerStepUp(
   t: T,
   a: { fundId: string; safeId: string; userId: string },
@@ -77,4 +81,33 @@ export function revalidateSafe(safeId?: string) {
   revalidatePath("/accounts");
   if (safeId) revalidatePath(`/accounts/safes/${safeId}`);
   refresh();
+}
+
+function appDomain(): string {
+  return process.env.APP_DOMAIN ?? "localhost";
+}
+
+/**
+ * The origin a WebAuthn ceremony on this fund's pages must name: the fund's
+ * own URL, built from `Fund.domain` (which the proxy matched against the
+ * request host before the action ran), never from the request's Origin
+ * header. Production: https://<domain> (custom domains as stored). Dev:
+ * http://<sub>.localhost with the port the request came in on when the
+ * request host is that same fund host, else PORT (getFundUrl).
+ */
+export async function fundExpectedOrigin(fundDomain: string): Promise<string> {
+  const url = getFundUrl(fundDomain);
+  if (process.env.NODE_ENV === "production") return url;
+  const host = (await headers()).get("host") ?? "";
+  const routable = toRoutableFundHost(fundDomain, appDomain());
+  const m = /^([^:]+)(?::(\d{1,5}))?$/.exec(host);
+  if (m && m[1].toLowerCase() === routable.toLowerCase()) {
+    return `http://${routable}${m[2] ? `:${m[2]}` : ""}`;
+  }
+  return url;
+}
+
+/** rpID for a new signing key registered on this fund's pages. */
+export function fundSigningRpId(fundDomain: string): string {
+  return signingPasskeyRpId(appDomain(), toRoutableFundHost(fundDomain, appDomain()));
 }
