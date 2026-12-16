@@ -21,6 +21,7 @@ const relayer = vi.hoisted(() => ({
   hasContractCode: vi.fn(),
   deployPasskeySigner: vi.fn(),
   predictPasskeySignerAddress: vi.fn(),
+  passkeySignerCodeState: vi.fn(),
 }));
 vi.mock("@/services/safe/relayer", () => relayer);
 
@@ -48,9 +49,10 @@ const annotate = vi.hoisted(() => ({
 }));
 vi.mock("@/services/transaction-annotation/annotate", () => annotate);
 
-import { MULTISEND_CALL_ONLY_BY_CHAIN } from "./config";
+import { MULTISEND_CALL_ONLY_BY_CHAIN, passkeyVerifiersFor } from "./config";
 import { parseContractSignature } from "./passkey-signature";
 import { safeTxFromRow, safeTxHash } from "./safe-tx";
+import { derivePasskeySignerAddress } from "./signer-address";
 import { fake, resetFake } from "./test-fake-prisma";
 import {
   MAX_OPEN_PROPOSALS_PER_PROPOSER,
@@ -95,6 +97,15 @@ const sigFor = (enc: string) => `0x${enc.slice(-2).repeat(65)}` as `0x${string}`
 let safeId: string;
 
 // A member's signing passkey row (deployed) for the fake.
+const PK_X = { a: `0x${"a1".repeat(32)}`, b: `0x${"a2".repeat(32)}`, c: `0x${"a4".repeat(32)}` } as const;
+const PK_Y = `0x${"02".repeat(32)}`;
+function signerAddressFor(x: string) {
+  return derivePasskeySignerAddress({ chainId: 100, x: BigInt(x), y: BigInt(PK_Y), verifiers: passkeyVerifiersFor(100) });
+}
+function keyXFor(address: string): string {
+  return Object.values(PK_X).find((x) => signerAddressFor(x) === getAddress(address)) ?? `0x${"01".repeat(32)}`;
+}
+
 function passkeyRow(userId: string, address: string, over: Record<string, unknown> = {}) {
   return {
     id: `pk-${userId}`,
@@ -102,9 +113,10 @@ function passkeyRow(userId: string, address: string, over: Record<string, unknow
     userId,
     address,
     credentialId: `cred-${userId}`,
-    publicKeyX: `0x${"01".repeat(32)}`,
-    publicKeyY: `0x${"02".repeat(32)}`,
+    publicKeyX: keyXFor(address),
+    publicKeyY: PK_Y,
     verifiers: "0x0100c2b78104907f722dabac4c69f826a522b2754de4",
+    rpId: null,
     counter: 0,
     backupEligible: true,
     backupState: true,
@@ -227,15 +239,17 @@ beforeEach(() => {
       db.fundSigner.find((x) => x.fundId === fundId && x.userId === userId) ?? null,
   );
   relayer.hasContractCode.mockResolvedValue(true);
+  relayer.passkeySignerCodeState.mockResolvedValue("match");
   relayer.verifyContractSignature.mockResolvedValue(true);
   relayer.deploySafe.mockImplementation(async () => ({ address: SAFE, txHash: EXEC_HASH }));
   sync.syncSafe.mockResolvedValue({ synced: true });
 });
 
 // Passkey owners: PA / PB / PC are the members' signer contracts.
-const PA = getAddress("0x1111111111111111111111111111111111111111");
-const PB = getAddress("0x2222222222222222222222222222222222222222");
-const PC = getAddress("0x4444444444444444444444444444444444444444");
+// Derived from the key in passkeyRow, as passkey-signers.ts checks.
+const PA = signerAddressFor(PK_X.a);
+const PB = signerAddressFor(PK_X.b);
+const PC = signerAddressFor(PK_X.c);
 const DYN = "0xabcdef" as const; // a stand-in for the module's WebAuthn signature bytes
 
 describe("passkey owners", () => {
@@ -260,6 +274,10 @@ describe("passkey owners", () => {
       db.fundMember.push({ fundId: FUND.id, userId, role: "ADMIN" });
       db.fundPasskeySigner.push(passkeyRow(userId, address, userId === "u-c" ? { deployedAt: null } : {}));
     }
+    // u-c's signer contract is not on chain yet.
+    relayer.passkeySignerCodeState.mockImplementation(async ({ address }: { address: string }) =>
+      address === PC ? "absent" : "match",
+    );
     relayer.deployPasskeySigner.mockResolvedValue({ address: PC, txHash: EXEC_HASH });
     const { safeId: id } = await createSafe({
       fund: FUND,
