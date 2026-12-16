@@ -212,6 +212,8 @@ export function activationPhase(a: {
   if (a.stale) return "stale";
   if (a.noGas) return "no_gas";
   if (a.error) return "failed";
-  if (a.status === "ACTIVATING") return "collecting";
+  // One click waits for nobody: a row left by an interrupted start is simply
+  // ready to be started again.
+  if (a.status === "ACTIVATING" && !a.oneClick) return "collecting";
   return "ready";
 }

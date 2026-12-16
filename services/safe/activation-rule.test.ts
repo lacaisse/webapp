@@ -446,6 +446,7 @@ describe("activationPhase", () => {
   it("needs no founder in one click", () => {
     const oneClick = { ...base, oneClick: true, states: ["external", "lost"] as FounderState[] };
     expect(activationPhase(oneClick)).toBe("ready");
+    expect(activationPhase({ ...oneClick, status: "ACTIVATING" })).toBe("ready");
     expect(activationPhase({ ...oneClick, blocked: true })).toBe("blocked");
   });
 });
