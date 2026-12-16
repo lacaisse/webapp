@@ -2,6 +2,7 @@
 "use client";
 
 import {
+  AlertTriangle,
   Ban,
   Check,
   Circle,
@@ -15,9 +16,9 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useNow, useTranslations } from "next-intl";
-import { useState, useTransition, type ReactNode } from "react";
+import { useMemo, useState, useTransition } from "react";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -30,6 +31,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { decideSigning } from "@/components/safe-signing/decide";
+import { LazySignTxDialog } from "@/components/safe-signing/lazy";
+import { TxFacts } from "@/components/safe-signing/tx-facts";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
 import {
   proposeRejectionAction,
@@ -39,9 +43,16 @@ import {
 } from "@/services/safe/admin-actions";
 
 import type { SafeTxView } from "../data";
-import { conversionExpired, sameAddress, shortAddress, summaryLine } from "../format";
+import {
+  CHECK_UNAVAILABLE_PREFIX,
+  TX_SERVICE_PREFIX,
+  conversionExpired,
+  sameAddress,
+  shortAddress,
+  summaryLine,
+} from "../format";
 import { useStepUp } from "@/components/reauth-dialog";
-import { usePasskeySigning, useProposeAndSign } from "../passkey-hooks";
+import { signTxActions, useProposeAndSign } from "../passkey-hooks";
 import type { OwnerRow } from "./owners-card";
 
 // How the viewer owns Safes in this fund: the addresses that are theirs
@@ -59,7 +70,6 @@ import { TxKindIcon } from "./tx-kind-icon";
 // when and where.
 export function PendingTxCard({
   safeId,
-  chainId,
   tx,
   owners,
   threshold,
@@ -81,7 +91,7 @@ export function PendingTxCard({
   isFundOwner: boolean; // fund OWNER role: may withdraw anyone's proposal
   configBlocked: boolean; // FundSafe.configWarning set: nothing executes
   safeId: string;
-  chainId: number;
+  chainId: number; // the Safe's chain (the facts read it from tx.raw)
   tx: SafeTxView;
   owners: OwnerRow[];
   threshold: number;
@@ -98,6 +108,7 @@ export function PendingTxCard({
   const router = useRouter();
   const [retrying, startRetry] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [rejectOpen, setRejectOpen] = useState(false);
   const stepUp = useStepUp(hasPasskey);
 
   const signatureFor = (address: string) =>
@@ -107,15 +118,14 @@ export function PendingTxCard({
   const signedCount = signedOwners.length;
 
   // The owner row the viewer signs as: their passkey first, else their
-  // legacy server key (both may be owners mid-migration).
+  // legacy server key (both may be owners mid-migration). A replaced passkey
+  // the Safe still lists signs too: the server hands over that key.
   const mine = owners.filter((o) => viewer.addresses.some((a) => sameAddress(a, o.address)));
-  // A replaced passkey can't sign any more (the browser only asserts with
-  // the active one): that owner waits for its swap.
-  const usable = mine.filter((o) => !(o.kind === "PASSKEY" && o.passkeyReplaced));
-  const me = usable.find((o) => !signatureFor(o.address)) ?? usable[0];
-  const replacedOnly = mine.length > 0 && usable.length === 0;
+  const me = mine.find((o) => !signatureFor(o.address)) ?? mine[0];
+  // A row that does not match its proposal is never signed or retried.
+  const blocked = tx.check.state === "mismatch";
   const canSign =
-    canAct && tx.status === "PENDING" && Boolean(me) && !signatureFor(me!.address);
+    canAct && !blocked && tx.status === "PENDING" && Boolean(me) && !signatureFor(me!.address);
   // Withdraw deletes a proposal nobody ran: the proposer's own, or any for a
   // fund OWNER (review S9).
   const canWithdraw =
@@ -134,16 +144,20 @@ export function PendingTxCard({
     missing.every((o) => o.kind === "EXTERNAL");
 
   const line = summaryLine(tx.summary, t, tokenSymbol, { names, kind: tx.kind });
-  const details = (
-    <TxDetails
-      summary={tx.summary}
-      chainId={chainId}
-      tokenSymbol={tokenSymbol}
-      names={names}
-      safeWalletTxHref={safeWalletTxHref}
-      t={t}
+  const decoded = tx.check.decoded;
+  // What the signature commits to, decoded from the raw fields on the server
+  // for this view (the signing dialog decodes again in the browser).
+  const facts = tx.raw ? (
+    <TxFacts
+      raw={tx.raw}
+      safeTxHash={tx.safeTxHash}
+      decoded={decoded}
+      ctx={tx.ctx}
+      labels={names}
+      failed={blocked}
+      currentThreshold={threshold}
     />
-  );
+  ) : null;
   const relative = (iso: string) => format.relativeTime(new Date(iso), now);
   const absolute = (iso: string) =>
     format.dateTime(new Date(iso), { dateStyle: "medium", timeStyle: "short" });
@@ -165,7 +179,9 @@ export function PendingTxCard({
           <TxKindIcon kind={tx.kind} />
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium break-words">{line}</span>
+              <span className="font-medium break-words">
+                {t.has(`tx.kinds.${tx.kind}`) ? t(`tx.kinds.${tx.kind}` as never) : t("tx.kinds.UNKNOWN")}
+              </span>
               <span className="font-mono text-xs text-muted-foreground">
                 {t("tx.nonce", { nonce: tx.nonce })}
               </span>
@@ -199,13 +215,12 @@ export function PendingTxCard({
                 {relative(tx.createdAt)}
               </time>
             </p>
-            {tx.note && (
-              <p className="text-sm text-muted-foreground italic">“{tx.note}”</p>
-            )}
           </div>
         </div>
 
-        {details}
+        <CheckBlock tx={tx} />
+        {facts}
+        <TxDetails line={line} note={tx.note} safeWalletTxHref={safeWalletTxHref} />
 
         <div className="space-y-2">
           <div className="text-xs font-medium text-muted-foreground">
@@ -272,15 +287,15 @@ export function PendingTxCard({
           )}
         </div>
 
-        {tx.status === "FAILED" && tx.errorMessage && (
+        {tx.status === "FAILED" && tx.errorMessage && !blocked && (
           <Alert variant="destructive">
             <AlertDescription className="break-words">{tx.errorMessage}</AlertDescription>
           </Alert>
         )}
-        {tx.status === "PENDING" && tx.errorMessage?.startsWith("tx_service:") && (
+        {tx.status === "PENDING" && tx.errorMessage?.startsWith(TX_SERVICE_PREFIX) && (
           <Alert variant="warning">
             <AlertDescription className="break-words">
-              {t("tx.mirrorFailed", { error: tx.errorMessage.slice("tx_service:".length).trim() })}
+              {t("tx.mirrorFailed", { error: tx.errorMessage.slice(TX_SERVICE_PREFIX.length).trim() })}
             </AlertDescription>
           </Alert>
         )}
@@ -297,21 +312,28 @@ export function PendingTxCard({
               {t("tx.executing")}
             </span>
           )}
-          {canSign && me && (
-            <SignDialog
+          {canSign && me && me.kind === "PASSKEY" && (
+            <PasskeySignButton
               safeId={safeId}
               tx={tx}
               threshold={threshold}
-              line={line}
-              details={details}
+              names={names}
               onError={setError}
-              hasPasskey={hasPasskey}
-              // A passkey owner signs with the ceremony; a legacy one with
-              // the server key (step-up gated).
-              passkey={me.kind === "PASSKEY" ? viewer.passkey : null}
             />
           )}
-          {canAct && tx.status === "FAILED" && (
+          {canSign && me && me.kind !== "PASSKEY" && (
+            // A legacy owner signs with the server-held key (step-up gated),
+            // after the same facts, decoded in this browser.
+            <ServerKeySignDialog
+              safeId={safeId}
+              tx={tx}
+              threshold={threshold}
+              names={names}
+              onError={setError}
+              hasPasskey={hasPasskey}
+            />
+          )}
+          {canAct && !blocked && tx.status === "FAILED" && (
             <Button
               type="button"
               size="sm"
@@ -323,8 +345,13 @@ export function PendingTxCard({
               {t("tx.retry")}
             </Button>
           )}
-          {canReject && (
+          {(canReject || rejectOpen) && (
+            // Kept while open: proposing the rejection refreshes this card
+            // (canReject turns false) while the dialog still has to say how
+            // the signing ended.
             <RejectDialog
+              open={rejectOpen}
+              onOpenChange={setRejectOpen}
               safeId={safeId}
               tx={tx}
               threshold={threshold}
@@ -342,9 +369,6 @@ export function PendingTxCard({
               {t("tx.youSigned")}
             </span>
           )}
-          {replacedOnly && tx.status === "PENDING" && (
-            <span className="text-xs text-warning">{t("tx.passkeyReplaced")}</span>
-          )}
         </div>
         {stepUp.dialog}
       </CardContent>
@@ -352,55 +376,136 @@ export function PendingTxCard({
   );
 }
 
+// What the check of this row says, above the facts: a red block when the
+// raw fields do not match the proposal (only Reject / Withdraw remain), a
+// note when it could not be checked now.
+function CheckBlock({ tx }: { tx: SafeTxView }) {
+  const t = useTranslations("fund.safes.verify");
+  if (tx.check.state === "mismatch") {
+    return (
+      <Alert variant="destructive" data-testid="tx-mismatch">
+        <AlertTriangle className="size-4" />
+        <AlertTitle>{t("mismatchTitle")}</AlertTitle>
+        <AlertDescription className="break-words">
+          {t("mismatchBody", { reason: t(`reasons.${tx.check.reason}`) })}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (tx.check.state === "unavailable") {
+    return (
+      <Alert variant="warning">
+        <Info className="size-4" />
+        <AlertTitle>{t("unavailableTitle")}</AlertTitle>
+        <AlertDescription>{t("unavailableBody")}</AlertDescription>
+      </Alert>
+    );
+  }
+  if (tx.status === "PENDING" && tx.errorMessage?.startsWith(CHECK_UNAVAILABLE_PREFIX)) {
+    return (
+      <Alert variant="warning">
+        <Info className="size-4" />
+        <AlertDescription>{t("retryLater")}</AlertDescription>
+      </Alert>
+    );
+  }
+  return null;
+}
+
 // Signing is final (a signature can't be withdrawn, only outvoted by a
-// rejection), so it goes through a confirmation that repeats exactly what is
-// being signed: full addresses, amount, token contract, threshold change.
-function SignDialog({
+// rejection). A passkey owner signs in the signing dialog: the browser asks
+// the server for the transaction, decodes and hashes it itself, compares it
+// with what this card shows and signs only the hash it computed.
+function PasskeySignButton({
   safeId,
   tx,
   threshold,
-  line,
-  details,
+  names,
   onError,
-  hasPasskey,
-  passkey,
 }: {
   safeId: string;
   tx: SafeTxView;
   threshold: number;
-  line: string;
-  details: ReactNode;
-  hasPasskey: boolean;
-  passkey: SigningPasskeyHandle | null; // sign with the passkey ceremony
-  // Errors are shown on the card, not in the dialog: after the refresh the
-  // user may no longer be able to sign (signature stored, execution failed),
-  // which unmounts the dialog and would take its error with it.
+  names: Record<string, string>;
+  // Errors are shown on the card: after the refresh the user may no longer
+  // be able to sign (signature stored, execution failed).
   onError: (message: string) => void;
 }) {
   const t = useTranslations("fund.safes.tx");
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const actions = signTxActions(safeId);
+  return (
+    <>
+      <Button type="button" size="sm" onClick={() => setOpen(true)} data-testid="sign-open">
+        <Fingerprint />
+        {t("sign")}
+      </Button>
+      {open && (
+        <LazySignTxDialog
+          open
+          transactionId={tx.id}
+          shown={{
+            transactionId: tx.id,
+            raw: tx.raw,
+            safeTxHash: tx.safeTxHash,
+            kind: tx.kind,
+            summary: tx.summary,
+          }}
+          prepare={actions.prepare}
+          submit={actions.submit}
+          labels={names}
+          threshold={threshold}
+          onFinished={(outcome) => {
+            setOpen(false);
+            if (outcome.kind === "closed") return;
+            if (outcome.kind === "error") onError(outcome.error);
+            router.refresh();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// A legacy owner (server-held key): the same facts, decoded and checked in
+// this browser from the card's own raw fields, then the step-up gated action.
+function ServerKeySignDialog({
+  safeId,
+  tx,
+  threshold,
+  names,
+  onError,
+  hasPasskey,
+}: {
+  safeId: string;
+  tx: SafeTxView;
+  threshold: number;
+  names: Record<string, string>;
+  hasPasskey: boolean;
+  onError: (message: string) => void;
+}) {
+  const t = useTranslations("fund.safes.tx");
+  const tv = useTranslations("fund.safes.verify");
   const tRoot = useTranslations();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const stepUp = useStepUp(hasPasskey);
-  const passkeySigning = usePasskeySigning(passkey);
+
+  const decision = useMemo(
+    () =>
+      open && tx.raw && tx.ctx
+        ? decideSigning({
+            prepared: { transactionId: tx.id, raw: tx.raw, safeTxHash: tx.safeTxHash, kind: tx.kind, ctx: tx.ctx },
+            shown: { transactionId: tx.id, summary: tx.summary },
+          })
+        : null,
+    [open, tx],
+  );
 
   const onConfirm = () => {
     startTransition(async () => {
-      if (passkey) {
-        // One tap: the WebAuthn assertion over the safeTxHash is both the
-        // step-up and the signature.
-        const outcome = await passkeySigning.sign({
-          safeId,
-          transactionId: tx.id,
-          safeTxHash: tx.safeTxHash,
-        });
-        if (outcome.kind === "cancelled") return;
-        if (outcome.kind === "error") onError(outcome.error);
-        router.refresh();
-        setOpen(false);
-        return;
-      }
       const res = await signTransactionAction({ safeId, transactionId: tx.id });
       // Not fresh enough: confirm identity, then sign again.
       if (stepUp.check(res, onConfirm)) return;
@@ -428,34 +533,54 @@ function SignDialog({
           </Button>
         }
       />
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t("signTitle", { nonce: tx.nonce })}</DialogTitle>
-          <DialogDescription className="break-words">{line}</DialogDescription>
+          <DialogDescription>{tv("dialog.description")}</DialogDescription>
         </DialogHeader>
-        {details}
-        <p className="text-sm text-muted-foreground">
-          {t("signDescription", { threshold })}
-        </p>
+        {!decision || !tx.raw ? (
+          <Alert variant="destructive">
+            <AlertTriangle className="size-4" />
+            <AlertDescription>{tv("dialog.blocked.invalid")}</AlertDescription>
+          </Alert>
+        ) : (
+          <>
+            {!decision.ok && (
+              <Alert variant="destructive">
+                <AlertTriangle className="size-4" />
+                <AlertTitle>{tv("dialog.blockedTitle")}</AlertTitle>
+                <AlertDescription className="break-words">
+                  {tv(`dialog.blocked.${decision.reason}`, {
+                    reason: decision.mismatch ? tv(`reasons.${decision.mismatch}`) : "",
+                  })}
+                </AlertDescription>
+              </Alert>
+            )}
+            <TxFacts
+              raw={tx.raw}
+              safeTxHash={decision.decoded?.safeTxHash ?? tx.safeTxHash}
+              decoded={decision.decoded}
+              ctx={tx.ctx}
+              labels={names}
+              failed={!decision.ok}
+              technicalOpen
+              currentThreshold={threshold}
+            />
+            {decision.ok && (
+              <p className="text-sm text-muted-foreground">{t("signDescription", { threshold })}</p>
+            )}
+          </>
+        )}
         <DialogFooter>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => setOpen(false)}
-            disabled={pending}
-          >
+          <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={pending}>
             {tRoot("common.cancel")}
           </Button>
-          <Button type="button" onClick={onConfirm} disabled={pending}>
-            {pending ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : passkey ? (
-              <Fingerprint className="size-4" />
-            ) : (
-              <PenLine className="size-4" />
-            )}
-            {passkey ? t("signWithPasskey") : t("signConfirm")}
-          </Button>
+          {decision?.ok && (
+            <Button type="button" onClick={onConfirm} disabled={pending}>
+              {pending ? <Loader2 className="size-4 animate-spin" /> : <PenLine className="size-4" />}
+              {t("signConfirm")}
+            </Button>
+          )}
         </DialogFooter>
         {stepUp.dialog}
       </DialogContent>
@@ -464,6 +589,8 @@ function SignDialog({
 }
 
 function RejectDialog({
+  open,
+  onOpenChange: setOpen,
   safeId,
   tx,
   threshold,
@@ -471,6 +598,8 @@ function RejectDialog({
   hasPasskey,
   passkey,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   safeId: string;
   tx: SafeTxView;
   threshold: number;
@@ -481,9 +610,11 @@ function RejectDialog({
   const t = useTranslations("fund.safes.tx");
   const tRoot = useTranslations();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // The rejection exists but the proposer closed the signing dialog.
+  const [unsigned, setUnsigned] = useState(false);
+  const tv = useTranslations("fund.safes.verify");
   const stepUp = useStepUp(hasPasskey);
   const { finish } = useProposeAndSign(safeId, passkey);
 
@@ -504,6 +635,10 @@ function RejectDialog({
         setError(outcome.error);
         return;
       }
+      if (outcome.unsigned) {
+        setUnsigned(true);
+        return;
+      }
       setOpen(false);
     });
   };
@@ -514,7 +649,10 @@ function RejectDialog({
       onOpenChange={(n) => {
         if (pending || stepUp.pending) return;
         setOpen(n);
-        if (!n) setError(null);
+        if (!n) {
+          setError(null);
+          setUnsigned(false);
+        }
       }}
     >
       <DialogTrigger
@@ -530,9 +668,15 @@ function RejectDialog({
           <DialogTitle>{t("rejectTitle", { nonce: tx.nonce })}</DialogTitle>
           <DialogDescription>{line}</DialogDescription>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">
-          {t("rejectDescription", { nonce: tx.nonce, threshold })}
-        </p>
+        {unsigned ? (
+          <Alert variant="warning">
+            <AlertDescription>{tv("closedUnsigned")}</AlertDescription>
+          </Alert>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {t("rejectDescription", { nonce: tx.nonce, threshold })}
+          </p>
+        )}
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -545,8 +689,9 @@ function RejectDialog({
             onClick={() => setOpen(false)}
             disabled={pending}
           >
-            {tRoot("common.cancel")}
+            {unsigned ? tRoot("common.close") : tRoot("common.cancel")}
           </Button>
+          {!unsigned && (
           <Button
             type="button"
             variant="destructive"
@@ -556,6 +701,7 @@ function RejectDialog({
             {pending ? <Loader2 className="size-4 animate-spin" /> : <Ban className="size-4" />}
             {t("rejectConfirm")}
           </Button>
+          )}
         </DialogFooter>
         {stepUp.dialog}
       </DialogContent>

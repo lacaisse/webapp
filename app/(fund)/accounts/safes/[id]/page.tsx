@@ -9,6 +9,7 @@ import {
   Loader2,
   Repeat,
   Send,
+  ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -52,8 +53,10 @@ import {
   getSafeBalance,
   getSafeTransfersFirstPage,
   getSigningPasskeyStatus,
+  type SafeDetail,
 } from "../data";
 import { formatNative, isDeployedAddress, isLowGas, thresholdLabel } from "../format";
+import { SignTxHost } from "../passkey-hooks";
 import { RetryDeployButton } from "../retry-deploy-button";
 import { SafeAddress } from "../safe-address";
 import { SafeDetailSkeleton, SafeTxListSkeleton } from "../skeleton";
@@ -213,7 +216,8 @@ async function SafeDetailView({
     if (m.passkeyAddress) names[m.passkeyAddress.toLowerCase()] = m.name;
   }
   for (const o of [...safe.formerOwners, ...safe.owners]) {
-    names[o.address.toLowerCase()] = o.displayName;
+    // An owner nobody named shows as its short address: no name to give.
+    if (o.userId || o.label) names[o.address.toLowerCase()] = o.displayName;
   }
 
   // Counterparty names for the on-chain history: the fund's accounts, the
@@ -254,6 +258,7 @@ async function SafeDetailView({
   }));
 
   return (
+    <SignTxHost labels={names}>
     <div className="space-y-6">
       <div>
         <Link
@@ -361,6 +366,16 @@ async function SafeDetailView({
           <Info className="size-4" />
           <AlertDescription>{t("relayerMissing")}</AlertDescription>
         </Alert>
+      )}
+
+      {deployed && safe.status === "ACTIVE" && (
+        <DepositCheckNote
+          chainId={safe.chainId}
+          address={safe.address}
+          threshold={safe.threshold}
+          owners={safe.owners}
+          hasExternalOwner={hasExternalOwner}
+        />
       )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -584,6 +599,75 @@ async function SafeDetailView({
         </>
       )}
     </div>
+    </SignTxHost>
+  );
+}
+
+// Before anyone deposits: what to check outside La Caisse, and where. The
+// owners are listed with their full addresses; the names next to them were
+// typed in La Caisse and prove nothing.
+async function DepositCheckNote({
+  chainId,
+  address,
+  threshold,
+  owners,
+  hasExternalOwner,
+}: {
+  chainId: number;
+  address: string;
+  threshold: number;
+  owners: SafeDetail["owners"];
+  hasExternalOwner: boolean;
+}) {
+  const t = await getTranslations("fund.safes.verify.page");
+  const tSafes = await getTranslations("fund.safes");
+  return (
+    <section
+      className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-sm"
+      data-testid="deposit-check"
+    >
+      <h2 className="flex items-center gap-1.5 font-medium">
+        <ShieldCheck className="size-4 text-muted-foreground" />
+        {t("title")}
+      </h2>
+      <p className="text-muted-foreground">{t("body")}</p>
+      <a
+        href={safeWalletUrl(chainId, address)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 text-xs font-medium underline underline-offset-3 hover:text-foreground"
+      >
+        {t("openSafeWallet")}
+        <ExternalLink className="size-3" />
+      </a>
+      <details className="text-xs">
+        <summary className="cursor-pointer text-muted-foreground select-none">
+          {t("ownersSummary", { count: owners.length, threshold })}
+        </summary>
+        <ul className="mt-1.5 space-y-1.5">
+          {owners.map((o) => (
+            <li key={o.address} className="min-w-0">
+              <SafeAddress
+                address={o.address}
+                href={explorerAddressUrl(chainId, o.address)}
+                linkLabel={tSafes("tx.details.viewOnExplorer")}
+                full
+                className="max-w-full min-w-0 items-start"
+              />
+              {(o.userId || o.label) && (
+                <span className="block text-muted-foreground italic">
+                  {t("ownerName", { name: o.displayName })}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </details>
+      <p className="text-xs text-muted-foreground">
+        {hasExternalOwner ? t("hashExternal") : t("hashNoExternal")}
+      </p>
+      {hasExternalOwner && <p className="text-xs text-muted-foreground">{t("externalOnly")}</p>}
+    </section>
   );
 }
 

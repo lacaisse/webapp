@@ -43,14 +43,23 @@ export async function createSigningPasskey(
  * Sign a Safe transaction: a WebAuthn assertion whose challenge is the
  * safeTxHash, restricted to the member's signing credential for this fund
  * (no discoverable-credential picker: the login passkey must not answer).
+ * Callers pass the hash the browser computed itself from the raw fields.
  */
 export async function assertSigningPasskey(
   handle: SigningPasskeyHandle,
   safeTxHash: Hex,
 ): Promise<AuthenticationResponseJSON> {
+  return assertSigningChallenge(handle, challengeForHash(safeTxHash));
+}
+
+/** The same ceremony with a challenge already built (base64url of the 32-byte hash). */
+export async function assertSigningChallenge(
+  handle: SigningPasskeyHandle,
+  challenge: string,
+): Promise<AuthenticationResponseJSON> {
   return startAuthentication({
     optionsJSON: {
-      challenge: challengeForHash(safeTxHash),
+      challenge,
       rpId: handle.rpId,
       timeout: 120_000,
       userVerification: "required",
