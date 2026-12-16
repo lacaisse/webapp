@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // with the real proposals.ts for execution / bookkeeping. Chain reads, the
 // Safe Tx Service and signature recovery are faked.
 vi.mock("server-only", () => ({}));
+// No Celo activation holds a key here (key-hold.ts has its own tests).
+vi.mock("@/services/safe/key-hold", () => ({ serverKeyHeldForCelo: async () => false }));
 vi.mock("@/services/db/prisma", async () => ({
   prisma: (await import("./test-fake-prisma")).fake.prisma,
 }));
