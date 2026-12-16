@@ -184,6 +184,7 @@ describe("prepareSigning", () => {
   it("returns the raw fields, the context and the key the Safe lists", async () => {
     const s = await prepareSigning({ userId: "user1", transactionId: "tx1" });
     expect(s.raw).toEqual(RAW);
+    expect(s.summary).toEqual({ kind: "REJECTION", rejectsNonce: NONCE });
     expect(s.safeTxHash).toBe(HASH);
     expect(s.kind).toBe("REJECTION");
     expect(s.fundDomain).toBe("acme.lacaisse.eu");

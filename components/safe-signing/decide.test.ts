@@ -57,7 +57,7 @@ const summary: SafeTxSummary = {
   symbol: "CAISSE",
   contract: TOKEN,
 };
-const prepared: PreparedTx = { transactionId: "tx1", raw, safeTxHash: hash, kind: "TOKEN_TRANSFER", ctx: CTX };
+const prepared: PreparedTx = { transactionId: "tx1", raw, safeTxHash: hash, kind: "TOKEN_TRANSFER", summary, ctx: CTX };
 const shown = { transactionId: "tx1", raw, safeTxHash: hash, kind: "TOKEN_TRANSFER", summary };
 
 function base64url(bytes: Uint8Array): string {
@@ -75,7 +75,7 @@ describe("decideSigning", () => {
     expect(d.decoded.calls).toEqual([{ type: "erc20_transfer", token: TOKEN, to: BOB, units: "12500000" }]);
   });
 
-  it("ok with only the id and hash a proposal returned (decode-only rules)", () => {
+  it("ok with only the id and hash a proposal returned (checked against the answer's summary)", () => {
     const d = decideSigning({ prepared, shown: { transactionId: "tx1", safeTxHash: hash } });
     expect(d.ok).toBe(true);
   });
@@ -120,7 +120,20 @@ describe("decideSigning", () => {
     });
   });
 
-  it("an unknown call is refused without a summary", () => {
+  it("right after a proposal the full check runs against the answer's summary", () => {
+    const d = decideSigning({
+      prepared: { ...prepared, summary: { ...summary, recipient: EVE } as SafeTxSummary },
+      shown: { transactionId: "tx1", safeTxHash: hash },
+    });
+    expect(d).toMatchObject({ ok: false, reason: "check", mismatch: "recipient" });
+  });
+
+  it("an unreadable proposal is refused", () => {
+    const d = decideSigning({ prepared: { ...prepared, summary: null }, shown: { transactionId: "tx1" } });
+    expect(d).toMatchObject({ ok: false, reason: "check", mismatch: "kind" });
+  });
+
+  it("an unknown call is refused when the page showed no summary", () => {
     const unknown: RawSafeTx = { ...raw, to: EVE, data: "0xdeadbeef" };
     const d = decideSigning({
       prepared: { ...prepared, raw: unknown, safeTxHash: hashOf(unknown) },
@@ -129,7 +142,7 @@ describe("decideSigning", () => {
     expect(d).toMatchObject({ ok: false, reason: "check", mismatch: "unknown_call" });
   });
 
-  it("a delegate call that is no batch is refused without a summary", () => {
+  it("a delegate call that is no batch is refused when the page showed no summary", () => {
     const dc: RawSafeTx = { ...raw, operation: 1 };
     const d = decideSigning({ prepared: { ...prepared, raw: dc, safeTxHash: hashOf(dc) }, shown: { transactionId: "tx1" } });
     expect(d).toMatchObject({ ok: false, reason: "check" });

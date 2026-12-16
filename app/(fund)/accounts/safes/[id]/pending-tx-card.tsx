@@ -497,7 +497,14 @@ function ServerKeySignDialog({
     () =>
       open && tx.raw && tx.ctx
         ? decideSigning({
-            prepared: { transactionId: tx.id, raw: tx.raw, safeTxHash: tx.safeTxHash, kind: tx.kind, ctx: tx.ctx },
+            prepared: {
+              transactionId: tx.id,
+              raw: tx.raw,
+              safeTxHash: tx.safeTxHash,
+              kind: tx.kind,
+              summary: tx.summary,
+              ctx: tx.ctx,
+            },
             shown: { transactionId: tx.id, summary: tx.summary },
           })
         : null,

@@ -39,6 +39,7 @@ export type SignableTx = {
   raw: RawSafeTx;
   safeTxHash: Hex;
   kind: FundSafeTxKind;
+  summary: SafeTxSummary; // what the proposal says, for the browser's own check
   ctx: TxContext;
   key: SigningPasskeyHandle; // the handle's rpId comes from the row
   fundDomain: string;
@@ -160,6 +161,7 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
     raw,
     safeTxHash: tx.safeTxHash as Hex,
     kind: tx.kind,
+    summary: tx.summary as unknown as SafeTxSummary,
     ctx,
     key: {
       credentialId: row.credentialId,
@@ -185,6 +187,7 @@ export async function prepareSigning(a: {
     raw: t.raw,
     safeTxHash: t.safeTxHash,
     kind: t.kind,
+    summary: t.summary,
     ctx: t.ctx,
     key: t.key,
     fundDomain: t.fundDomain,

@@ -22,20 +22,23 @@ export type PreparedTx = {
   raw: RawSafeTx;
   safeTxHash: string;
   kind: string;
+  // What the proposal says; null (unreadable) is refused.
+  summary: SafeTxSummary | null;
   ctx: TxContext;
 };
 
 /**
  * What the page showed the person before they opened the dialog. Every field
  * is optional: a dialog opened right after a proposal only knows the id and
- * the hash the proposal returned.
+ * the hash the proposal returned; the proposal's summary then comes from the
+ * prepared answer.
  */
 export type ShownTx = {
   transactionId: string;
   raw?: RawSafeTx | null;
   safeTxHash?: string | null;
   kind?: string | null;
-  // The proposal's summary: when given, the full per-kind check runs.
+  // The proposal's summary as the page showed it (preferred over the answer's).
   summary?: SafeTxSummary | null;
 };
 
@@ -90,20 +93,18 @@ export function decideSigning(a: { prepared: PreparedTx; shown: ShownTx }): Sign
   const decoded = decodedOrNull;
   if (lower(decoded.safeTxHash) !== lower(prepared.safeTxHash)) return block("hash", decoded, "hash");
 
-  if (shown.summary) {
-    const check = checkSafeTx({
-      raw: prepared.raw,
-      safeTxHash: decoded.safeTxHash,
-      kind: prepared.kind,
-      summary: shown.summary,
-      ctx: prepared.ctx,
-    });
-    if (!check.ok) return block("check", check.decoded ?? decoded, check.reason);
-  } else {
-    // No proposal to compare with: still refuse what nobody can read.
-    if (prepared.raw.operation === 1 && !decoded.batch) return block("check", decoded, "operation");
-    if (decoded.calls.some((c) => c.type === "unknown")) return block("check", decoded, "unknown_call");
-  }
+  // Against what the page showed when it knew it, else against the proposal
+  // as the server describes it: the full per-kind check runs either way.
+  const summary = shown.summary ?? prepared.summary;
+  if (!summary) return block("check", decoded, "kind");
+  const check = checkSafeTx({
+    raw: prepared.raw,
+    safeTxHash: decoded.safeTxHash,
+    kind: prepared.kind,
+    summary,
+    ctx: prepared.ctx,
+  });
+  if (!check.ok) return block("check", check.decoded ?? decoded, check.reason);
 
   return { ok: true, decoded, hash: decoded.safeTxHash, challenge: challengeForHash(decoded.safeTxHash) };
 }
