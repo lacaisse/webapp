@@ -373,6 +373,23 @@ export async function sendCardPinBlockedHolder(args: {
   });
 }
 
+// Safe activity notice to the fund's staff. The wording depends on the event
+// and on the decoded transaction, so services/safe/alerts.ts composes it in the
+// locale resolved here. No ctaLabel: every link stays visible as its address.
+export async function sendSafeAlert(args: {
+  emailId: string;
+  toEmail: string;
+  fund: FundBranding;
+  compose: (locale: string) => Promise<{ subject: string; text: string }>;
+}): Promise<void> {
+  await dispatchTemplate({
+    emailId: args.emailId,
+    fund: args.fund,
+    render: args.compose,
+    to: args.toEmail,
+  });
+}
+
 // Sent (in place of PAYMENT_CONFIRMATION) when a matched deposit is below the
 // member's tier minimum contribution: confirms receipt but flags the shortfall
 // and the top-up deadline. Like the confirmation, `occurredAt` arrives as a raw

@@ -2326,6 +2326,90 @@
         "viewText": "Tekst",
         "viewHtml": "HTML",
         "noBody": "De inhoud is gewist of nooit opgeslagen."
+      },
+      "safeAlert": {
+        "event": {
+          "safe_created": {
+            "subject": "{fundName}: nieuwe Safe {safeName}",
+            "intro": "Er is een Safe aangemaakt voor {fundName}.",
+            "notYou": "Als u deze Safe niet verwachtte, verwittig dan nu de andere eigenaars van de kas en stuur er geen geld naartoe."
+          },
+          "proposed": {
+            "subject": "{fundName}: transactie voorgesteld op {safeName}",
+            "intro": "Er is een transactie voorgesteld op een Safe van {fundName}. Ze wacht op handtekeningen.",
+            "notYou": "Als u deze transactie niet verwachtte, onderteken ze dan niet. Open de Safe, weiger de transactie en verwittig de andere eigenaars van de kas."
+          },
+          "signed": {
+            "subject": "{fundName}: transactie ondertekend op {safeName}",
+            "intro": "Er is een handtekening toegevoegd aan een transactie op een Safe van {fundName}.",
+            "notYou": "Als er zonder u in uw naam is ondertekend, of als u deze transactie niet verwachtte, weiger ze dan en verwittig nu de andere eigenaars van de kas."
+          },
+          "executed": {
+            "subject": "{fundName}: transactie uitgevoerd op {safeName}",
+            "intro": "Er is een transactie uitgevoerd op een Safe van {fundName}. Dit kan niet ongedaan worden gemaakt.",
+            "notYou": "Als u dit niet verwachtte, neem dan nu contact op met de andere eigenaars van de kas en controleer alle openstaande transacties op deze Safe."
+          },
+          "owners_changed": {
+            "subject": "{fundName}: eigenaars gewijzigd op {safeName}",
+            "intro": "De eigenaars of het vereiste aantal handtekeningen van een Safe van {fundName} zijn gewijzigd. De huidige instelling staat hieronder.",
+            "notYou": "Als u deze wijziging niet verwachtte, neem dan nu contact op met de andere eigenaars van de kas en stuur geen geld naar deze Safe voordat ze gecontroleerd is."
+          },
+          "key_registered": {
+            "subject": "{fundName}: nieuwe ondertekeningspasskey",
+            "intro": "Er is een ondertekeningspasskey geregistreerd voor {fundName}.",
+            "notYou": "Als u dit niet was en ook niemand die u kent, wijzig dan het wachtwoord van het betrokken account, verwittig een eigenaar van de kas en keur het toevoegen van deze sleutel aan een Safe niet goed."
+          },
+          "key_replaced": {
+            "subject": "{fundName}: ondertekeningspasskey vervangen",
+            "intro": "Een ondertekeningspasskey van {fundName} is vervangen.",
+            "notYou": "Als u dit niet was en ook niemand die u kent, wijzig dan het wachtwoord van het betrokken account, verwittig een eigenaar van de kas en weiger elk voorstel dat de nieuwe sleutel aan een Safe toevoegt."
+          },
+          "config_drift": {
+            "subject": "{fundName}: controleer de configuratie van {safeName}",
+            "intro": "De configuratie van een Safe van {fundName} wijkt af van de verwachte.",
+            "notYou": "Als niemand van uw team dit heeft gewijzigd, onderteken en voer dan niets uit op deze Safe en neem nu contact op met de andere eigenaars van de kas."
+          }
+        },
+        "confirmed": "Wat de transactie doet, uit de transactie zelf gelezen:",
+        "unconfirmed": "De beschrijving van deze transactie kon niet worden bevestigd. Vertrouw niet op wat ze zou doen en controleer deze ruwe waarden voordat iemand ondertekent:",
+        "field": {
+          "safe": "Safe: {value}",
+          "address": "Adres: {value}",
+          "network": "Netwerk: {value}",
+          "keyHolder": "Sleutelhouder: {value}",
+          "by": "Door: {value}",
+          "byUnknown": "Door: niet geregistreerd (gevonden door een automatische controle of buiten La Caisse gedaan)",
+          "when": "Wanneer: {value}",
+          "hash": "safeTxHash: {value}",
+          "rawTo": "Aangeroepen adres (ruw, kan een contract zijn): {value}",
+          "rawValue": "Ruwe waarde (wei): {value}",
+          "threshold": "Vereiste handtekeningen: {value}",
+          "owner": "Eigenaar: {value}",
+          "ownerNamed": "Eigenaar: {value} ({name})"
+        },
+        "call": {
+          "transfer": "{amount} {symbol} sturen naar {to}",
+          "transferNative": "{amount} van de eigen munt van het netwerk sturen naar {to}",
+          "transferUnknown": "{units} eenheden van token {token} sturen naar {to}",
+          "approve": "{spender} toestaan {amount} {symbol} uit te geven",
+          "approveUnknown": "{spender} toestaan {units} eenheden van token {token} uit te geven",
+          "addOwner": "Eigenaar {owner} toevoegen; daarna vereiste handtekeningen: {threshold}",
+          "removeOwner": "Eigenaar {owner} verwijderen; daarna vereiste handtekeningen: {threshold}",
+          "swapOwner": "Eigenaar {oldOwner} vervangen door {newOwner}",
+          "changeThreshold": "Vereiste handtekeningen wijzigen naar {threshold}",
+          "reject": "De transactie op positie {nonce} annuleren (verplaatst niets)",
+          "cowPresign": "CoW-omwisselorder {uid} goedkeuren",
+          "unwrap": "{amount} van de ingepakte netwerkmunt uitpakken",
+          "wrap": "{amount} van de netwerkmunt inpakken",
+          "breadMint": "BREAD aanmaken voor {receiver} met {amount} van de netwerkmunt",
+          "breadBurn": "{amount} BREAD vernietigen; de munt gaat naar {receiver}",
+          "unknown": "Onbekende aanroep naar {to}"
+        },
+        "link": {
+          "app": "Openen in La Caisse:",
+          "wallet": "Pagina van de Safe in Safe'{'Wallet'}' (een ondertekeningspasskey kan daar niet ondertekenen):",
+          "explorer": "Blockexplorer:"
+        }
       }
     },
     "settings": {
