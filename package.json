@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "guard": "node scripts/check-conventions.mjs",
+    "db:check-lockdown": "node scripts/check-db-lockdown.mjs",
     "audit:ci": "node scripts/audit-check.mjs",
     "licenses:generate": "node scripts/generate-licenses.mjs",
     "postinstall": "prisma generate && node scripts/generate-licenses.mjs",
