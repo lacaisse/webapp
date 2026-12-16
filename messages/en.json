@@ -137,6 +137,28 @@
         "subject": "Starting a fund with your La Caisse account",
         "text": "Hi,\n\nSomeone — probably you — started creating a fund on La Caisse with this address, which already has an account. To create your fund on that account, sign in here:\n\n{url}\n\nIf this wasn't you, ignore this message: nothing was created or changed.\n\nThe La Caisse team"
       }
+    },
+    "security": {
+      "emails": {
+        "passkeyAdded": {
+          "subject": "A passkey was added to your La Caisse account",
+          "text": "Hi,\n\nA new passkey can now sign in to the La Caisse account {email}.\n\nIf this wasn't you, reset your password at once: a reset removes every passkey and signs out every device.\n\nThe La Caisse team"
+        },
+        "passkeyRemoved": {
+          "subject": "A passkey was removed from your La Caisse account",
+          "text": "Hi,\n\nA passkey was removed from the La Caisse account {email}.\n\nIf this wasn't you, reset your password at once: a reset removes every passkey and signs out every device.\n\nThe La Caisse team"
+        },
+        "passwordReset": {
+          "subject": "Your La Caisse password was changed",
+          "text": "Hi,\n\nThe password of the La Caisse account {email} was just reset. Every device was signed out and connected apps must sign in again.{passkeys, plural, =0 {} one { The passkey of this account was removed: add it again from your account's security page if you use it.} other { The # passkeys of this account were removed: add them again from your account's security page if you use them.}}\n\nIf this wasn't you, reset your password again and contact us.\n\nThe La Caisse team"
+        }
+      },
+      "errors": {
+        "rateLimited": "Too many attempts. Wait a few minutes and try again.",
+        "stepUpRequired": "Confirm it's you before changing your passkeys.",
+        "emailNotVerified": "Confirm your email address before adding or changing passkeys.",
+        "verifyInvalid": "This confirmation link is invalid or has expired. Ask for a new one."
+      }
     }
   },
   "funds": {

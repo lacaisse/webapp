@@ -22,7 +22,9 @@ vi.mock("next/navigation", () => nav);
 const requestHeaders = vi.hoisted(() => ({ current: new Headers() }));
 vi.mock("next/headers", () => ({ headers: async () => requestHeaders.current }));
 
-const session = vi.hoisted(() => ({ current: null as null | { user: { id: string } } }));
+const session = vi.hoisted(() => ({
+  current: null as null | { user: { id: string }; session: { id: string; host: string | null } },
+}));
 vi.mock("./better-auth", () => ({
   auth: { api: { getSession: async () => session.current } },
 }));
@@ -38,6 +40,8 @@ vi.mock("@/services/host/server", () => ({
 
 const prisma = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },
+  // The session's host is adopted on first use (services/auth/session-host.ts).
+  session: { updateMany: vi.fn(async () => ({ count: 1 })), findUnique: vi.fn() },
   fundMember: { findUnique: vi.fn() },
   member: { findFirst: vi.fn() },
 }));
@@ -51,12 +55,12 @@ const staffUser = { id: "22222222-2222-4222-8222-222222222222", email: "staff@ex
 beforeEach(() => {
   vi.clearAllMocks();
   fund.current = { id: "fund-1", memberLoginEnabled: true };
-  requestHeaders.current = new Headers({ "x-pathname": "/account" });
+  requestHeaders.current = new Headers({ "x-pathname": "/account", host: "acme.localhost:3000" });
 });
 
 describe("a member session", () => {
   beforeEach(() => {
-    session.current = { user: { id: memberUser.id } };
+    session.current = { user: { id: memberUser.id }, session: { id: "s-1", host: null } };
     prisma.user.findUnique.mockResolvedValue(memberUser);
     prisma.fundMember.findUnique.mockResolvedValue(null); // never staff
     prisma.member.findFirst.mockResolvedValue({ id: "m1", fundId: "fund-1", userId: memberUser.id });
@@ -87,7 +91,7 @@ describe("a member session", () => {
 
 describe("a staff session", () => {
   beforeEach(() => {
-    session.current = { user: { id: staffUser.id } };
+    session.current = { user: { id: staffUser.id }, session: { id: "s-2", host: "acme.localhost:3000" } };
     prisma.user.findUnique.mockResolvedValue(staffUser);
     prisma.fundMember.findUnique.mockResolvedValue({ userId: staffUser.id, fundId: "fund-1", role: "OPERATOR" });
     prisma.member.findFirst.mockResolvedValue(null);

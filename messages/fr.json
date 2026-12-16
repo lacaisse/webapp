@@ -137,6 +137,28 @@
         "subject": "Créer une caisse avec votre compte La Caisse",
         "text": "Bonjour,\n\nQuelqu'un — probablement vous — a commencé à créer une caisse sur La Caisse avec cette adresse, qui a déjà un compte. Pour créer votre caisse sur ce compte, connectez-vous ici :\n\n{url}\n\nSi ce n'était pas vous, ignorez ce message : rien n'a été créé ni modifié.\n\nL'équipe La Caisse"
       }
+    },
+    "security": {
+      "emails": {
+        "passkeyAdded": {
+          "subject": "Une clé d'accès a été ajoutée à votre compte La Caisse",
+          "text": "Bonjour,\n\nUne nouvelle clé d'accès peut désormais se connecter au compte La Caisse {email}.\n\nSi ce n'était pas vous, réinitialisez votre mot de passe tout de suite : la réinitialisation supprime toutes les clés d'accès et déconnecte tous les appareils.\n\nL'équipe La Caisse"
+        },
+        "passkeyRemoved": {
+          "subject": "Une clé d'accès a été retirée de votre compte La Caisse",
+          "text": "Bonjour,\n\nUne clé d'accès a été retirée du compte La Caisse {email}.\n\nSi ce n'était pas vous, réinitialisez votre mot de passe tout de suite : la réinitialisation supprime toutes les clés d'accès et déconnecte tous les appareils.\n\nL'équipe La Caisse"
+        },
+        "passwordReset": {
+          "subject": "Le mot de passe de votre compte La Caisse a changé",
+          "text": "Bonjour,\n\nLe mot de passe du compte La Caisse {email} vient d'être réinitialisé. Tous les appareils ont été déconnectés et les applications connectées doivent se reconnecter.{passkeys, plural, =0 {} one { La clé d'accès de ce compte a été supprimée : ajoutez-la à nouveau depuis la page sécurité de votre compte si vous l'utilisez.} other { Les # clés d'accès de ce compte ont été supprimées : ajoutez-les à nouveau depuis la page sécurité de votre compte si vous les utilisez.}}\n\nSi ce n'était pas vous, réinitialisez à nouveau votre mot de passe et contactez-nous.\n\nL'équipe La Caisse"
+        }
+      },
+      "errors": {
+        "rateLimited": "Trop de tentatives. Patientez quelques minutes puis réessayez.",
+        "stepUpRequired": "Confirmez que c'est bien vous avant de modifier vos clés d'accès.",
+        "emailNotVerified": "Confirmez votre adresse e-mail avant d'ajouter ou de modifier des clés d'accès.",
+        "verifyInvalid": "Ce lien de confirmation est invalide ou a expiré. Demandez-en un nouveau."
+      }
     }
   },
   "funds": {

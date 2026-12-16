@@ -9,6 +9,7 @@ import { hasMinFundRole } from "@/services/auth/roles";
 import { requireCurrentFund } from "@/services/fund/server";
 import { getAuthUrl, getHostType } from "@/services/host/server";
 import { auth } from "./better-auth";
+import { sessionHostAllowed } from "./session-host";
 
 // =============================================================================
 // Current user
@@ -21,8 +22,16 @@ import { auth } from "./better-auth";
 // The Better Auth session of the request (user + session row), cached per
 // request. Step-up (services/auth/step-up.ts) binds its proof to
 // `session.session.token`; everything else wants the Prisma user below.
+//
+// A session is only valid on the host it was issued for (Session.host; a
+// legacy row without one is adopted here by the first host that uses it):
+// a cookie carried to another host reads as signed out.
 export const getCurrentSession = cache(async () => {
-  return auth.api.getSession({ headers: await headers() });
+  const h = await headers();
+  const session = await auth.api.getSession({ headers: h });
+  if (!session) return null;
+  if (!(await sessionHostAllowed(session.session, h.get("host")))) return null;
+  return session;
 });
 
 export const getCurrentUser = cache(async () => {
