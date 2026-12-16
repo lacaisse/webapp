@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 
+import { useStepUp } from "@/components/reauth-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,12 +29,15 @@ export function InviteMemberDialog({
   // Roles the current admin is allowed to grant. OWNER → ["OWNER","ADMIN"],
   // ADMIN → ["ADMIN"].
   grantableRoles,
+  hasPasskey,
 }: {
   triggerLabel: string;
   grantableRoles: InvitableRole[];
+  hasPasskey: boolean; // login passkey → step-up dialog offers it
 }) {
   const t = useTranslations("team.admin.invite");
   const roleLabel = useTranslations("team.roles");
+  const tTeam = useTranslations("team");
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<InvitableRole>(
@@ -42,6 +46,8 @@ export function InviteMemberDialog({
   const [error, setError] = useState<string | null>(null);
   const [errorField, setErrorField] = useState<FieldError | null>(null);
   const [pending, startTransition] = useTransition();
+  const stepUp = useStepUp(hasPasskey);
+  const busy = pending || stepUp.pending;
 
   const reset = () => {
     setEmail("");
@@ -55,6 +61,9 @@ export function InviteMemberDialog({
     setErrorField(null);
     startTransition(async () => {
       const result = await inviteFundMemberAction({ email, role });
+      // Inviting an admin or owner wants a fresh re-authentication: confirm,
+      // then the same submit runs again with what was typed.
+      if (stepUp.check(result, onSubmit)) return;
       if ("error" in result) {
         setError(result.error);
         setErrorField(result.field ?? null);
@@ -116,6 +125,9 @@ export function InviteMemberDialog({
               </option>
             ))}
           </select>
+          <p className="text-xs text-muted-foreground">
+            {tTeam("adminRoleHint")}
+          </p>
         </div>
         {error && (
           <Alert variant="destructive">
@@ -126,14 +138,15 @@ export function InviteMemberDialog({
           <Button
             variant="outline"
             onClick={() => setOpen(false)}
-            disabled={pending}
+            disabled={busy}
           >
             {t("cancel")}
           </Button>
-          <Button onClick={onSubmit} disabled={pending}>
+          <Button onClick={onSubmit} disabled={busy}>
             {pending ? t("inviting") : t("confirm")}
           </Button>
         </DialogFooter>
+        {stepUp.dialog}
       </DialogContent>
     </Dialog>
   );

@@ -256,7 +256,7 @@
     },
     "accounts": {
       "title": "Cuentas",
-      "description": "Las cuentas que guardan los tokens del fondo. Cada una se controla con la clave del fondo o con varias firmas (un Safe). Consulta el saldo y el historial de transacciones de cada una.",
+      "description": "Las cuentas que guardan los tokens del fondo. Cada una está en manos del servidor de La Caisse (1 clave) o se controla con varias firmas (un Safe). Consulta el saldo y el historial de transacciones de cada una.",
       "notConnected": "Conecta primero este fondo a Citizen Pay para crear cuentas.",
       "balancesError": "No se pudieron cargar los saldos en cadena. Vuelve a intentarlo en breve.",
       "empty": "Aún no hay cuentas. Crea una para empezar.",
@@ -270,8 +270,9 @@
         "balance": "Saldo"
       },
       "security": {
-        "fundKey": "Clave del fondo",
-        "safe": "{threshold} {m, plural, one {firma} other {firmas}}"
+        "fundKey": "En manos del servidor de La Caisse (1 clave)",
+        "safe": "{threshold} {m, plural, one {firma} other {firmas}}",
+        "fundKeyUse": "Para el día a día, no para reservas."
       },
       "detail": {
         "back": "Todas las cuentas",
@@ -281,10 +282,10 @@
       "create": {
         "trigger": "Nueva cuenta",
         "title": "Crear cuenta",
-        "description": "Una nueva cuenta en cadena derivada de la clave del fondo.",
+        "description": "Una nueva cuenta en cadena en manos del servidor de La Caisse.",
         "securityLabel": "Seguridad",
-        "securityFundKey": "Clave del fondo",
-        "securityFundKeyHint": "Controlada por la clave del fondo, como la cuenta principal. Práctica para el día a día.",
+        "securityFundKey": "Servidor de La Caisse (1 clave)",
+        "securityFundKeyHint": "En manos del servidor de La Caisse, como la cuenta principal. Para el día a día, no para reservas.",
         "securitySafe": "Varias firmas (Safe)",
         "securitySafeHint": "El dinero solo se mueve cuando firman suficientes firmantes, p. ej. 2 de 3. Para reservas y sumas importantes.",
         "name": "Nombre",
@@ -356,6 +357,12 @@
         "transferFailed": "La transferencia en cadena falló. Vuelve a intentarlo en breve.",
         "cannotTransferSource": "Las cuentas fuente de tarjetas no pueden transferir hacia fuera.",
         "transfersFailed": "No se pudieron cargar las transacciones. Vuelve a intentarlo en breve."
+      },
+      "reservesHint": "El token propio del fondo puede ser creado y quemado por el emisor del fondo: las reservas deben estar en EURe o xDAI en un Safe.",
+      "relayer": {
+        "summary": "Comisiones de red: quedan {balance} xDAI",
+        "notDeposit": "Esta dirección solo paga las comisiones de red. No es una dirección de depósito.",
+        "explorer": "Ver en el explorador"
       }
     },
     "safes": {
@@ -3292,7 +3299,8 @@
       "emailMismatch": "Esta invitación se envió a una dirección de correo electrónico diferente.",
       "unverifiedPreexisting": "Esta cuenta existía antes de la invitación y su dirección de correo nunca se confirmó. Restablezca su contraseña desde la página de inicio de sesión para confirmarla y vuelva a aceptar la invitación.",
       "memberIsSigner": "Esta persona firma para {safes} y, sin ella, el umbral de firmas ya no podría alcanzarse. Retírela primero de los firmantes del Safe."
-    }
+    },
+    "adminRoleHint": "Un administrador puede proponer transacciones del Safe y, como propietario del Safe, firmarlas."
   },
   "joinTeam": {
     "title": "Unirse a {fundName}",

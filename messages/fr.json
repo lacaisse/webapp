@@ -277,7 +277,7 @@
     },
     "accounts": {
       "title": "Comptes",
-      "description": "Les comptes qui détiennent les jetons de la caisse. Chacun est contrôlé soit par la clé de la caisse, soit par plusieurs signatures (un Safe). Consultez le solde et l'historique des transactions de chacun.",
+      "description": "Les comptes qui détiennent les jetons de la caisse. Chacun est soit détenu par le serveur de La Caisse (1 clé), soit contrôlé par plusieurs signatures (un Safe). Consultez le solde et l'historique des transactions de chacun.",
       "notConnected": "Connectez d'abord cette caisse à Citizen Pay pour créer des comptes.",
       "balancesError": "Impossible de charger les soldes on-chain. Réessayez bientôt.",
       "empty": "Aucun compte pour le moment. Créez-en un pour commencer.",
@@ -291,8 +291,9 @@
         "balance": "Solde"
       },
       "security": {
-        "fundKey": "Clé de la caisse",
-        "safe": "{threshold} {m, plural, one {signature} other {signatures}}"
+        "fundKey": "Détenu par le serveur de La Caisse (1 clé)",
+        "safe": "{threshold} {m, plural, one {signature} other {signatures}}",
+        "fundKeyUse": "Pour le quotidien, pas pour les réserves."
       },
       "detail": {
         "back": "Tous les comptes",
@@ -302,10 +303,10 @@
       "create": {
         "trigger": "Nouveau compte",
         "title": "Créer un compte",
-        "description": "Un nouveau compte on-chain dérivé de la clé de la caisse.",
+        "description": "Un nouveau compte on-chain détenu par le serveur de La Caisse.",
         "securityLabel": "Sécurité",
-        "securityFundKey": "Clé de la caisse",
-        "securityFundKeyHint": "Géré par la clé de la caisse, comme le compte principal. Pratique au quotidien.",
+        "securityFundKey": "Serveur de La Caisse (1 clé)",
+        "securityFundKeyHint": "Détenu par le serveur de La Caisse, comme le compte principal. Pour le quotidien, pas pour les réserves.",
         "securitySafe": "Plusieurs signatures (Safe)",
         "securitySafeHint": "L'argent ne bouge que si assez de signataires signent, par ex. 2 sur 3. Pour les réserves et les montants importants.",
         "name": "Nom",
@@ -377,6 +378,12 @@
         "transferFailed": "Échec du transfert on-chain. Réessayez bientôt.",
         "cannotTransferSource": "Les comptes source de carte ne peuvent pas transférer vers l'extérieur.",
         "transfersFailed": "Impossible de charger les transactions. Réessayez bientôt."
+      },
+      "reservesHint": "Le jeton de la caisse peut être créé et détruit par l'émetteur de la caisse : les réserves ont leur place en EURe ou en xDAI dans un Safe.",
+      "relayer": {
+        "summary": "Frais de réseau : {balance} xDAI restants",
+        "notDeposit": "Cette adresse paie uniquement les frais de réseau. Ce n'est pas une adresse de dépôt.",
+        "explorer": "Voir dans l'explorateur"
       }
     },
     "safes": {
@@ -3369,7 +3376,8 @@
       "emailMismatch": "Cette invitation a été envoyée à une autre adresse email.",
       "unverifiedPreexisting": "Ce compte existait avant l'invitation et son adresse email n'a jamais été confirmée. Réinitialisez votre mot de passe depuis la page de connexion pour la confirmer, puis acceptez à nouveau l'invitation.",
       "memberIsSigner": "Cette personne est signataire de {safes} et, sans elle, le seuil de signatures ne serait plus atteignable. Retirez-la d'abord des signataires du Safe."
-    }
+    },
+    "adminRoleHint": "Un administrateur peut proposer des transactions Safe et, s'il est propriétaire du Safe, les signer."
   },
   "joinTeam": {
     "title": "Rejoindre {fundName}",
