@@ -29,6 +29,27 @@
     "masked": "Verborgen in privacymodus"
   },
   "auth": {
+    "confirm": {
+      "continueTitle": "Doorgaan naar {fundName}",
+      "continueDescription": "{fundName} heeft een eigen webadres, {host}. Als u doorgaat, wordt u daar aangemeld.",
+      "signedInAs": "Aangemeld als {email}.",
+      "continueButton": "Doorgaan",
+      "stayButton": "Op La Caisse blijven",
+      "destination": "Na het aanmelden gaat u naar {fundName}, op {host}.",
+      "verifyTitle": "Bevestig uw e-mailadres",
+      "verifyDescription": "Druk op de knop om te bevestigen dat dit e-mailadres van u is.",
+      "verifyButton": "Mijn e-mailadres bevestigen",
+      "verifying": "Bevestigen…",
+      "resendIntro": "Vul uw e-mailadres in om een nieuwe link te ontvangen.",
+      "resendEmail": "E-mail",
+      "resendButton": "Nieuwe link sturen",
+      "resending": "Versturen…",
+      "resendSent": "Als dit adres nog bevestigd moet worden, is er een nieuwe link onderweg. Kijk in uw inbox.",
+      "backToLogin": "Terug naar aanmelden",
+      "resetPasskeys": "Als u een nieuw wachtwoord instelt, worden ook de passkeys verwijderd waarmee u zich aanmeldt. U kunt ze opnieuw toevoegen op uw accountpagina. Uw ondertekensleutels veranderen niet.",
+      "resetPasskeysMember": "Als u een nieuw wachtwoord instelt, worden ook de passkeys verwijderd waarmee u zich aanmeldt. U kunt ze opnieuw toevoegen op uw accountpagina.",
+      "resetLinkInvalid": "Deze herstellink is ongeldig of verlopen. Vraag een nieuwe aan."
+    },
     "login": {
       "title": "Inloggen",
       "description": "Voer uw e-mail en wachtwoord in om toegang te krijgen tot uw fonds.",
@@ -4320,6 +4341,12 @@
       "dismiss": "Later"
     },
     "passkeys": {
+      "confirmEmailTitle": "Bevestig eerst uw e-mailadres",
+      "confirmEmailDescription": "Voordat u een passkey toevoegt, moeten we weten dat uw e-mailadres van u is. Open de link in de e-mail die we u stuurden en voeg daarna uw passkey toe op uw accountpagina.",
+      "confirmEmailResend": "Link opnieuw sturen",
+      "confirmEmailResending": "Versturen…",
+      "confirmEmailSent": "Link verstuurd. Kijk in uw inbox.",
+      "confirmEmailLater": "Begrepen",
       "title": "Passkeys",
       "description": "Log in zonder wachtwoord met een vingerafdruk, gezichtsscan of beveiligingssleutel. Passkeys die u hier registreert werken op alle fondsen.",
       "empty": "U heeft nog geen passkeys.",
@@ -5136,7 +5163,7 @@
       "description": "Eén login voor uw lidmaatschap: daarmee worden uw {fundName}-kaarten privé en kunt u vanuit de Citizen Pay-wallet meestemmen. Al lid? Gebruik het e-mailadres dat het fonds van u kent; we koppelen uw login aan uw lidmaatschap zodra u het bevestigt.",
       "password": "Wachtwoord",
       "confirmPassword": "Bevestig wachtwoord",
-      "passwordHint": "Minstens 8 tekens. U kunt later een passkey toevoegen.",
+      "passwordHint": "Minstens {min} tekens. U kunt later een passkey toevoegen.",
       "submit": "Mijn login aanmaken",
       "submitting": "Login aanmaken…",
       "haveLogin": "Heeft u al een login?",

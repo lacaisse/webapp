@@ -4,7 +4,7 @@
 import { Fingerprint } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,22 +16,25 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { passkey } from "@/services/auth/client";
+import { ConfirmEmailFirst } from "./(apex)/account/security/confirm-email-first";
+import { usePasskeyChange } from "./(apex)/account/security/use-passkey-change";
 
 // Shown once, right after sign-up, when the apex picker is reached with
 // `?welcome=passkey` and the user has no passkeys yet (both checked
 // server-side before this renders). Auto-opens and offers a one-tap passkey
 // registration. Dismissing — or finishing — strips the query param so a
-// refresh doesn't reopen it.
-export function PasskeySuggestion() {
+// refresh doesn't reopen it. An account whose email is not confirmed yet is
+// told to do that first: the server takes no passkey before it.
+export function PasskeySuggestion({ emailVerified }: { emailVerified: boolean }) {
   const t = useTranslations("account.suggestPasskey");
-  const tErr = useTranslations("auth.errors");
+  const tPasskeys = useTranslations("account.passkeys");
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
   const [open, setOpen] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const change = usePasskeyChange(false);
+  const { pending, error } = change;
 
   const clearParam = () => {
     const params = new URLSearchParams(searchParams);
@@ -45,19 +48,17 @@ export function PasskeySuggestion() {
     clearParam();
   };
 
-  const onAccept = () => {
-    setError(null);
-    startTransition(async () => {
-      const result = await passkey.addPasskey();
-      if (result?.error) {
-        setError(result.error.message ?? tErr("passkeyVerifyFailed"));
-        return;
-      }
-      setOpen(false);
-      clearParam();
-      router.refresh();
-    });
-  };
+  const onAccept = () =>
+    change.run(
+      () => passkey.addPasskey(),
+      () => {
+        setOpen(false);
+        clearParam();
+        router.refresh();
+      },
+    );
+
+  const waitForEmail = !emailVerified || change.needsEmail;
 
   return (
     <Dialog
@@ -71,6 +72,7 @@ export function PasskeySuggestion() {
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
+        {waitForEmail && <ConfirmEmailFirst />}
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -78,13 +80,16 @@ export function PasskeySuggestion() {
         )}
         <DialogFooter>
           <Button variant="ghost" onClick={dismiss} disabled={pending}>
-            {t("dismiss")}
+            {waitForEmail ? tPasskeys("confirmEmailLater") : t("dismiss")}
           </Button>
-          <Button onClick={onAccept} disabled={pending}>
-            <Fingerprint className="size-4" />
-            {pending ? t("accepting") : t("accept")}
-          </Button>
+          {!waitForEmail && (
+            <Button onClick={onAccept} disabled={pending}>
+              <Fingerprint className="size-4" />
+              {pending ? t("accepting") : t("accept")}
+            </Button>
+          )}
         </DialogFooter>
+        {change.dialog}
       </DialogContent>
     </Dialog>
   );

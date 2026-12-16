@@ -145,7 +145,9 @@ async function HomeContent({
           </div>
         </div>
 
-        {suggestPasskey && <PasskeySuggestion />}
+        {suggestPasskey && (
+          <PasskeySuggestion emailVerified={user.emailVerified} />
+        )}
 
         {memberships.length === 0 ? (
           <Card>

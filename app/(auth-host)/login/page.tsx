@@ -14,9 +14,13 @@ import {
 import { parseHttpUrl } from "@/lib/http-url";
 import { getCurrentUser } from "@/services/auth/dal";
 import { readSignedOAuthQuery } from "@/services/auth/oauth-resume";
-import { buildPostAuthRedirect } from "@/services/auth/redirects";
+import {
+  buildPostAuthRedirect,
+  customDomainTarget,
+} from "@/services/auth/redirects";
 import { getApexUrl } from "@/services/fund/server";
 import { resolveMemberFundHint } from "@/services/member/fund-hint";
+import { ContinueCard } from "./continue-card";
 import { LoginForm } from "./login-form";
 
 // return_to may carry an invite code (/new?code=, from the apex /join door):
@@ -40,6 +44,17 @@ export default async function LoginPage({
   // Already signed in on the auth host — skip the form and bounce the user
   // through the exchange flow so the target host gets its own session cookie.
   const user = oauthQuery ? null : await getCurrentUser();
+  // A fund on its own domain is named before the sign-in is handed to it.
+  const destination = oauthQuery ? null : await customDomainTarget(return_to);
+  if (user && destination && return_to) {
+    return (
+      <ContinueCard
+        email={user.email}
+        returnTo={return_to}
+        {...destination}
+      />
+    );
+  }
   if (user) {
     redirect(
       await buildPostAuthRedirect({
@@ -92,6 +107,11 @@ export default async function LoginPage({
         )}
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
+        {destination && (
+          <p className="text-sm font-medium break-words">
+            {(await getTranslations("auth.confirm"))("destination", destination)}
+          </p>
+        )}
       </CardHeader>
       <CardContent>
         <LoginForm oauthQuery={oauthQuery ?? undefined} />

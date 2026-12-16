@@ -20,6 +20,7 @@ import {
 export function MemberResetForm({ token }: { token: string }) {
   const t = useTranslations("memberLogin.reset");
   const tRoot = useTranslations();
+  const tConfirm = useTranslations("auth.confirm");
   const [pending, startTransition] = useTransition();
   const form = useForm<MemberResetInput>({
     resolver: zodResolver(MemberResetSchema),
@@ -65,6 +66,8 @@ export function MemberResetForm({ token }: { token: string }) {
           </p>
         )}
       </div>
+      <p className="text-sm text-muted-foreground">{tConfirm("resetPasskeysMember")}</p>
+
       {errors.root && (
         <Alert variant="destructive">
           <AlertDescription>{errors.root.message}</AlertDescription>

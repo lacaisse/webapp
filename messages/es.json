@@ -29,6 +29,27 @@
     "masked": "Oculto en modo privacidad"
   },
   "auth": {
+    "confirm": {
+      "continueTitle": "Continuar a {fundName}",
+      "continueDescription": "{fundName} tiene su propia dirección web, {host}. Al continuar, iniciará sesión allí.",
+      "signedInAs": "Sesión iniciada como {email}.",
+      "continueButton": "Continuar",
+      "stayButton": "Quedarse en La Caisse",
+      "destination": "Después de iniciar sesión irá a {fundName}, en {host}.",
+      "verifyTitle": "Confirme su dirección de correo",
+      "verifyDescription": "Pulse el botón para confirmar que esta dirección de correo es suya.",
+      "verifyButton": "Confirmar mi dirección de correo",
+      "verifying": "Confirmando…",
+      "resendIntro": "Introduzca su dirección de correo para recibir un nuevo enlace.",
+      "resendEmail": "Correo electrónico",
+      "resendButton": "Enviar un nuevo enlace",
+      "resending": "Enviando…",
+      "resendSent": "Si esta dirección aún debe confirmarse, va en camino un nuevo enlace. Revise su bandeja de entrada.",
+      "backToLogin": "Volver al inicio de sesión",
+      "resetPasskeys": "Al definir una nueva contraseña también se eliminan las passkeys con las que inicia sesión. Podrá añadirlas de nuevo desde la página de su cuenta. Sus claves de firma no cambian.",
+      "resetPasskeysMember": "Al definir una nueva contraseña también se eliminan las passkeys con las que inicia sesión. Podrá añadirlas de nuevo desde la página de su cuenta.",
+      "resetLinkInvalid": "Este enlace de restablecimiento no es válido o ha caducado. Solicite uno nuevo."
+    },
     "login": {
       "title": "Iniciar sesión",
       "description": "Introduzca su correo electrónico y contraseña para acceder a su fondo.",
@@ -4309,6 +4330,12 @@
       "dismiss": "Quizás más tarde"
     },
     "passkeys": {
+      "confirmEmailTitle": "Confirme primero su dirección de correo",
+      "confirmEmailDescription": "Antes de añadir una passkey, necesitamos saber que su dirección de correo es suya. Abra el enlace del correo que le enviamos y después añada su passkey desde la página de su cuenta.",
+      "confirmEmailResend": "Enviar el enlace de nuevo",
+      "confirmEmailResending": "Enviando…",
+      "confirmEmailSent": "Enlace enviado. Revise su bandeja de entrada.",
+      "confirmEmailLater": "Entendido",
       "title": "Claves de acceso",
       "description": "Inicia sesión sin contraseña usando una huella digital, un escaneo facial o una clave de seguridad. Las claves de acceso que registres aquí funcionan en todos los subdominios de fondos.",
       "empty": "Todavía no tienes ninguna clave de acceso.",
