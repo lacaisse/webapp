@@ -29,6 +29,27 @@
     "masked": "Masqué en mode confidentialité"
   },
   "auth": {
+    "confirm": {
+      "continueTitle": "Continuer vers {fundName}",
+      "continueDescription": "{fundName} a sa propre adresse web, {host}. En continuant, votre session y sera ouverte.",
+      "signedInAs": "Session ouverte avec {email}.",
+      "continueButton": "Continuer",
+      "stayButton": "Rester sur La Caisse",
+      "destination": "Après la connexion, vous arriverez sur {fundName}, à l'adresse {host}.",
+      "verifyTitle": "Confirmez votre adresse email",
+      "verifyDescription": "Appuyez sur le bouton pour confirmer que cette adresse email est bien la vôtre.",
+      "verifyButton": "Confirmer mon adresse email",
+      "verifying": "Confirmation…",
+      "resendIntro": "Saisissez votre adresse email pour recevoir un nouveau lien.",
+      "resendEmail": "Email",
+      "resendButton": "Envoyer un nouveau lien",
+      "resending": "Envoi…",
+      "resendSent": "Si cette adresse doit encore être confirmée, un nouveau lien est en route. Consultez votre boîte de réception.",
+      "backToLogin": "Retour à la connexion",
+      "resetPasskeys": "Définir un nouveau mot de passe supprime aussi les passkeys qui vous servent à vous connecter. Vous pourrez les ajouter à nouveau depuis la page de votre compte. Vos clés de signature ne changent pas.",
+      "resetPasskeysMember": "Définir un nouveau mot de passe supprime aussi les passkeys qui vous servent à vous connecter. Vous pourrez les ajouter à nouveau depuis la page de votre compte.",
+      "resetLinkInvalid": "Ce lien de réinitialisation est invalide ou a expiré. Demandez-en un nouveau."
+    },
     "login": {
       "title": "Connexion",
       "description": "Connectez-vous à votre caisse avec votre email et mot de passe.",
@@ -4406,6 +4427,12 @@
       "dismiss": "Plus tard"
     },
     "passkeys": {
+      "confirmEmailTitle": "Confirmez d'abord votre adresse email",
+      "confirmEmailDescription": "Avant d'ajouter une passkey, nous devons vérifier que votre adresse email est bien la vôtre. Ouvrez le lien reçu par email, puis ajoutez votre passkey depuis la page de votre compte.",
+      "confirmEmailResend": "Renvoyer le lien",
+      "confirmEmailResending": "Envoi…",
+      "confirmEmailSent": "Lien envoyé. Consultez votre boîte de réception.",
+      "confirmEmailLater": "J'ai compris",
       "title": "Passkeys",
       "description": "Connectez-vous sans mot de passe avec une empreinte, un scan facial, ou une clé de sécurité. Les passkeys enregistrées ici fonctionnent sur toutes vos caisses.",
       "empty": "Vous n'avez pas encore de passkey.",
@@ -5222,7 +5249,7 @@
       "description": "Un identifiant pour votre adhésion : avec lui, vos cartes {fundName} deviennent privées et vous pouvez participer aux votes depuis le portefeuille Citizen Pay. Déjà membre ? Utilisez l'email connu de la caisse et nous lierons votre identifiant à votre adhésion dès que vous l'aurez confirmé.",
       "password": "Mot de passe",
       "confirmPassword": "Confirmer le mot de passe",
-      "passwordHint": "Au moins 8 caractères. Vous pourrez ajouter une passkey ensuite.",
+      "passwordHint": "Au moins {min} caractères. Vous pourrez ajouter une passkey ensuite.",
       "submit": "Créer mon identifiant",
       "submitting": "Création de votre identifiant…",
       "haveLogin": "Vous avez déjà un identifiant ?",

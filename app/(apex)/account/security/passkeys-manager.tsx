@@ -4,7 +4,7 @@
 import { Fingerprint, Trash2 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,6 +19,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { passkey } from "@/services/auth/client";
+import { ConfirmEmailFirst } from "./confirm-email-first";
+import { usePasskeyChange } from "./use-passkey-change";
 
 export type PasskeyRow = {
   id: string;
@@ -28,7 +30,14 @@ export type PasskeyRow = {
   createdAt: string;
 };
 
-export function PasskeysManager({ passkeys }: { passkeys: PasskeyRow[] }) {
+// `member`: on a fund's member account page, whose confirmation email differs.
+export function PasskeysManager({
+  passkeys,
+  member = false,
+}: {
+  passkeys: PasskeyRow[];
+  member?: boolean;
+}) {
   const t = useTranslations("account.passkeys");
   const count = passkeys.length;
   const summary =
@@ -41,48 +50,54 @@ export function PasskeysManager({ passkeys }: { passkeys: PasskeyRow[] }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">{summary}</p>
-        <RegisterPasskeyDialog />
+        <RegisterPasskeyDialog member={member} hasPasskey={count > 0} />
       </div>
       <div className="space-y-2">
         {passkeys.map((p) => (
-          <PasskeyRow key={p.id} passkey={p} />
+          <PasskeyRow key={p.id} passkey={p} member={member} />
         ))}
       </div>
     </div>
   );
 }
 
-function RegisterPasskeyDialog() {
+function RegisterPasskeyDialog({
+  member,
+  hasPasskey,
+}: {
+  member: boolean;
+  hasPasskey: boolean;
+}) {
   const t = useTranslations("account.passkeys");
-  const tErrCommon = useTranslations("auth.errors");
   const tCommon = useTranslations("common");
 
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const change = usePasskeyChange(hasPasskey);
+  const { pending, error } = change;
 
-  const onRegister = () => {
-    setError(null);
-    startTransition(async () => {
-      // addPasskey runs the WebAuthn registration ceremony against
-      // /api/auth/passkey/{generate-register-options,verify-registration}
-      // and creates the Passkey row on success.
-      const result = await passkey.addPasskey({ name: name || undefined });
-      if (result?.error) {
-        setError(result.error.message ?? tErrCommon("passkeyVerifyFailed"));
-        return;
-      }
-
-      setOpen(false);
-      setName("");
-      router.refresh();
-    });
-  };
+  // addPasskey runs the WebAuthn registration ceremony against
+  // /api/auth/passkey/{generate-register-options,verify-registration}
+  // and creates the Passkey row on success.
+  const onRegister = () =>
+    change.run(
+      () => passkey.addPasskey({ name: name || undefined }),
+      () => {
+        setOpen(false);
+        setName("");
+        router.refresh();
+      },
+    );
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) change.reset();
+        setOpen(next);
+      }}
+    >
       <DialogTrigger
         render={
           <Button variant="default">
@@ -112,6 +127,7 @@ function RegisterPasskeyDialog() {
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
+          {change.needsEmail && <ConfirmEmailFirst member={member} />}
         </div>
         <DialogFooter>
           <Button
@@ -125,27 +141,30 @@ function RegisterPasskeyDialog() {
             {pending ? t("registerWaiting") : t("registerSubmit")}
           </Button>
         </DialogFooter>
+        {change.dialog}
       </DialogContent>
     </Dialog>
   );
 }
 
-function PasskeyRow({ passkey: pk }: { passkey: PasskeyRow }) {
+function PasskeyRow({ passkey: pk, member }: { passkey: PasskeyRow; member: boolean }) {
   const t = useTranslations("account.passkeys");
   const tCommon = useTranslations("common");
   const format = useFormatter();
 
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const change = usePasskeyChange(true);
+  const { pending } = change;
 
   const onDelete = () =>
-    startTransition(async () => {
-      const result = await passkey.deletePasskey({ id: pk.id });
-      if (result?.error) return;
-      setConfirmOpen(false);
-      router.refresh();
-    });
+    change.run(
+      () => passkey.deletePasskey({ id: pk.id }),
+      () => {
+        setConfirmOpen(false);
+        router.refresh();
+      },
+    );
 
   const dateFmt = (d: string) =>
     format.dateTime(new Date(d), { day: "numeric", month: "short", year: "numeric" });
@@ -162,7 +181,13 @@ function PasskeyRow({ passkey: pk }: { passkey: PasskeyRow }) {
           {t("rowAdded", { date: dateFmt(pk.createdAt) })}
         </div>
       </div>
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <Dialog
+        open={confirmOpen}
+        onOpenChange={(next) => {
+          if (!next) change.reset();
+          setConfirmOpen(next);
+        }}
+      >
         <DialogTrigger
           render={
             <Button
@@ -186,6 +211,12 @@ function PasskeyRow({ passkey: pk }: { passkey: PasskeyRow }) {
                 : t("deleteDescriptionUnnamed")}
             </DialogDescription>
           </DialogHeader>
+          {change.error && (
+            <Alert variant="destructive">
+              <AlertDescription>{change.error}</AlertDescription>
+            </Alert>
+          )}
+          {change.needsEmail && <ConfirmEmailFirst member={member} />}
           <DialogFooter>
             <Button
               variant="ghost"
@@ -202,6 +233,7 @@ function PasskeyRow({ passkey: pk }: { passkey: PasskeyRow }) {
               {pending ? t("deleting") : t("deleteConfirm")}
             </Button>
           </DialogFooter>
+          {change.dialog}
         </DialogContent>
       </Dialog>
     </div>

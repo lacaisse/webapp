@@ -4,9 +4,14 @@
 import { APIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { getTranslations } from "next-intl/server";
+import { RATE_LIMITED_CODE } from "@/services/auth/auth-guards";
 import { auth } from "@/services/auth/better-auth";
 import { requireUser } from "@/services/auth/dal";
-import { ChangePasswordSchema, type ChangePasswordInput } from "./schema";
+import {
+  ChangePasswordSchema,
+  PASSWORD_MIN_LENGTH,
+  type ChangePasswordInput,
+} from "./schema";
 
 export type ActionResult = { error: string } | { ok: true };
 
@@ -40,7 +45,16 @@ export async function changePasswordAction(
     // Most likely cause is a wrong current password; Better Auth surfaces it
     // as an APIError. Treat all APIErrors as "incorrect password" rather than
     // leaking internal detail.
-    if (e instanceof APIError) return { error: t("incorrectPassword") };
+    if (e instanceof APIError) {
+      const code = (e.body as { code?: string } | undefined)?.code;
+      if (e.statusCode === 429 || code === RATE_LIMITED_CODE) {
+        return { error: (await getTranslations("auth.security.errors"))("rateLimited") };
+      }
+      if (code === "PASSWORD_TOO_SHORT") {
+        return { error: t("passwordMin", { min: PASSWORD_MIN_LENGTH }) };
+      }
+      return { error: t("incorrectPassword") };
+    }
     throw e;
   }
 

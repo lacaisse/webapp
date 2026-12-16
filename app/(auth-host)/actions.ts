@@ -5,6 +5,7 @@ import { isAPIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { RATE_LIMITED_CODE } from "@/services/auth/auth-guards";
 import { auth } from "@/services/auth/better-auth";
 import { getCurrentUser } from "@/services/auth/dal";
 import { oauthRedirectFrom } from "@/services/auth/oauth-query";
@@ -12,13 +13,14 @@ import {
   oauthRedirectFromError,
   oauthResumeCallContext,
 } from "@/services/auth/oauth-resume";
-import { buildPostAuthRedirect } from "@/services/auth/redirects";
+import { buildPostAuthRedirect, resolveReturnTo } from "@/services/auth/redirects";
 import { createInvitedAccount } from "@/services/auth/signup";
 import { getApexUrl } from "@/services/fund/server";
 import { getAuthUrl } from "@/services/host/server";
 import {
   ForgotPasswordSchema,
   LoginSchema,
+  PASSWORD_MIN_LENGTH,
   ResetPasswordSchema,
   SignupSchema,
   type ForgotPasswordInput,
@@ -32,6 +34,17 @@ import {
 export type ActionResult =
   | { error: string }
   | { ok: true; message?: string; redirectTo?: string };
+
+type AuthError = { statusCode?: number; body?: unknown };
+
+const errorCode = (e: AuthError) => (e.body as { code?: string } | undefined)?.code;
+
+// The shared attempt limits (services/auth/auth-guards.ts).
+const isRateLimited = (e: AuthError) =>
+  e.statusCode === 429 || errorCode(e) === RATE_LIMITED_CODE;
+
+const rateLimitedMessage = async () =>
+  (await getTranslations("auth.security.errors"))("rateLimited");
 
 // MCP OAuth resume: when a sign-in happens mid-OAuth-authorization (the MCP
 // plugin sent the user to /login with a signed copy of the authorize query),
@@ -101,6 +114,7 @@ export async function loginAction(
       ) {
         return { error: (await getTranslations("auth.consent"))("invalid") };
       }
+      if (isRateLimited(e)) return { error: await rateLimitedMessage() };
       return { error: t("invalidCredentials") };
     }
     throw e;
@@ -111,6 +125,24 @@ export async function loginAction(
       userId: result.user.id,
       email: result.user.email,
       returnTo,
+      // The form the person just submitted names a custom-domain target.
+      customDomainConfirmed: true,
+    }),
+  );
+}
+
+// The "Continue" button a signed-in visitor gets before being handed over to
+// a fund's custom domain (login/page.tsx).
+export async function continueToCustomDomainAction(formData: FormData) {
+  const returnTo = formData.get("returnTo");
+  const user = await getCurrentUser();
+  if (!user || typeof returnTo !== "string") redirect("/login");
+  redirect(
+    await buildPostAuthRedirect({
+      userId: user.id,
+      email: user.email,
+      returnTo,
+      customDomainConfirmed: true,
     }),
   );
 }
@@ -139,6 +171,7 @@ export async function passkeyHandoffAction(
       userId: user.id,
       email: user.email,
       returnTo,
+      customDomainConfirmed: true,
     }),
   };
 }
@@ -157,6 +190,9 @@ export async function signupAction(
   // this action is the invite's single door.
   const parsed = SignupSchema.safeParse(input);
   if (!parsed.success) {
+    if (parsed.error.issues.some((i) => i.path[0] === "password")) {
+      return { error: t("errors.passwordMin", { min: PASSWORD_MIN_LENGTH }) };
+    }
     return { error: t("errors.invalidInput") };
   }
 
@@ -184,6 +220,7 @@ export async function signupAction(
     });
   } catch (e) {
     if (!isAPIError(e)) throw e;
+    if (isRateLimited(e)) return { error: await rateLimitedMessage() };
     console.error("[auth] sign-in after invited sign-up failed:", e.body);
     return { error: t("errors.signInFailed") };
   }
@@ -193,6 +230,7 @@ export async function signupAction(
       userId: created.user.id,
       email: created.user.email,
       returnTo: returnTo || getApexUrl("/?welcome=passkey"),
+      customDomainConfirmed: true,
     }),
   );
 }
@@ -250,6 +288,7 @@ export async function forgotPasswordAction(
     // Don't leak whether the email exists — return the same success message
     // regardless. Log so we can spot SMTP/Resend breakage server-side.
     if (isAPIError(e)) {
+      if (isRateLimited(e)) return { error: await rateLimitedMessage() };
       console.error("requestPasswordReset error:", e.body);
     } else {
       throw e;
@@ -266,7 +305,7 @@ export async function resetPasswordAction(
   const parsed = ResetPasswordSchema.safeParse(input);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return { error: t(issue.message as never, { min: 8 } as never) };
+    return { error: t(issue.message.replace(/^auth\./, "") as never, { min: PASSWORD_MIN_LENGTH } as never) };
   }
   if (!token) {
     return { error: t("errors.sessionExpired") };
@@ -279,7 +318,11 @@ export async function resetPasswordAction(
     });
   } catch (e) {
     if (isAPIError(e)) {
-      return { error: e.body?.message ?? t("errors.sessionExpired") };
+      if (isRateLimited(e)) return { error: await rateLimitedMessage() };
+      if (errorCode(e) === "PASSWORD_TOO_SHORT") {
+        return { error: t("errors.passwordMin", { min: PASSWORD_MIN_LENGTH }) };
+      }
+      return { error: (await getTranslations("auth.confirm"))("resetLinkInvalid") };
     }
     throw e;
   }
@@ -288,4 +331,34 @@ export async function resetPasswordAction(
   // a session. Send the user to /login on the auth host so they sign in with
   // their new password.
   redirect("/login");
+}
+
+// "Send a new link" on /verify-account, for someone whose link no longer
+// works. No session is needed or used: the answer is the same whether or not
+// the address has an account, and the shared mail limits apply.
+export async function resendVerificationByEmailAction(
+  input: ForgotPasswordInput,
+  callbackURL?: string,
+): Promise<ActionResult> {
+  const t = await getTranslations("auth");
+  const parsed = ForgotPasswordSchema.safeParse(input);
+  if (!parsed.success) return { error: t("errors.emailInvalid") };
+
+  // Without the cookie the endpoint treats every visitor alike.
+  const anonymous = new Headers(await headers());
+  anonymous.delete("cookie");
+  try {
+    await auth.api.sendVerificationEmail({
+      body: {
+        email: parsed.data.email,
+        callbackURL: await resolveReturnTo(callbackURL),
+      },
+      headers: anonymous,
+    });
+  } catch (e) {
+    if (!isAPIError(e)) throw e;
+    if (isRateLimited(e)) return { error: await rateLimitedMessage() };
+    console.error("[auth] resend verification failed:", e.body);
+  }
+  return { ok: true, message: t("confirm.resendSent") };
 }

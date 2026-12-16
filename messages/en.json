@@ -29,6 +29,27 @@
     "masked": "Hidden in privacy mode"
   },
   "auth": {
+    "confirm": {
+      "continueTitle": "Continue to {fundName}",
+      "continueDescription": "{fundName} uses its own web address, {host}. Continuing signs you in there.",
+      "signedInAs": "Signed in as {email}.",
+      "continueButton": "Continue",
+      "stayButton": "Stay on La Caisse",
+      "destination": "After signing in you will go to {fundName}, at {host}.",
+      "verifyTitle": "Confirm your email address",
+      "verifyDescription": "Press the button to confirm that this email address is yours.",
+      "verifyButton": "Confirm my email address",
+      "verifying": "Confirming…",
+      "resendIntro": "Enter your email address to get a new link.",
+      "resendEmail": "Email",
+      "resendButton": "Send a new link",
+      "resending": "Sending…",
+      "resendSent": "If this address still needs to be confirmed, a new link is on its way. Check your inbox.",
+      "backToLogin": "Back to sign in",
+      "resetPasskeys": "Setting a new password also removes the passkeys you use to sign in. You can add them again from your account page. Your signing keys are not affected.",
+      "resetPasskeysMember": "Setting a new password also removes the passkeys you use to sign in. You can add them again from your account page.",
+      "resetLinkInvalid": "This reset link is invalid or has expired. Ask for a new one."
+    },
     "login": {
       "title": "Sign in",
       "description": "Enter your email and password to access your fund.",
@@ -4406,6 +4427,12 @@
       "dismiss": "Maybe later"
     },
     "passkeys": {
+      "confirmEmailTitle": "Confirm your email address first",
+      "confirmEmailDescription": "Before adding a passkey, we need to know that your email address is yours. Open the link in the email we sent you, then add your passkey from your account page.",
+      "confirmEmailResend": "Send the link again",
+      "confirmEmailResending": "Sending…",
+      "confirmEmailSent": "Link sent. Check your inbox.",
+      "confirmEmailLater": "Got it",
       "title": "Passkeys",
       "description": "Sign in without a password using a fingerprint, face scan, or security key. Passkeys you register here work on every fund subdomain.",
       "empty": "You don't have any passkeys yet.",
@@ -5222,7 +5249,7 @@
       "description": "One login for your membership: with it, your {fundName} cards become private and you can take part in votes from the Citizen Pay wallet. Already a member? Use the email the fund knows you by and we'll link your login to your membership once you confirm it.",
       "password": "Password",
       "confirmPassword": "Confirm password",
-      "passwordHint": "At least 8 characters. You can add a passkey later.",
+      "passwordHint": "At least {min} characters. You can add a passkey later.",
       "submit": "Create my login",
       "submitting": "Creating your login…",
       "haveLogin": "Already have a login?",
