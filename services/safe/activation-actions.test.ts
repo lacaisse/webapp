@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The actions take the fund from the session (never from input), ask for a
+// step-up where the plan says, and validate input before anything runs.
+
+vi.mock("server-only", () => ({}));
+vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
+vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({ headers: async () => new Map([["host", "acme.example.test"]]) }));
+const recent = vi.hoisted(() => ({ ok: false }));
+vi.mock("@/services/auth/step-up", () => ({ hasRecentAuth: async () => recent.ok }));
+vi.mock("@/services/auth/dal", () => ({
+  requireFundRole: vi.fn(async () => ({ user: { id: "u1" }, fund: { id: "fund-1" }, membership: { role: "ADMIN" } })),
+}));
+vi.mock("./proposals", () => ({ actingOwnerKind: vi.fn() }));
+const service = vi.hoisted(() => ({
+  startActivation: vi.fn(async () => ({})),
+  approveActivationWithPasskey: vi.fn(async () => ({})),
+  approveActivationWithServerKey: vi.fn(async () => ({})),
+  cancelActivation: vi.fn(async () => {}),
+  retryActivation: vi.fn(async () => ({})),
+  setPasskeyLost: vi.fn(async () => {}),
+}));
+vi.mock("./activation", () => service);
+
+import { requireFundRole } from "@/services/auth/dal";
+import {
+  approveActivationAction,
+  approveActivationWithServerKeyAction,
+  cancelActivationAction,
+  retryActivationAction,
+  setPasskeyLostAction,
+  startActivationAction,
+} from "./activation-actions";
+import { SafeError } from "./types";
+
+const response = {
+  id: "abc", rawId: "abc", type: "public-key",
+  response: { clientDataJSON: "abc", authenticatorData: "abc", signature: "abc" },
+};
+
+describe("activation actions", () => {
+  beforeEach(() => {
+    recent.ok = false;
+    vi.clearAllMocks();
+  });
+
+  it("start, server-key approval and retry need a recent re-authentication", async () => {
+    for (const action of [startActivationAction, approveActivationWithServerKeyAction, retryActivationAction]) {
+      expect(await action({ safeId: "g1" })).toEqual({ error: "auth.errors.reauthRequired", code: "reauth_required" });
+    }
+    expect(service.startActivation).not.toHaveBeenCalled();
+    expect(service.approveActivationWithServerKey).not.toHaveBeenCalled();
+    expect(service.retryActivation).not.toHaveBeenCalled();
+    recent.ok = true;
+    expect(await startActivationAction({ safeId: "g1" })).toEqual({ ok: true });
+    expect(service.startActivation).toHaveBeenCalledWith({ fundId: "fund-1", safeId: "g1", userId: "u1" });
+  });
+
+  it("the passkey approval is its own step-up; fund, user and origin come from the request", async () => {
+    expect(await approveActivationAction({ safeId: "g1", passkeyId: "pk1", response })).toEqual({ ok: true });
+    expect(requireFundRole).toHaveBeenCalledWith("ADMIN");
+    expect(service.approveActivationWithPasskey).toHaveBeenCalledWith(
+      expect.objectContaining({ fundId: "fund-1", userId: "u1", passkeyId: "pk1", safeId: "g1", expectedOrigin: "http://acme.example.test" }),
+    );
+  });
+
+  it("bad input runs nothing; service errors become translated texts", async () => {
+    expect(await approveActivationAction({ safeId: "g1", passkeyId: "pk1", response: { nope: 1 } })).toEqual({
+      error: "fund.safes.errors.invalid_signature",
+    });
+    expect(service.approveActivationWithPasskey).not.toHaveBeenCalled();
+    service.cancelActivation.mockRejectedValueOnce(new SafeError("not_found", "x"));
+    expect(await cancelActivationAction({ safeId: "elsewhere" })).toEqual({ error: "fund.safes.errors.not_found" });
+    expect(await setPasskeyLostAction({ passkeyId: "pk1", lost: true })).toEqual({ ok: true });
+    expect(service.setPasskeyLost).toHaveBeenCalledWith({ fundId: "fund-1", userId: "u1", passkeyId: "pk1", lost: true });
+  });
+});
