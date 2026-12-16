@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
     getBlockNumber: vi.fn(),
     request: vi.fn(),
     getStorageAt: vi.fn(),
+    call: vi.fn(),
   },
   walletClient: {
     account: { address: "0x0000000000000000000000000000000000000abc" },
@@ -45,8 +46,11 @@ import { SAFE_CONTRACTS_BY_CHAIN } from "@/services/safe/config";
 import {
   EXECUTION_SCAN_CHUNK_BLOCKS,
   EXEC_GAS_CAP,
+  deployPasskeySigner,
   deploySafe,
   describeSafeConfigDrift,
+  hasContractCode,
+  passkeySignerCodeState,
   readSafeConfig,
   errorTxHash,
   execSafeTransaction,
@@ -58,6 +62,7 @@ import {
   simulateSafeTransaction,
 } from "@/services/safe/relayer";
 import { buildSafeTx } from "@/services/safe/safe-tx";
+import { derivePasskeySignerAddress } from "@/services/safe/signer-address";
 import { SafeError, type Address, type Hex } from "@/services/safe/types";
 
 // Hardhat's well-known test account #0 key (public, never funded on Gnosis).
@@ -434,5 +439,77 @@ describe("readSafeConfig / describeSafeConfigDrift", () => {
         modules: [],
       }),
     ).toMatch(/^singleton 0x3333/);
+  });
+});
+
+describe("passkey signer contracts", () => {
+  const VERIFIERS = BigInt("0x0100c2b78104907f722dabac4c69f826a522b2754de4");
+  const KEY = { chainId: 100, x: BigInt(11), y: BigInt(22), verifiers: VERIFIERS };
+  const ADDRESS = derivePasskeySignerAddress(KEY);
+  const RUNTIME = "0x6080604052" as Hex;
+
+  it("answers absent, match or mismatch against the simulated runtime code", async () => {
+    mocks.publicClient.getCode.mockResolvedValueOnce("0x");
+    expect(await passkeySignerCodeState({ ...KEY, address: ADDRESS })).toBe("absent");
+
+    mocks.publicClient.getCode.mockResolvedValue(RUNTIME);
+    mocks.publicClient.call.mockResolvedValue({ data: RUNTIME });
+    expect(await passkeySignerCodeState({ ...KEY, address: ADDRESS })).toBe("match");
+    // The simulation runs the init code without `to`.
+    expect(mocks.publicClient.call).toHaveBeenCalledWith({ data: expect.stringMatching(/^0x610100/) });
+    expect(mocks.publicClient.call.mock.calls[0]![0]).not.toHaveProperty("to");
+
+    mocks.publicClient.call.mockResolvedValue({ data: "0x6000" });
+    expect(await passkeySignerCodeState({ ...KEY, address: ADDRESS })).toBe("mismatch");
+  });
+
+  it("turns failed RPC calls into errors, never into an answer", async () => {
+    mocks.publicClient.getCode.mockRejectedValue(new Error("https://gnosis-mainnet.g.alchemy.com/v2/abcdefghijkl down"));
+    await expect(passkeySignerCodeState({ ...KEY, address: ADDRESS })).rejects.toMatchObject({
+      code: "relayer_failed",
+      message: expect.not.stringContaining("abcdefghijkl"),
+    });
+    await expect(hasContractCode(100, ADDRESS)).rejects.toMatchObject({ code: "relayer_failed" });
+
+    mocks.publicClient.getCode.mockResolvedValue(RUNTIME);
+    mocks.publicClient.call.mockResolvedValue({ data: undefined });
+    await expect(passkeySignerCodeState({ ...KEY, address: ADDRESS })).rejects.toMatchObject({
+      code: "relayer_failed",
+    });
+  });
+
+  it("deploys to the derived address after the factory agrees, then checks the code", async () => {
+    mocks.publicClient.getCode.mockResolvedValueOnce("0x").mockResolvedValue(RUNTIME);
+    mocks.publicClient.call.mockResolvedValue({ data: RUNTIME });
+    mocks.publicClient.readContract.mockResolvedValue(ADDRESS);
+    mocks.walletClient.writeContract.mockResolvedValue(TX_HASH);
+    mocks.publicClient.waitForTransactionReceipt.mockResolvedValue({ status: "success", logs: [] });
+    expect(await deployPasskeySigner(KEY)).toEqual({ address: ADDRESS, txHash: TX_HASH });
+    expect(mocks.walletClient.writeContract).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing when the expected code is already there", async () => {
+    mocks.publicClient.getCode.mockResolvedValue(RUNTIME);
+    mocks.publicClient.call.mockResolvedValue({ data: RUNTIME });
+    expect(await deployPasskeySigner(KEY)).toEqual({ address: ADDRESS, txHash: "0x" });
+    expect(mocks.walletClient.writeContract).not.toHaveBeenCalled();
+  });
+
+  it("refuses other code at the address, a disagreeing factory and a wrong result", async () => {
+    mocks.publicClient.getCode.mockResolvedValue("0x6000");
+    mocks.publicClient.call.mockResolvedValue({ data: RUNTIME });
+    await expect(deployPasskeySigner(KEY)).rejects.toMatchObject({ code: "signer_mismatch" });
+
+    mocks.publicClient.getCode.mockResolvedValue("0x");
+    mocks.publicClient.readContract.mockResolvedValue("0x0000000000000000000000000000000000000bad");
+    await expect(deployPasskeySigner(KEY)).rejects.toMatchObject({ code: "signer_mismatch" });
+    expect(mocks.walletClient.writeContract).not.toHaveBeenCalled();
+
+    mocks.publicClient.getCode.mockReset();
+    mocks.publicClient.getCode.mockResolvedValueOnce("0x").mockResolvedValue("0x6000");
+    mocks.publicClient.readContract.mockResolvedValue(ADDRESS);
+    mocks.walletClient.writeContract.mockResolvedValue(TX_HASH);
+    mocks.publicClient.waitForTransactionReceipt.mockResolvedValue({ status: "success", logs: [] });
+    await expect(deployPasskeySigner(KEY)).rejects.toMatchObject({ code: "signer_mismatch", txHash: TX_HASH });
   });
 });
