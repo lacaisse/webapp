@@ -17,6 +17,7 @@ import {
 } from "./action-helpers";
 import type {
   CreateSafeActionResult,
+  SafeOwnerHoldersResult,
   ProposeActionResult,
   SafeActionResult,
   SafeSignerCandidatesResult,
@@ -444,5 +445,25 @@ export async function listSafeSignerCandidatesAction(): Promise<SafeSignerCandid
     return { ok: true, candidates };
   } catch (e) {
     return { error: errorFor(t, e, "signer candidates") };
+  }
+}
+
+export async function listSafeOwnerHoldersAction(input: { safeId: string }): Promise<SafeOwnerHoldersResult> {
+  const t = await getTranslations();
+  const { fund } = await requireFundRole("ADMIN");
+  const parsed = SafeIdSchema.safeParse(input);
+  if (!parsed.success) return { error: t("fund.safes.errors.not_found" as never) };
+  try {
+    const owners = await prisma.fundSafeOwner.findMany({
+      where: { removedAt: null, kind: "EXTERNAL", safe: { id: parsed.data.safeId, fundId: fund.id } },
+      select: { address: true, holderName: true, holder: { select: { id: true, name: true, email: true } } },
+    });
+    const holders = owners.flatMap((o) => {
+      const name = o.holder ? o.holder.name?.trim() || o.holder.email : o.holderName?.trim();
+      return name ? [{ address: o.address, userId: o.holder?.id ?? null, name }] : [];
+    });
+    return { ok: true, holders };
+  } catch (e) {
+    return { error: errorFor(t, e, "owner holders") };
   }
 }

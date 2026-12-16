@@ -3,7 +3,7 @@
 
 import { Loader2, Repeat } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -32,6 +32,7 @@ import type { PreparedHttp, RelayedHttp } from "@/services/convert/types";
 import type { ProposeActionResult, SigningPasskeyHandle } from "@/services/safe/action-types";
 
 import { useStepUp } from "@/components/reauth-dialog";
+import { percentOfMarket } from "../owner-forms";
 import { useProposeAndSign, type ProposalOutcome } from "../passkey-hooks";
 import { ProposalResult } from "./proposal-result";
 
@@ -79,6 +80,7 @@ export function ConvertDialog({
 }) {
   const t = useTranslations("fund.safes.conversion");
   const tRoot = useTranslations();
+  const format = useFormatter();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [converterId, setConverterId] = useState(pairs[0]?.converterId ?? "");
@@ -214,6 +216,11 @@ export function ConvertDialog({
     });
   };
 
+  // The minimum against the reference market price; under the floor the
+  // server refuses the start.
+  const belowFloor = quote?.price.belowFloor ?? false;
+  const minimumOfMarket = quote ? percentOfMarket(quote.minOut, quote.price.marketOut) : null;
+
   const validAmount = amount.trim() !== "" && Number(amount) > 0;
 
   return (
@@ -226,7 +233,7 @@ export function ConvertDialog({
           </Button>
         }
       />
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description", { threshold })}</DialogDescription>
@@ -295,6 +302,16 @@ export function ConvertDialog({
                       {t("quote.minimum", { slippage: `${quote.slippageBps / 100} %` })}
                     </dt>
                     <dd className="font-medium tabular-nums">{`${quote.to.min} ${quote.to.symbol}`}</dd>
+                    <dt className="text-muted-foreground">{t("quote.market")}</dt>
+                    <dd className="tabular-nums">{`${quote.price.market} ${quote.to.symbol}`}</dd>
+                    {minimumOfMarket && (
+                      <>
+                        <dt className="text-muted-foreground">{t("quote.ofMarket")}</dt>
+                        <dd
+                          className={`font-medium tabular-nums ${belowFloor ? "text-destructive" : ""}`}
+                        >{`${minimumOfMarket} %`}</dd>
+                      </>
+                    )}
                     <dt className="text-muted-foreground">{t("quote.rate")}</dt>
                     <dd className="tabular-nums">{`1 ${quote.from.symbol} ≈ ${quote.rate} ${quote.to.symbol}`}</dd>
                   </dl>
@@ -307,6 +324,15 @@ export function ConvertDialog({
                         t("quote.costAmount", { amount: quote.cost.fee, symbol: quote.from.symbol })}
                     </p>
                   )}
+                  <p className="text-xs text-muted-foreground">
+                    {t("quote.priceAsOf", {
+                      rate: quote.price.rate,
+                      date: format.dateTime(new Date(quote.price.updatedAt), {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      }),
+                    })}
+                  </p>
                   <p className="text-xs text-muted-foreground">{t("quote.validity")}</p>
                   <p className="text-xs text-muted-foreground">
                     {quote.rounds > 1 ? t("quote.roundsTwo") : t("quote.roundsOne")}
@@ -322,6 +348,14 @@ export function ConvertDialog({
                   {quoting ? <Loader2 className="size-4 animate-spin" /> : <Repeat className="size-4" />}
                   {t("getQuote")}
                 </Button>
+              )}
+
+              {belowFloor && (
+                <Alert variant="destructive">
+                  <AlertDescription>
+                    {t("quote.belowFloor", { floor: quote!.price.floorBps / 100 })}
+                  </AlertDescription>
+                </Alert>
               )}
 
               {error && (
@@ -353,7 +387,7 @@ export function ConvertDialog({
                   {t("requote")}
                 </Button>
               )}
-              <Button type="button" onClick={() => onSubmit()} disabled={pending || quoting || !quote}>
+              <Button type="button" onClick={() => onSubmit()} disabled={pending || quoting || !quote || belowFloor}>
                 {pending ? <Loader2 className="size-4 animate-spin" /> : <Repeat className="size-4" />}
                 {t("confirm")}
               </Button>

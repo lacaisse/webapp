@@ -410,7 +410,18 @@
         "externalHint": "Tekent in Safe'{Wallet}'.",
         "formerMember": "Geen teamlid meer — overweeg deze ondertekenaar te verwijderen of te vervangen.",
         "serverKeyHint": "Tekent met een sleutel die op de server van La Caisse ligt. Zet hem om naar een passkey.",
-        "replacedPasskeyHint": "Deze passkey is vervangen (toestel verloren). Wissel hem om voor de nieuwe."
+        "replacedPasskeyHint": "Deze passkey is vervangen. Hij blijft werken tot de wissel naar de nieuwe is uitgevoerd.",
+        "externalTitle": "Externe wallet",
+        "heldBy": "Beheerd door {name}",
+        "holderUnknown": "Beheerder niet vermeld",
+        "labelIs": "Label: {label}",
+        "swap": {
+          "trigger": "Vervangen",
+          "title": "{owner} vervangen?",
+          "description": "De huidige ondertekenaar wordt in één transactie door een nieuwe vervangen.",
+          "current": "Huidige ondertekenaar",
+          "confirm": "Vervanging voorstellen"
+        }
       },
       "create": {
         "description": "Kies wie eigenaar is van de Safe en hoeveel van hen elke transactie moeten ondertekenen.",
@@ -427,7 +438,38 @@
         "addExternal": "Externe ondertekenaar toevoegen",
         "removeExternal": "Deze ondertekenaar verwijderen",
         "deployHint": "La Caisse rolt de Safe uit op Gnosis, zonder kosten voor het fonds.",
-        "confirm": "Safe aanmaken"
+        "confirm": "Safe aanmaken",
+        "review": {
+          "open": "Controleren",
+          "title": "Controleer “{name}” voor je hem aanmaakt",
+          "intro": "Deze adressen krijgen de controle over de Safe. Controleer ze één voor één.",
+          "team": "Passkey van het team",
+          "external": "Externe wallet",
+          "registeredOn": "Handtekeningsleutel geregistreerd op {date}",
+          "heldBy": "Beheerd door {name}",
+          "heldByLabel": "Beheerd door {name} · {label}",
+          "thresholdPeople": "{threshold} van de {total} personen moeten elke transactie ondertekenen.",
+          "thresholdKeys": "{threshold} van de {total} ondertekenaars moeten elke transactie tekenen. Eenzelfde persoon beheert er meerdere.",
+          "chainCheck": "Na het aanmaken controleert La Caisse op de keten dat de Safe precies deze ondertekenaars en deze drempel heeft.",
+          "back": "Terug"
+        },
+        "candidatesLoading": "Handtekeningsleutel wordt gecontroleerd…",
+        "candidatesFailed": "De handtekeningsleutels van het team konden niet worden gecontroleerd.",
+        "retry": "Opnieuw proberen",
+        "check": {
+          "address": "Niet te kiezen: het bewaarde adres komt niet overeen met de handtekeningsleutel. Deze persoon moet de handtekening-passkey vervangen.",
+          "verifiers": "Niet te kiezen: de handtekeningsleutel heeft onverwachte controle-instellingen. Deze persoon moet de handtekening-passkey vervangen.",
+          "code": "Niet te kiezen: het contract op dit adres komt niet overeen met de handtekeningsleutel. Deze persoon moet de handtekening-passkey vervangen."
+        },
+        "externalError": "Externe ondertekenaar {index}: {error}",
+        "holder": {
+          "label": "Wie beheert deze wallet?",
+          "pick": "Kies een persoon…",
+          "other": "Iemand anders (naam invullen)",
+          "name": "Naam van de beheerder",
+          "acknowledge": "Ik heb dit adres telefonisch of persoonlijk bij {name} nagekeken.",
+          "acknowledgeNoName": "Ik heb dit adres telefonisch of persoonlijk bij de beheerder nagekeken."
+        }
       },
       "rename": {
         "trigger": "Hernoemen",
@@ -456,7 +498,8 @@
         "note": "Notitie (optioneel)",
         "notePlaceholder": "Waarvoor is het?",
         "confirm": "Voorstellen",
-        "cardLabel": "Kaart van {name}"
+        "cardLabel": "Kaart van {name}",
+        "sendsTo": "Verzonden naar"
       },
       "proposal": {
         "executed": "Getekend en uitgevoerd.",
@@ -610,7 +653,11 @@
           "roundsTwo": "Twee Safe-transacties: nu de omzetting, daarna de mint zodra ze is uitgevoerd.",
           "cost": "Kosten van de omzetting: ongeveer {percent} %, in de prijs inbegrepen",
           "costTiny": "Kosten van de omzetting: minder dan 0,01 %, in de prijs inbegrepen",
-          "costAmount": " ({amount} {symbol})"
+          "costAmount": " ({amount} {symbol})",
+          "market": "Marktwaarde",
+          "ofMarket": "Minimum in % van de markt",
+          "priceAsOf": "Marktkoers: 1 EUR = {rate} USD ({date})",
+          "belowFloor": "Het minimum ligt onder {floor} % van de marktwaarde, dus deze omzetting zou worden geweigerd. Probeer een ander bedrag of vraag later een nieuwe koers."
         },
         "confirm": "Voorstellen",
         "steps": {
@@ -720,7 +767,7 @@
         "rules_spare_owner": "Houd minstens één eigenaar meer dan de drempel (herstel na een verloren toestel).",
         "rules_one_person": "De sleutels van één persoon mogen niet volstaan om de drempel te halen.",
         "server_key_retired": "Deze serversleutel is ingetrokken. Teken met je passkey.",
-        "passkey_replaced": "Je passkey op deze Safe is vervangen. Rond eerst de eigenaarswissel naar de nieuwe af.",
+        "passkey_replaced": "De handtekeningsleutel van een ondertekenaar is gewijzigd sinds deze Safe werd opgezet. Maak een nieuwe Safe aan.",
         "passkey_replace_pending": "Een vorige passkey van jou bezit nog een Safe. Rond die wissel af voor je opnieuw vervangt.",
         "passkey_rate_limited": "Te veel handtekening-passkeys vandaag geregistreerd. Probeer het morgen opnieuw.",
         "tx_mismatch": "Deze transactie komt niet overeen met wat is voorgesteld. Ze kan niet worden ondertekend of uitgevoerd; wijs ze af.",
@@ -731,9 +778,10 @@
         "price_refused": "De voorgestelde prijs wijkt te veel af van de marktkoers. Probeer het later opnieuw.",
         "conversion_open": "Er loopt nog een conversie op deze Safe. Rond die eerst af.",
         "signing_moved": "Transacties worden nu op de ondertekeningspagina ondertekend. Open die vanuit de transactie.",
-        "rate_limited": "Te veel pogingen. Wacht even en probeer het opnieuw.",
+        "rate_limited": "Limiet bereikt. Probeer het later opnieuw (het aantal nieuwe Safes per dag is beperkt).",
         "holderRequired": "Geef aan wie deze sleutel beheert.",
-        "holderNameTooLong": "De naam is te lang (max. 80 tekens)."
+        "holderNameTooLong": "De naam is te lang (max. 80 tekens).",
+        "acknowledgeRequired": "Bevestig dat je het adres bij de beheerder hebt nagekeken."
       },
       "archived": {
         "title": "Gearchiveerde Safes",
@@ -747,8 +795,8 @@
       },
       "rules": {
         "rules_spare_owner": "Houd minstens één eigenaar meer dan de drempel: als een lid zijn toestel verliest, moeten de anderen de drempel nog halen én de sleutel kunnen vervangen.",
-        "rules_one_person": "De sleutels van één persoon mogen niet volstaan om de drempel te halen: verhoog de drempel of voeg een eigenaar toe.",
-        "why": "Een passkey leeft op het toestel van één persoon. Om een verloren toestel op te vangen houdt de Safe één eigenaar meer dan zijn drempel, en kan niemand de drempel alleen halen."
+        "rules_one_person": "De sleutels van één persoon mogen niet volstaan om de drempel te halen: verhoog de drempel of voeg een ondertekenaar toe.",
+        "why": "Een passkey leeft op het toestel van één persoon: daarom houdt de Safe één ondertekenaar meer dan zijn drempel, en ligt de drempel hoger dan wat één persoon bezit. La Caisse telt personen op basis van wat hier wordt ingevuld: wie een externe wallet echt beheert, kan ze niet controleren."
       },
       "passkey": {
         "noHandle": "Je hebt geen handtekening-passkey voor dit fonds.",
@@ -756,7 +804,7 @@
         "registerTitle": "Je handtekening-passkey aanmaken",
         "replaceTitle": "Je handtekening-passkey vervangen",
         "registerDescription": "Je sleutel om de Safe-transacties van dit fonds te tekenen. Hij wordt op dit toestel aangemaakt en verlaat het nooit.",
-        "replaceDescription": "Toestel verloren of gecompromitteerd? Maak een nieuwe handtekening-passkey. Elke Safe die je met de oude bezit, heeft dan een eigenaarswissel nodig, getekend door de andere eigenaars.",
+        "replaceDescription": "Toestel verloren of gecompromitteerd? Maak een nieuwe handtekening-passkey. De oude sleutel blijft werken op elke Safe die hem vermeldt, tot daar een eigenaarswissel is uitgevoerd.",
         "registeredTitle": "Handtekening-passkey klaar",
         "registeredBody": "Je Safe-eigenaarsadres (een klein contract dat de handtekeningen van je passkey controleert):",
         "backedUpHint": "Deze passkey wordt gesynchroniseerd met je wachtwoordbeheerder of accountback-up: een nieuw toestel krijgt hem terug.",
@@ -766,7 +814,7 @@
         "explainOwnKey": "De privésleutel wordt door je toestel aangemaakt en bewaard (Touch ID, Face ID, Windows Hello, een beveiligingssleutel…). La Caisse heeft hem nooit.",
         "explainPerFund": "Het is een aparte handtekeningsleutel voor dit fonds — niet je login-passkey. Je toestel toont hem als “Signing key · fonds · e-mail”.",
         "explainBackup": "Kies bij voorkeur een passkey die synchroniseert (iCloud-sleutelhanger, Google-wachtwoordbeheer…): een passkey op één toestel gaat met dat toestel verloren.",
-        "explainReplace": "Je vorige passkey wordt hier niet meer aangeboden; de Safes die hij bezit tonen een stap “naar passkey” tot de wissel is uitgevoerd.",
+        "explainReplace": "Je oude passkey blijft werken op de Safes die hem nog vermelden, tot de wissel is uitgevoerd. Die Safes tonen een stap “naar passkey”.",
         "waiting": "Wachten op je toestel…",
         "registerConfirm": "Passkey aanmaken",
         "replaceConfirm": "Nieuwe passkey aanmaken",
@@ -780,12 +828,19 @@
         "registeredOn": "Geregistreerd op {date}",
         "lastUsed": "laatst gebruikt {date}",
         "notDeployedHint": "Het eigenaarscontract staat nog niet op de keten; het is nodig voor een Safe je kan opnemen.",
-        "staleOwners": "{count, plural, one {# Safe vermeldt nog} other {# Safes vermelden nog}} een oude sleutel van jou als eigenaar. Open elke Safe om de wissel voor te stellen:",
+        "staleOwners": "{count, plural, one {# Safe vermeldt nog} other {# Safes vermelden nog}} een oude sleutel van jou. Hij blijft werken tot de wissel. Open elke Safe om die voor te stellen:",
         "none": "Je hebt nog geen handtekening-passkey voor dit fonds. Je hebt er een nodig om een Safe te bezitten.",
         "memberReady": "Handtekening-passkey klaar",
         "memberNotDeployed": "Passkey geregistreerd, eigenaarscontract nog niet uitgerold",
         "memberMissing": "Nog geen handtekening-passkey",
-        "deviceOnlyOwnerHint": "Passkey op één toestel: vraag om een back-up toe te voegen, anders moeten de anderen hem of haar na een verloren toestel opnieuw opnemen."
+        "deviceOnlyOwnerHint": "Passkey op één toestel: vraag om een back-up toe te voegen, anders moeten de anderen hem of haar na een verloren toestel opnieuw opnemen.",
+        "explainWebsite": "De sleutel hoort bij de website van dit fonds. Raakt het toestel kwijt, dan moeten de andere ondertekenaars een nieuwe sleutel in de plaats zetten.",
+        "quorumTitle": "Controleer dit voor je vervangt",
+        "quorumBody": "Zonder je oude sleutel hebben deze Safes minder werkende sleutels dan hun drempel:",
+        "quorumSafe": "{name}: {usable} over, {threshold} nodig",
+        "quorumConsequence": "Is het oude toestel verloren, dan kunnen ze niets meer ondertekenen, ook de wissel niet.",
+        "quorumConfirm": "Ik begrijp het en wil mijn sleutel vervangen.",
+        "quorumLoading": "Je Safes worden gecontroleerd…"
       },
       "migration": {
         "title": "Overstappen op passkeys",

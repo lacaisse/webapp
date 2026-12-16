@@ -293,6 +293,9 @@ const PB = signerAddressFor(PK_X.b);
 const PC = signerAddressFor(PK_X.c);
 const DYN = "0xabcdef" as const; // a stand-in for the module's WebAuthn signature bytes
 
+const external = (address: string, label: string) =>
+  ({ address, label, holder: { name: `Holder of ${label}` }, acknowledged: true }) as const;
+
 describe("passkey owners", () => {
   it("createSafe refuses a member without a signing passkey and never creates a server key", async () => {
     db.user.push({ id: "u-a", name: "A", email: "a@x.test" });
@@ -301,7 +304,7 @@ describe("passkey owners", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "Reserve", memberUserIds: ["u-a"], externalOwners: [{ address: D, label: "HW" }, { address: C, label: "HW2" }], threshold: 2 },
+        input: { name: "Reserve", memberUserIds: ["u-a"], externalOwners: [external(D, "HW"), external(C, "HW2")], threshold: 2 },
       }),
     ).rejects.toMatchObject({ code: "passkey_missing" });
     expect(db.fundSigner).toHaveLength(0);
@@ -347,7 +350,7 @@ describe("passkey owners", () => {
       db.fundMember.push({ fundId: FUND.id, userId, role: "ADMIN" });
       db.fundPasskeySigner.push(passkeyRow(userId, address));
     }
-    const input = (threshold: number, externalOwners: { address: string; label: string }[] = []) => ({
+    const input = (threshold: number, externalOwners: ReturnType<typeof external>[] = []) => ({
       fund: FUND,
       userId: "u-a",
       input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners, threshold },
@@ -355,7 +358,7 @@ describe("passkey owners", () => {
     await expect(createSafe(input(2))).rejects.toMatchObject({ code: "rules_spare_owner" });
     await expect(createSafe(input(1))).rejects.toMatchObject({ code: "rules_one_person" });
     // 2-of-3 with an external spare passes.
-    await expect(createSafe(input(2, [{ address: D, label: "HW" }]))).resolves.toMatchObject({ safeId: expect.any(String) });
+    await expect(createSafe(input(2, [external(D, "HW")]))).resolves.toMatchObject({ safeId: expect.any(String) });
     expect(db.fundSafe).toHaveLength(1);
   });
 
@@ -457,7 +460,7 @@ describe("passkey owners", () => {
     // 2-of-2 member + external may swap its member key too…
     resetFake();
     relayer.isRelayerConfigured.mockReturnValue(true);
-    seed({ threshold: 2, owners: [OWNERS_3[0]], external: [{ address: D, label: "HW" }] });
+    seed({ threshold: 2, owners: [OWNERS_3[0]], external: [external(D, "HW")] });
     db.fundPasskeySigner.push(passkeyRow("u-a", PA));
     await expect(change({ kind: "SWAP_OWNER", oldOwner: A, memberUserId: "u-a" })).resolves.toBeTruthy();
     // …but not drop to 1-of-2, which lets one person act alone.
@@ -490,7 +493,7 @@ describe("passkey owners", () => {
   });
 
   it("keeps a Transaction Service failure on the row and clears it once mirrored", async () => {
-    seed({ threshold: 2, owners: OWNERS_3, external: [{ address: D, label: "HW" }] });
+    seed({ threshold: 2, owners: OWNERS_3, external: [external(D, "HW")] });
     txService.isTxServiceEnabled.mockReturnValue(true);
     txService.proposeTransaction.mockRejectedValueOnce(new SafeError("tx_service", "HTTP 503"));
     const res = await transfer("u-a");
@@ -1022,7 +1025,7 @@ describe("rejections and owner changes", () => {
 
   it("owner / threshold summaries carry the on-chain threshold at proposal time", async () => {
     // 2-of-4: three team keys + a hardware wallet, so a removal stays within the rules.
-    seed({ threshold: 2, owners: OWNERS_3, external: [{ address: D, label: "HW" }] });
+    seed({ threshold: 2, owners: OWNERS_3, external: [external(D, "HW")] });
     const E = getAddress("0x5555555555555555555555555555555555555555");
 
     const add = await proposeOwnerChange({
@@ -1391,7 +1394,7 @@ describe("signer keys (H2)", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "R", memberUserIds: ["u-a", "u-c"], externalOwners: [{ address: D, label: "HW" }], threshold: 2 },
+        input: { name: "R", memberUserIds: ["u-a", "u-c"], externalOwners: [external(D, "HW")], threshold: 2 },
       }),
     ).rejects.toMatchObject({ code: "signer_mismatch" });
     expect(db.fundSafe).toHaveLength(0);
@@ -1431,7 +1434,7 @@ describe("signer keys (H2)", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [{ address: D, label: "HW" }], threshold: 2 },
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(D, "HW")], threshold: 2 },
       }),
     ).rejects.toMatchObject({ code: "relayer_failed" });
     const safe = db.fundSafe[0];
@@ -1483,7 +1486,7 @@ describe("deployment read-back", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [{ address: D, label: "HW" }], threshold: 2 },
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(D, "HW")], threshold: 2 },
       }),
     ).rejects.toMatchObject({ code: "invalid_state" });
     expect(db.fundSafe[0].status).toBe("FAILED");
@@ -1501,7 +1504,7 @@ describe("deployment read-back", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [{ address: D, label: "HW" }], threshold: 2 },
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(D, "HW")], threshold: 2 },
       }),
     ).rejects.toMatchObject({ code: "rate_limited" });
     expect(relayer.deploySafe).not.toHaveBeenCalled();
@@ -1552,7 +1555,7 @@ describe("owners and recipients that are refused", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [{ address, label: "HW" }], threshold: 2 },
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(address, "HW")], threshold: 2 },
       });
     await expect(create(RELAYER)).rejects.toMatchObject({ code: "owner_refused" });
     chainCode.set(D.toLowerCase(), "0x6080");

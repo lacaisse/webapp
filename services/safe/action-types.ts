@@ -78,6 +78,11 @@ export type SafeSignerCandidate = {
 };
 export type SafeSignerCandidatesResult = { error: string } | { ok: true; candidates: SafeSignerCandidate[] };
 
+// Who holds each external owner of a Safe (listSafeOwnerHoldersAction): a
+// team member (userId set, `name` is theirs) or a typed name.
+export type SafeOwnerHolderView = { address: string; userId: string | null; name: string };
+export type SafeOwnerHoldersResult = { error: string } | { ok: true; holders: SafeOwnerHolderView[] };
+
 // What the browser needs to run a signing ceremony for the current user.
 export type SigningPasskeyHandle = {
   credentialId: string; // base64url

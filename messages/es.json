@@ -405,7 +405,18 @@
         "externalHint": "Firma en Safe'{Wallet}'.",
         "formerMember": "Ya no forma parte del equipo — considera quitar o sustituir a este firmante.",
         "serverKeyHint": "Firma con una clave guardada en el servidor de La Caisse. Pásala a una passkey.",
-        "replacedPasskeyHint": "Esta passkey fue reemplazada (dispositivo perdido). Cámbiala por la nueva."
+        "replacedPasskeyHint": "Esta passkey fue reemplazada. Sigue funcionando hasta que se ejecute el cambio a la nueva.",
+        "externalTitle": "Wallet externa",
+        "heldBy": "En manos de {name}",
+        "holderUnknown": "Sin titular registrado",
+        "labelIs": "Etiqueta: {label}",
+        "swap": {
+          "trigger": "Sustituir",
+          "title": "¿Sustituir a {owner}?",
+          "description": "El firmante actual se cambia por uno nuevo en una sola transacción.",
+          "current": "Firmante actual",
+          "confirm": "Proponer sustitución"
+        }
       },
       "create": {
         "description": "Elige quién es propietario del Safe y cuántos deben firmar cada transacción.",
@@ -422,7 +433,38 @@
         "addExternal": "Añadir un firmante externo",
         "removeExternal": "Quitar este firmante",
         "deployHint": "La Caisse despliega el Safe en Gnosis sin coste para el fondo.",
-        "confirm": "Crear Safe"
+        "confirm": "Crear Safe",
+        "review": {
+          "open": "Revisar",
+          "title": "Revisa «{name}» antes de crearlo",
+          "intro": "Estas direcciones controlarán el Safe. Comprueba cada una.",
+          "team": "Passkey del equipo",
+          "external": "Wallet externa",
+          "registeredOn": "Clave de firma registrada el {date}",
+          "heldBy": "En manos de {name}",
+          "heldByLabel": "En manos de {name} · {label}",
+          "thresholdPeople": "{threshold} de {total} personas deben firmar cada transacción.",
+          "thresholdKeys": "{threshold} de {total} firmantes deben firmar cada transacción. Una misma persona tiene varios de ellos.",
+          "chainCheck": "Tras la creación, La Caisse comprueba en la blockchain que el Safe tiene exactamente estos firmantes y este umbral.",
+          "back": "Atrás"
+        },
+        "candidatesLoading": "Comprobando la clave de firma…",
+        "candidatesFailed": "No se pudieron comprobar las claves de firma del equipo.",
+        "retry": "Reintentar",
+        "check": {
+          "address": "No se puede elegir: la dirección guardada no coincide con la clave de firma. Esa persona debe reemplazar su passkey de firma.",
+          "verifiers": "No se puede elegir: la clave de firma tiene ajustes de verificación inesperados. Esa persona debe reemplazar su passkey de firma.",
+          "code": "No se puede elegir: el contrato en esta dirección no coincide con la clave de firma. Esa persona debe reemplazar su passkey de firma."
+        },
+        "externalError": "Firmante externo {index}: {error}",
+        "holder": {
+          "label": "¿Quién tiene esta wallet?",
+          "pick": "Elige una persona…",
+          "other": "Otra persona (escribir un nombre)",
+          "name": "Nombre de la persona",
+          "acknowledge": "He comprobado esta dirección con {name}, por teléfono o en persona.",
+          "acknowledgeNoName": "He comprobado esta dirección con quien la tiene, por teléfono o en persona."
+        }
       },
       "rename": {
         "trigger": "Renombrar",
@@ -451,7 +493,8 @@
         "note": "Nota (opcional)",
         "notePlaceholder": "¿Para qué es?",
         "confirm": "Proponer",
-        "cardLabel": "Tarjeta de {name}"
+        "cardLabel": "Tarjeta de {name}",
+        "sendsTo": "Se envía a"
       },
       "proposal": {
         "executed": "Firmada y ejecutada.",
@@ -605,7 +648,11 @@
           "roundsTwo": "Dos transacciones del Safe: la conversión ahora y el mint cuando se ejecute.",
           "cost": "Coste de la conversión: alrededor del {percent} %, incluido en el precio",
           "costTiny": "Coste de la conversión: menos del 0,01 %, incluido en el precio",
-          "costAmount": " ({amount} {symbol})"
+          "costAmount": " ({amount} {symbol})",
+          "market": "Valor de mercado",
+          "ofMarket": "Mínimo en % del mercado",
+          "priceAsOf": "Tipo de mercado: 1 EUR = {rate} USD ({date})",
+          "belowFloor": "El mínimo está por debajo del {floor} % del valor de mercado, así que esta conversión se rechazaría. Prueba otro importe o cotiza más tarde."
         },
         "confirm": "Proponer",
         "steps": {
@@ -715,7 +762,7 @@
         "rules_spare_owner": "Mantén al menos un propietario más que el umbral (recuperación tras perder un dispositivo).",
         "rules_one_person": "Las claves de una sola persona no deben bastar para alcanzar el umbral.",
         "server_key_retired": "Esta clave del servidor fue retirada. Firma con tu passkey.",
-        "passkey_replaced": "Tu passkey en este Safe fue reemplazada. Termina primero el cambio de propietario a la nueva.",
+        "passkey_replaced": "La clave de firma de un firmante cambió desde que se preparó este Safe. Crea un Safe nuevo.",
         "passkey_replace_pending": "Una passkey anterior tuya todavía posee un Safe. Termina su reemplazo antes de crear otra.",
         "passkey_rate_limited": "Demasiadas passkeys de firma creadas hoy. Inténtalo de nuevo mañana.",
         "tx_mismatch": "Esta transacción no coincide con lo propuesto. No se puede firmar ni ejecutar; recházala.",
@@ -726,9 +773,10 @@
         "price_refused": "El precio ofrecido se aleja demasiado del tipo de mercado. Inténtalo más tarde.",
         "conversion_open": "Hay una conversión en curso en este Safe. Termínala primero.",
         "signing_moved": "Las transacciones ahora se firman en la página de firma. Ábrela desde la transacción.",
-        "rate_limited": "Demasiados intentos. Espera un momento y vuelve a intentarlo.",
+        "rate_limited": "Límite alcanzado. Inténtalo más tarde (hay un máximo diario de Safes nuevos).",
         "holderRequired": "Indica quién tiene esta clave.",
-        "holderNameTooLong": "El nombre es demasiado largo (máx. 80 caracteres)."
+        "holderNameTooLong": "El nombre es demasiado largo (máx. 80 caracteres).",
+        "acknowledgeRequired": "Confirma que has comprobado la dirección con quien la tiene."
       },
       "archived": {
         "title": "Safes archivados",
@@ -742,8 +790,8 @@
       },
       "rules": {
         "rules_spare_owner": "Mantén al menos un propietario más que el umbral: si un miembro pierde su dispositivo, los demás deben seguir alcanzando el umbral y poder reemplazar su clave.",
-        "rules_one_person": "Las claves de una sola persona no deben bastar para alcanzar el umbral: sube el umbral o añade otro propietario.",
-        "why": "Una passkey vive en el dispositivo de una persona. Para recuperarse de un dispositivo perdido, el Safe conserva un propietario más que su umbral y nadie puede alcanzar el umbral por sí solo."
+        "rules_one_person": "Las claves de una sola persona no deben bastar para alcanzar el umbral: sube el umbral o añade otro firmante.",
+        "why": "Una passkey vive en el dispositivo de una persona: por eso el Safe conserva un firmante más que su umbral, y el umbral supera lo que tiene una sola persona. La Caisse cuenta las personas según lo que se escribe aquí: no puede comprobar quién tiene realmente una wallet externa."
       },
       "passkey": {
         "noHandle": "No tienes una passkey de firma para este fondo.",
@@ -751,7 +799,7 @@
         "registerTitle": "Crear tu passkey de firma",
         "replaceTitle": "Reemplazar tu passkey de firma",
         "registerDescription": "Tu clave para firmar las transacciones de los Safes de este fondo. Se crea en este dispositivo y nunca sale de él.",
-        "replaceDescription": "¿Dispositivo perdido o comprometido? Crea una nueva passkey de firma. Cada Safe que poseas con la antigua necesitará luego un cambio de propietario, firmado por los demás propietarios.",
+        "replaceDescription": "¿Dispositivo perdido o comprometido? Crea una nueva passkey de firma. La clave antigua sigue funcionando en cada Safe que la incluye hasta que se ejecute allí el cambio de firmante.",
         "registeredTitle": "Passkey de firma lista",
         "registeredBody": "Tu dirección de propietario del Safe (un pequeño contrato que verifica las firmas de tu passkey):",
         "backedUpHint": "Esta passkey está sincronizada con tu gestor de contraseñas o la copia de seguridad de tu cuenta: un dispositivo nuevo la recupera.",
@@ -761,7 +809,7 @@
         "explainOwnKey": "La clave privada la crea y guarda tu dispositivo (Touch ID, Face ID, Windows Hello, una llave de seguridad…). La Caisse nunca la tiene.",
         "explainPerFund": "Es una clave de firma dedicada a este fondo, no tu passkey de inicio de sesión. Tu dispositivo la muestra como «Signing key · fondo · correo».",
         "explainBackup": "Prefiere una passkey que se sincronice (llavero de iCloud, gestor de Google…): una passkey de un solo dispositivo se pierde con él.",
-        "explainReplace": "Tu passkey anterior deja de ofrecerse aquí; los Safes que posee muestran un paso «pasar a passkey» hasta que se ejecute el reemplazo.",
+        "explainReplace": "Tu passkey antigua sigue funcionando en los Safes que aún la incluyen hasta que se ejecute el cambio. Esos Safes muestran un paso «pasar a passkey».",
         "waiting": "Esperando tu dispositivo…",
         "registerConfirm": "Crear passkey",
         "replaceConfirm": "Crear una nueva passkey",
@@ -775,12 +823,19 @@
         "registeredOn": "Registrada el {date}",
         "lastUsed": "último uso {date}",
         "notDeployedHint": "El contrato de propietario aún no está en la cadena; hace falta antes de que un Safe pueda incluirte.",
-        "staleOwners": "{count, plural, one {# Safe todavía incluye} other {# Safes todavía incluyen}} una clave antigua tuya como propietario. Abre cada uno para proponer el reemplazo:",
+        "staleOwners": "{count, plural, one {# Safe todavía incluye} other {# Safes todavía incluyen}} una clave antigua tuya. Sigue funcionando hasta el cambio. Abre cada Safe para proponerlo:",
         "none": "Aún no tienes una passkey de firma para este fondo. Necesitas una para poseer un Safe.",
         "memberReady": "Passkey de firma lista",
         "memberNotDeployed": "Passkey registrada, contrato de propietario aún no desplegado",
         "memberMissing": "Aún sin passkey de firma",
-        "deviceOnlyOwnerHint": "Passkey de un solo dispositivo: pídele que añada una copia, o los demás tendrán que reincorporarlo tras perder el dispositivo."
+        "deviceOnlyOwnerHint": "Passkey de un solo dispositivo: pídele que añada una copia, o los demás tendrán que reincorporarlo tras perder el dispositivo.",
+        "explainWebsite": "La clave pertenece al sitio web de este fondo. Si se pierde el dispositivo, los demás firmantes tendrán que sustituirla por una nueva.",
+        "quorumTitle": "Comprueba esto antes de reemplazar",
+        "quorumBody": "Sin tu clave antigua, estos Safes tienen menos claves utilizables que su umbral:",
+        "quorumSafe": "{name}: quedan {usable}, hacen falta {threshold}",
+        "quorumConsequence": "Si se pierde el dispositivo antiguo, ya no podrán firmar nada, ni siquiera el cambio.",
+        "quorumConfirm": "Lo entiendo y quiero reemplazar mi clave.",
+        "quorumLoading": "Comprobando tus Safes…"
       },
       "migration": {
         "title": "Pasar a passkeys",
