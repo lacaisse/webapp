@@ -715,6 +715,8 @@
           "retry": "Reintentar",
           "cancel": "Cancelar la activación",
           "cancelConfirm": "¿Cancelar esta activación? Las aprobaciones recogidas se eliminan y habría que volver a darlas. La cuenta sigue funcionando en Gnosis como antes.",
+          "startAgainConfirm": "¿Empezar de nuevo? Las aprobaciones recibidas son para la lista de firmantes anterior y se eliminarán. Los firmantes originales tendrán que aprobar de nuevo.",
+          "openOnCelo": "Abrir en Celo",
           "startAgain": "Empezar de nuevo"
         },
         "pair": {

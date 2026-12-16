@@ -737,6 +737,8 @@
           "retry": "Réessayer",
           "cancel": "Annuler l'activation",
           "cancelConfirm": "Annuler cette activation ? Les approbations recueillies sont supprimées et devraient être données à nouveau. Le compte continue de fonctionner sur Gnosis comme avant.",
+          "startAgainConfirm": "Recommencer ? Les approbations déjà données concernent l'ancienne liste de signataires et seront supprimées. Les signataires d'origine devront approuver à nouveau.",
+          "openOnCelo": "Ouvrir sur Celo",
           "startAgain": "Recommencer"
         },
         "pair": {

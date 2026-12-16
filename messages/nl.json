@@ -720,6 +720,8 @@
           "retry": "Opnieuw proberen",
           "cancel": "Activering annuleren",
           "cancelConfirm": "Deze activering annuleren? De verzamelde goedkeuringen worden gewist en moeten opnieuw worden gegeven. De rekening blijft op Gnosis werken zoals voorheen.",
+          "startAgainConfirm": "Opnieuw beginnen? De goedkeuringen tot nu toe gelden voor de vorige lijst met ondertekenaars en worden verwijderd. De oorspronkelijke ondertekenaars moeten opnieuw goedkeuren.",
+          "openOnCelo": "Openen op Celo",
           "startAgain": "Opnieuw beginnen"
         },
         "pair": {
