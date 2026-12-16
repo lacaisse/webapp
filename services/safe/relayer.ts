@@ -17,7 +17,7 @@ import {
   type TransactionReceipt,
 } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
-import { gnosis } from "viem/chains";
+import { celo, gnosis } from "viem/chains";
 
 import { alchemyNetwork } from "@/services/alchemy/client";
 import {
@@ -32,7 +32,8 @@ import { predictSafeAddress, safeSetupData } from "@/services/safe/safe-tx";
 import { SafeError, isSafeError, type Address, type Hex, type SafeTx } from "@/services/safe/types";
 
 // Chain I/O for the Safe feature, through La Caisse's relayer EOA
-// (`SAFE_RELAYER_PRIVATE_KEY`, funded with xDAI). The relayer deploys Safes
+// (`SAFE_RELAYER_PRIVATE_KEY`, funded with xDAI on Gnosis
+// and CELO on Celo). The relayer deploys Safes
 // and broadcasts fully-signed `execTransaction` calls; it is never a Safe
 // owner, so it can't move funds on its own — it only pays gas.
 // RPC is Alchemy (`ALCHEMY_API_KEY`), same endpoint as services/alchemy.
@@ -48,6 +49,7 @@ import { SafeError, isSafeError, type Address, type Hex, type SafeTx } from "@/s
 
 const CHAIN_BY_ID: Record<number, Chain> = {
   100: gnosis,
+  42220: celo,
 };
 
 const RECEIPT_TIMEOUT_MS = 90_000;
@@ -143,7 +145,7 @@ export function publicClientFor(chainId: number): PublicClient {
   return createPublicClient({ chain: chainFor(chainId), transport: http(rpcUrl(chainId)) });
 }
 
-function walletClientFor(chainId: number) {
+export function walletClientFor(chainId: number) {
   return createWalletClient({
     account: requireRelayerAccount(),
     chain: chainFor(chainId),
@@ -155,7 +157,7 @@ function walletClientFor(chainId: number) {
 // Reads
 // ---------------------------------------------------------------------------
 
-/** Relayer xDAI balance in wei. */
+/** Relayer native balance (xDAI, CELO) in wei. */
 export async function relayerBalance(chainId: number): Promise<bigint> {
   const account = requireRelayerAccount();
   return publicClientFor(chainId).getBalance({ address: account.address });
@@ -519,12 +521,40 @@ export async function verifyContractSignature(a: {
     });
     return magic.toLowerCase() === ERC1271_MAGIC_VALUE;
   } catch (e) {
-    if (e instanceof BaseError && e.walk((err) => err instanceof ContractFunctionRevertedError)) {
-      return false;
-    }
-    if (e instanceof BaseError && /revert|execution reverted|returned no data/i.test(e.shortMessage)) {
-      return false;
-    }
+    if (isRevert(e)) return false;
+    if (e instanceof BaseError && /returned no data/i.test(e.shortMessage)) return false;
+    throw new SafeError("relayer_failed", `Signature check failed: ${shortMessage(e)}`, {
+      cause: e,
+    });
+  }
+}
+
+/**
+ * The same check before the signer's proxy exists: the signer factory's
+ * `isValidSignatureForSigner` judges `dynamicPart` against (x, y, verifiers)
+ * as the proxy at that address would. False on a wrong answer or a revert;
+ * relayer_failed when the RPC fails (or the factory is not there).
+ */
+export async function verifyPasskeySignatureForSigner(a: {
+  chainId: number;
+  hash: Hex;
+  dynamicPart: Hex;
+  x: bigint;
+  y: bigint;
+  verifiers: bigint;
+}): Promise<boolean> {
+  const { signerFactory } = safePasskeyContractsFor(a.chainId);
+  const client = publicClientFor(a.chainId);
+  try {
+    const magic = await client.readContract({
+      address: signerFactory,
+      abi: SAFE_WEBAUTHN_SIGNER_FACTORY_ABI,
+      functionName: "isValidSignatureForSigner",
+      args: [a.hash, a.dynamicPart, a.x, a.y, a.verifiers],
+    });
+    return magic.toLowerCase() === ERC1271_MAGIC_VALUE;
+  } catch (e) {
+    if (isRevert(e)) return false;
     throw new SafeError("relayer_failed", `Signature check failed: ${shortMessage(e)}`, {
       cause: e,
     });
@@ -665,7 +695,7 @@ export async function execSafeTransaction(a: {
 // Internals
 // ---------------------------------------------------------------------------
 
-async function waitForReceipt(
+export async function waitForReceipt(
   client: PublicClient,
   txHash: Hex,
   what: string,
@@ -682,6 +712,12 @@ async function waitForReceipt(
       txHash,
     );
   }
+}
+
+function isRevert(e: unknown): boolean {
+  if (!(e instanceof BaseError)) return false;
+  if (e.walk((err) => err instanceof ContractFunctionRevertedError)) return true;
+  return /revert/i.test(e.shortMessage);
 }
 
 function shortMessage(e: unknown): string {

@@ -50,13 +50,15 @@ export async function loadSafeTransfers(
   fund: SafeTransfersFund,
   safeAddress: string,
   cursor: string | null,
+  // The Safe's chain.
+  chainId: number | null = fund.tokenChainId,
 ): Promise<SafeTransfersPage> {
   const empty: SafeTransfersPage = { transfers: [], nextCursor: null };
-  if (fund.tokenChainId == null || !isAddress(safeAddress, { strict: false })) return empty;
+  if (chainId == null || !isAddress(safeAddress, { strict: false })) return empty;
 
   const extras = await getDisplayTokens({
     id: fundId,
-    tokenChainId: fund.tokenChainId,
+    tokenChainId: chainId,
     showNativeBalance: fund.showNativeBalance,
     showEureBalance: fund.showEureBalance,
   });
@@ -83,7 +85,7 @@ export async function loadSafeTransfers(
   if (byContract.size === 0 && !native) return empty;
 
   const res = await listTransfersForAccount({
-    chainId: fund.tokenChainId,
+    chainId,
     contractAddresses: [...byContract.keys()],
     includeNative: native != null,
     account: safeAddress,

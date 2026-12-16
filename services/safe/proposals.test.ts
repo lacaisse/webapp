@@ -56,7 +56,9 @@ import {
   MAX_OPEN_PROPOSALS_PER_PROPOSER,
   MAX_OPEN_PROPOSALS_PER_SAFE,
   createSafe,
+  isOwnerChangeKind,
   lowestFreeNonce,
+  retrySafeDeployment,
   proposeOwnerChange,
   proposeRejection,
   proposeTokenTransfer,
@@ -280,6 +282,11 @@ describe("passkey owners", () => {
       threshold: 2,
     });
     expect(db.fundSigner).toHaveLength(0);
+    // Stored for a later activation on Celo: what the address derives from.
+    expect(db.fundSafe[0]).toMatchObject({
+      foundingOwners: [PA, PB, PC].sort((x, y) => (x.toLowerCase() < y.toLowerCase() ? -1 : 1)),
+      foundingThreshold: 2,
+    });
   });
 
   it("createSafe enforces the recovery rules", async () => {
@@ -1156,5 +1163,45 @@ describe("operation rule (DelegateCall)", () => {
     const exec = relayer.execSafeTransaction.mock.calls[0][0];
     expect(exec.tx.operation).toBe(1);
     expect(exec.tx.to).toBe(MULTISEND_CALL_ONLY_BY_CHAIN[100]);
+  });
+});
+
+describe("retrySafeDeployment", () => {
+  const failed = (over: Record<string, unknown>) => ({
+    fundId: FUND.id,
+    name: "R",
+    chainId: 100,
+    saltNonce: "7",
+    address: SAFE,
+    threshold: 1,
+    status: "FAILED",
+    archivedAt: null,
+    ...over,
+  });
+
+  it("redeploys a failed Gnosis Safe", async () => {
+    db.fundSafe.push(failed({ id: "g", primarySafeId: null }));
+    db.fundSafeOwner.push({ id: "o", safeId: "g", address: A, kind: "EXTERNAL", removedAt: null });
+    await retrySafeDeployment({ fundId: FUND.id, safeId: "g" });
+    expect(relayer.deploySafe).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["failed", { status: "FAILED" }],
+    ["stale deploying", { status: "DEPLOYING", updatedAt: new Date(0) }],
+  ])("never claims a %s Celo row (today's owners give another address)", async (_, over) => {
+    db.fundSafe.push(failed({ id: "c", chainId: 42220, primarySafeId: "g", ...over }));
+    await expect(retrySafeDeployment({ fundId: FUND.id, safeId: "c" })).rejects.toMatchObject({
+      code: "invalid_state",
+    });
+    expect(relayer.deploySafe).not.toHaveBeenCalled();
+    expect(db.fundSafe[0]!.status).toBe(over.status);
+  });
+});
+
+describe("isOwnerChangeKind", () => {
+  it("counts a match of the Celo signers as an owner change", () => {
+    expect(isOwnerChangeKind("MATCH_OWNERS")).toBe(true);
+    expect(isOwnerChangeKind("TOKEN_TRANSFER")).toBe(false);
   });
 });

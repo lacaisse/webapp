@@ -6,7 +6,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 import { getAddress, toHex } from "viem";
 
 import { prisma } from "@/services/db/prisma";
-import { passkeyVerifiersFor } from "@/services/safe/config";
+import { GNOSIS_CHAIN_ID, passkeyVerifiersFor } from "@/services/safe/config";
 import { replacementRefusal } from "@/services/safe/migration-state";
 import { challengeForHash } from "@/services/safe/passkey-signature";
 import {
@@ -156,7 +156,10 @@ export async function ensurePasskeySignerDeployed(
   row: PasskeySignerRow,
   chainId: number,
 ): Promise<PasskeySignerRow> {
-  if (row.deployedAt && (await hasContractCode(chainId, row.address))) return row;
+  // `deployedAt` / `deployTxHash` describe Gnosis only; on another chain the
+  // chain itself is the record.
+  const gnosis = chainId === GNOSIS_CHAIN_ID;
+  if ((row.deployedAt || !gnosis) && (await hasContractCode(chainId, row.address))) return row;
   if (!isRelayerConfigured()) {
     throw new SafeError("relayer_not_configured", "Safe relayer is not configured");
   }
@@ -172,6 +175,7 @@ export async function ensurePasskeySignerDeployed(
       `Signer deployed at ${address} but the row expected ${row.address}`,
     );
   }
+  if (!gnosis) return row;
   const updated = await prisma.fundPasskeySigner.update({
     where: { id: row.id },
     data: {

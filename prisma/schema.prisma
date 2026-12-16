@@ -427,6 +427,9 @@ model Fund {
   // Off by default; toggled in Settings → Token.
   showNativeBalance              Boolean   @default(false)
   showEureBalance                Boolean   @default(false)
+  // Celo support for Safe accounts (Settings → Token): when set, a Gnosis
+  // Safe can be activated on Celo at the same address. Null = off.
+  celoEnabledAt                  DateTime?
   // Any other ERC-20 the fund registered to show the same way (Settings →
   // Token → Custom tokens): FundDisplayToken rows.
   tokenMinterPrivateKeyEnc       String?
@@ -959,6 +962,7 @@ model FundPasskeySigner {
   deployedAt     DateTime? // proxy confirmed on chain
   lastUsedAt     DateTime? // last signature ceremony
   replacedAt     DateTime? // superseded by a newer credential (lost device)
+  lostAt         DateTime? // its owner said they no longer have it (reversible)
 
   fund Fund @relation(fields: [fundId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -977,10 +981,12 @@ model FundPasskeySigner {
 // addition to the built-in xDAI / EURe toggles. Registered by an admin from
 // its address; symbol / name / decimals are read from the contract on the
 // fund's token chain at registration and frozen here. Key in the app:
-// `custom:<lowercased address>` (services/token/extra-tokens.ts).
+// `custom:<lowercased address>` (services/token/extra-tokens.ts). `chainId` is
+// the chain the contract lives on: the fund's token chain, or Celo.
 model FundDisplayToken {
   id       String @id @default(cuid())
   fundId   String
+  chainId  Int    @default(100)
   address  String // EIP-55 checksummed
   symbol   String
   name     String
@@ -990,7 +996,7 @@ model FundDisplayToken {
 
   createdAt DateTime @default(now())
 
-  @@unique([fundId, address])
+  @@unique([fundId, chainId, address])
   @@index([fundId])
 }
 
@@ -998,6 +1004,7 @@ enum FundSafeStatus {
   DEPLOYING // row created, relayer deployment in flight (or crashed mid-way)
   ACTIVE // deployed; owners/threshold mirror the chain
   FAILED // deployment reverted / relayer error — retryable
+  ACTIVATING // Celo companion waiting for the founding signers' approvals
 }
 
 model FundSafe {
@@ -1021,6 +1028,15 @@ model FundSafe {
   // blocks relayer execution until it clears (review S6).
   configWarning String?
 
+  // The same account on a second chain is a second row: the Celo row points
+  // at its Gnosis row (set on the Celo row only) and shares its address.
+  primarySafeId String?
+  // The signer set the address was derived from (ascending, checksummed), kept
+  // on the Gnosis row; [] = not known yet.
+  foundingOwners       String[] @default([])
+  foundingThreshold    Int?
+  activationBroadcasts Int      @default(0) // relayer sends spent activating this row
+
   createdById  String?   @db.Uuid
   createdBy    User?     @relation("FundSafeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   lastSyncedAt DateTime?
@@ -1030,11 +1046,14 @@ model FundSafe {
   owners       FundSafeOwner[]
   transactions FundSafeTransaction[]
   conversions  FundConversion[]
+  primary      FundSafe?             @relation("SafeCompanions", fields: [primarySafeId], references: [id], onDelete: Cascade)
+  companions   FundSafe[]            @relation("SafeCompanions")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([fundId, address])
+  @@unique([fundId, chainId, address])
+  @@unique([primarySafeId, chainId])
   @@index([fundId])
 }
 
@@ -1075,6 +1094,7 @@ enum FundSafeTxKind {
   CHANGE_THRESHOLD // changeThreshold
   REJECTION // empty self-call at a taken nonce (standard Safe "reject")
   CONVERSION // one on-chain step of a FundConversion (a MultiSendCallOnly batch, usually)
+  MATCH_OWNERS // batch of owner changes bringing a Celo Safe to the Gnosis signer set
 }
 
 enum FundSafeTxStatus {
@@ -1121,6 +1141,9 @@ model FundSafeTransaction {
   conversionId String?
   conversion   FundConversion? @relation(fields: [conversionId], references: [id], onDelete: SetNull)
 
+  // Set on both halves of a change made on Gnosis and on Celo.
+  pairId String?
+
   safe       FundSafe            @relation(fields: [safeId], references: [id], onDelete: Cascade)
   signatures FundSafeSignature[]
 
@@ -1130,6 +1153,7 @@ model FundSafeTransaction {
   @@index([safeId, status])
   @@index([safeId, nonce])
   @@index([conversionId])
+  @@index([pairId])
 }
 
 // =============================================================================

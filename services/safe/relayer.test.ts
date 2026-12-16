@@ -56,6 +56,7 @@ import {
   readSafeState,
   relayerAddress,
   simulateSafeTransaction,
+  verifyPasskeySignatureForSigner,
 } from "@/services/safe/relayer";
 import { buildSafeTx } from "@/services/safe/safe-tx";
 import { SafeError, type Address, type Hex } from "@/services/safe/types";
@@ -434,5 +435,45 @@ describe("readSafeConfig / describeSafeConfigDrift", () => {
         modules: [],
       }),
     ).toMatch(/^singleton 0x3333/);
+  });
+});
+
+describe("verifyPasskeySignatureForSigner", () => {
+  const args = {
+    chainId: 42220,
+    hash: TX_HASH,
+    dynamicPart: "0xabcdef" as Hex,
+    x: BigInt(1),
+    y: BigInt(2),
+    verifiers: BigInt(3),
+  };
+
+  it("asks the signer factory and accepts only the magic value", async () => {
+    mocks.publicClient.readContract.mockResolvedValueOnce("0x1626ba7e");
+    await expect(verifyPasskeySignatureForSigner(args)).resolves.toBe(true);
+    expect(mocks.publicClient.readContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: "0x1d31F259eE307358a26dFb23EB365939E8641195",
+        functionName: "isValidSignatureForSigner",
+        args: [TX_HASH, "0xabcdef", BigInt(1), BigInt(2), BigInt(3)],
+      }),
+    );
+    mocks.publicClient.readContract.mockResolvedValueOnce("0xffffffff");
+    await expect(verifyPasskeySignatureForSigner(args)).resolves.toBe(false);
+  });
+
+  it("is false on a revert and throws on a network failure", async () => {
+    mocks.publicClient.readContract.mockRejectedValueOnce(
+      new ContractFunctionRevertedError({
+        abi: SAFE_ABI,
+        functionName: "isValidSignatureForSigner",
+        message: "execution reverted",
+      }),
+    );
+    await expect(verifyPasskeySignatureForSigner(args)).resolves.toBe(false);
+    mocks.publicClient.readContract.mockRejectedValueOnce(new Error("fetch failed"));
+    await expect(verifyPasskeySignatureForSigner(args)).rejects.toMatchObject({
+      code: "relayer_failed",
+    });
   });
 });

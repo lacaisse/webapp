@@ -130,6 +130,7 @@ const OWNER_CHANGE_KINDS: FundSafeTxKind[] = [
   "REMOVE_OWNER",
   "SWAP_OWNER",
   "CHANGE_THRESHOLD",
+  "MATCH_OWNERS",
 ];
 // A DEPLOYING row older than this is considered crashed and may be retried.
 const STALE_DEPLOYING_MS = 5 * 60 * 1000;
@@ -292,6 +293,9 @@ export async function createSafe(a: {
       saltNonce: saltNonce.toString(),
       address: `pending:${saltNonce.toString()}`,
       threshold: input.threshold,
+      // What the address is derived from, needed to create it on Celo later.
+      foundingOwners: sortAddresses(all),
+      foundingThreshold: input.threshold,
       status: "DEPLOYING",
       createdById: a.userId,
       owners: {
@@ -375,6 +379,9 @@ export async function retrySafeDeployment(a: { fundId: string; safeId: string })
       id: a.safeId,
       fundId: a.fundId,
       archivedAt: null,
+      // A Celo row is never deployed from here: today's owners would give
+      // another address. Activation has its own path.
+      primarySafeId: null,
       OR: [
         { status: "FAILED" },
         { status: "DEPLOYING", updatedAt: { lt: new Date(Date.now() - STALE_DEPLOYING_MS) } },
