@@ -448,6 +448,7 @@
           "REMOVE_OWNER": "Quitar firmante",
           "SWAP_OWNER": "Sustituir firmante",
           "CHANGE_THRESHOLD": "Cambiar umbral",
+          "MATCH_OWNERS": "Igualar firmantes",
           "REJECTION": "Rechazo",
           "CONVERSION": "Conversión",
           "UNKNOWN": "Transacción"
@@ -667,7 +668,7 @@
           },
           "blocked": {
             "title": "Ahora no se puede activar esta cuenta en Celo",
-            "body": "No se ha creado nada en Celo y no se ha movido dinero. Esta misma dirección solo puede usarse en Celo si pueden aprobar suficientes firmantes originales. Si faltan algunos, se puede volver a añadir a un administrador que se fue, y es posible que una passkey antigua siga en el dispositivo anterior."
+            "body": "No se ha creado nada en Celo y no se ha movido dinero."
           },
           "deploying": {
             "title": "Activando en Celo…",

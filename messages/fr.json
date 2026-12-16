@@ -470,6 +470,7 @@
           "REMOVE_OWNER": "Retrait de signataire",
           "SWAP_OWNER": "Remplacement de signataire",
           "CHANGE_THRESHOLD": "Changement de seuil",
+          "MATCH_OWNERS": "Alignement des signataires",
           "REJECTION": "Rejet",
           "CONVERSION": "Conversion",
           "UNKNOWN": "Transaction"
@@ -689,7 +690,7 @@
           },
           "blocked": {
             "title": "Ce compte ne peut pas être activé sur Celo pour le moment",
-            "body": "Rien n'a été créé sur Celo et aucun argent n'a bougé. Cette même adresse ne peut être utilisée sur Celo que si suffisamment de signataires d'origine peuvent approuver. S'il en manque, un administrateur parti peut être ajouté à nouveau, et une ancienne passkey se trouve peut-être encore sur l'ancien appareil."
+            "body": "Rien n'a été créé sur Celo et aucun argent n'a bougé."
           },
           "deploying": {
             "title": "Activation sur Celo en cours…",

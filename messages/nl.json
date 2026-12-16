@@ -453,6 +453,7 @@
           "REMOVE_OWNER": "Ondertekenaar verwijderen",
           "SWAP_OWNER": "Ondertekenaar vervangen",
           "CHANGE_THRESHOLD": "Drempel wijzigen",
+          "MATCH_OWNERS": "Ondertekenaars afstemmen",
           "REJECTION": "Afwijzing",
           "CONVERSION": "Omzetting",
           "UNKNOWN": "Transactie"
@@ -672,7 +673,7 @@
           },
           "blocked": {
             "title": "Deze rekening kan nu niet op Celo worden geactiveerd",
-            "body": "Er is niets aangemaakt op Celo en er is geen geld verplaatst. Ditzelfde adres kan alleen op Celo worden gebruikt als genoeg oorspronkelijke ondertekenaars kunnen goedkeuren. Ontbreken er, dan kun je een vertrokken beheerder opnieuw toevoegen, en misschien staat een oude passkey nog op het oude toestel."
+            "body": "Er is niets aangemaakt op Celo en er is geen geld verplaatst."
           },
           "deploying": {
             "title": "Activeren op Celo…",

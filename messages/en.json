@@ -470,6 +470,7 @@
           "REMOVE_OWNER": "Remove owner",
           "SWAP_OWNER": "Replace owner",
           "CHANGE_THRESHOLD": "Change threshold",
+          "MATCH_OWNERS": "Match signers",
           "REJECTION": "Rejection",
           "CONVERSION": "Conversion",
           "UNKNOWN": "Transaction"
@@ -689,7 +690,7 @@
           },
           "blocked": {
             "title": "This account cannot be activated on Celo now",
-            "body": "Nothing was created on Celo and no money moved. This same address can only be used on Celo if enough of the original signers can approve. If some are missing, an admin who left can be added again, and an old passkey may still be on the old device."
+            "body": "Nothing was created on Celo and no money moved."
           },
           "deploying": {
             "title": "Activating on Celo…",
