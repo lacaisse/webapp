@@ -8,6 +8,8 @@ import { redirect } from "next/navigation";
 
 import { REQUIRE_EMAIL_VERIFICATION } from "@/services/auth/better-auth";
 import { requireFundRole, requireUser } from "@/services/auth/dal";
+import { stepUpRequired } from "@/services/auth/step-up";
+import type { REAUTH_REQUIRED } from "@/services/auth/step-up-types";
 import { prisma } from "@/services/db/prisma";
 import { sendFundInvited } from "@/services/email/transactional";
 import { safesBlockedByLosingMember } from "@/services/safe/guardrails";
@@ -27,11 +29,18 @@ import {
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
+// `code: "reauth_required"`: the action wants a fresh re-authentication
+// (services/auth/step-up.ts); the dialog opens the re-auth dialog and retries.
 export type InviteFundMemberResult =
   | { ok: true }
-  | { error: string; field?: "email" | "role" };
+  | { error: string; field?: "email" | "role"; code?: typeof REAUTH_REQUIRED };
 
-export type FundTeamResult = { ok: true } | { error: string };
+export type FundTeamResult = { ok: true } | { error: string; code?: typeof REAUTH_REQUIRED };
+
+// Step-up: inviting someone as ADMIN or OWNER, changing a role and removing a
+// member decide who controls the fund (and its Safes), so they need a recent
+// re-authentication. Checked after the role and input checks, before any
+// write. Inviting an OPERATOR or VIEWER and revoking an invite do not.
 
 // Only OWNER may grant/assign OWNER. ADMIN and OPERATOR targets may be granted
 // by any ADMIN+ actor.
@@ -69,6 +78,11 @@ export async function inviteFundMemberAction(
   });
   if (existing) {
     return { error: t("team.errors.alreadyMember" as never), field: "email" };
+  }
+
+  if (role === "ADMIN" || role === "OWNER") {
+    const stepUp = await stepUpRequired(t);
+    if (stepUp) return stepUp;
   }
 
   const token = randomBytes(32).toString("base64url");
@@ -173,6 +187,14 @@ export async function changeFundMemberRoleAction(input: {
     }
   }
 
+  if (target.role === input.role) {
+    revalidatePath("/team");
+    return { ok: true };
+  }
+
+  const stepUp = await stepUpRequired(t);
+  if (stepUp) return stepUp;
+
   await prisma.fundMember.update({
     where: { id: target.id },
     data: { role: input.role },
@@ -214,6 +236,9 @@ export async function removeFundMemberAction(input: {
       } as never),
     };
   }
+
+  const stepUp = await stepUpRequired(t);
+  if (stepUp) return stepUp;
 
   await prisma.fundMember.delete({ where: { id: target.id } });
 
