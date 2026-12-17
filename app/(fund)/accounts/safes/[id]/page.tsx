@@ -665,10 +665,10 @@ async function SafeDetailView({
               <Fuel className="size-4" />
               <AlertTitle>{t("relayer.lowGas")}</AlertTitle>
               <AlertDescription>
-                {/* The text names xDAI in every language; no key takes a symbol yet. */}
                 {t("relayer.lowGasBody", {
                   balance: formatNative(relayer.balanceWei!),
-                }).replace("xDAI", nativeSymbol(safe.chainId))}
+                  symbol: nativeSymbol(safe.chainId),
+                })}
                 {relayer.address && (
                   <a
                     href={explorerAddressUrl(safe.chainId, relayer.address)}
@@ -720,7 +720,7 @@ async function ManageOnGnosis({ safeId }: { safeId: string }) {
       className={buttonVariants({ variant: "outline", size: "sm" })}
     >
       <Pencil className="size-4" />
-      {`${t("rename.trigger")} · ${t("archive.trigger")} — ${t("celo.switch.gnosis")}`}
+      {t("celo.panel.manageOnGnosis")}
       <ArrowRight className="size-4" />
     </Link>
   );

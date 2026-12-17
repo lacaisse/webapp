@@ -656,7 +656,7 @@
       },
       "relayer": {
         "lowGas": "Relayer low on gas",
-        "lowGasBody": "The La Caisse relayer has {balance} xDAI left to pay for executions. Top it up soon:",
+        "lowGasBody": "The La Caisse relayer has {balance} {symbol} left to pay for executions. Top it up soon:",
         "status": "Relayer balance: {balance} xDAI. Send xDAI to this address to pay for deployments and executions:"
       },
       "conversion": {
@@ -762,6 +762,7 @@
           "celo": "Celo"
         },
         "panel": {
+          "manageOnGnosis": "Rename or archive on Gnosis",
           "title": "Activate this account on Celo",
           "intro": "Activating this account lets you hold and send money with it on the Celo network too.",
           "sameAddress": "The account has the same address on Celo as on Gnosis.",
