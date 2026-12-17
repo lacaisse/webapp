@@ -173,7 +173,9 @@ try {
   const C = start.celo.id;
   const address = getAddress(start.gnosis.address);
   check("B active on both networks", start.gnosis.status === "ACTIVE" && start.celo?.status === "ACTIVE");
-  const equal = (s) => JSON.stringify(s.g.owners) === JSON.stringify(s.c.owners) && s.g.threshold === s.c.threshold;
+  // Same owners as a set: each chain's linked-list order follows its own history.
+  const ownerSet = (o) => JSON.stringify(o.map((x) => x.toLowerCase()).sort());
+  const equal = (s) => ownerSet(s.g.owners) === ownerSet(s.c.owners) && s.g.threshold === s.c.threshold;
   let s0 = await both(address);
 
   // 2. add Admin4 as a pair

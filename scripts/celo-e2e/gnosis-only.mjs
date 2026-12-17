@@ -58,7 +58,10 @@ const both = async (address) => ({
   g: await chain(process.env.E2E_GNOSIS_RPC, address),
   c: await chain(process.env.E2E_CELO_RPC, address),
 });
-const equal = (s) => JSON.stringify(s.g.owners) === JSON.stringify(s.c.owners) && s.g.threshold === s.c.threshold;
+// Same owners as a set: Safe keeps owners as a linked list, so the order on each chain
+// depends on the order of the changes there (a match does not reorder).
+const ownerSet = (o) => JSON.stringify(o.map((x) => x.toLowerCase()).sort());
+const equal = (s) => ownerSet(s.g.owners) === ownerSet(s.c.owners) && s.g.threshold === s.c.threshold;
 async function anvil(rpc, method, params) {
   if (!/^http:\/\/127\.0\.0\.1:/.test(rpc)) throw new Error(`not a local node: ${rpc}`);
   const res = await fetch(rpc, {
