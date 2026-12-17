@@ -129,6 +129,20 @@ npm run build
 npm start
 ```
 
+### Rollout
+
+For a deployment that moves to the hardened schema (row-level security, `SAFE_ALERT` mails):
+
+1. `npm run db:check-lockdown` with the target's `DATABASE_URL` and `DIRECT_URL` (read-only). It
+   must exit 0: the runtime role has to own the tables or bypass row-level security, or the app
+   reads empty tables. Back up the database.
+2. Run the migrations against it (`npx prisma migrate deploy`; the container image does this in
+   its release command, see [docs/container.md](./docs/container.md)). Run the check again.
+3. Then merge / deploy the new code.
+
+Before rolling back to an earlier version, delete the `Email` rows of type `SAFE_ALERT`
+(`DELETE FROM "Email" WHERE type = 'SAFE_ALERT';`): earlier code cannot read them.
+
 ### Checks
 
 The same checks that gate every pull request can be run locally:
@@ -138,8 +152,14 @@ npm run lint        # ESLint
 npm run typecheck   # tsc --noEmit
 npm run test        # Vitest
 npm run guard       # convention & permission guards
+npm run db:check-lockdown  # database row-level security (needs a database)
 npm run audit:ci    # dependency vulnerability gate
 ```
+
+## Safes
+
+Funds can hold reserves in multisig Safes owned with passkeys and hardware wallets. Read
+[docs/safe-operations.md](./docs/safe-operations.md) before putting money in one.
 
 ## Configuration
 
