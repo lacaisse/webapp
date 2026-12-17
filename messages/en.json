@@ -896,7 +896,7 @@
             "celo_signer": "The new signer's key cannot be set up on Celo right now (the account that pays the fees may be out of CELO)."
           },
           "help": {
-            "chains_differ": "Best: close this, use \"Match Celo to Gnosis\" on this page, and make the change once Celo is matched: it then goes on both networks.",
+            "chains_differ": "Best: close this. If a signer change is still waiting on one network, finish it first; otherwise use \"Match Celo to Gnosis\" on this page. Once the signers are the same, the change goes on both networks.",
             "celo_unreadable": "Best: try again in a few minutes: the change then goes on both networks.",
             "celo_signer": "Best: try again later: the change then goes on both networks."
           },

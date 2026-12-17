@@ -1309,9 +1309,9 @@ async function freshOrHistory(
  * "Whose Safe is it" for an ACTIVE Celo row that has no seal (it could not
  * be written at activation, or was removed), before its address is
  * confirmed (address-confirm.ts): the same verdict as the activation. Ours,
- * or fresh without an owner update, passes; taken throws celo_address_taken;
- * anything that cannot be decided now throws relayer_failed (cannot
- * verify), as the activation does.
+ * or fresh without an owner update, passes; taken (with an owner update)
+ * throws celo_address_taken; anything that cannot be decided now throws
+ * relayer_failed (cannot verify), as the activation does.
  */
 export async function requireCeloSafeOurs(a: { fundId: string; celoSafeId: string }): Promise<void> {
   const row = await prisma.fundSafe.findFirst({
@@ -1331,7 +1331,9 @@ export async function requireCeloSafeOurs(a: { fundId: string; celoSafeId: strin
     ourHash: row.deployTxHash,
     updateHash: tx?.txHash ?? null,
   });
-  if (verdict.kind === "taken") throw new SafeError(TAKEN, "Address taken on Celo");
+  // Without an owner update the logs can't tell a stranger's first execution
+  // from the team's own later transactions on this active Safe: cannot verify.
+  if (verdict.kind === "taken" && tx) throw new SafeError(TAKEN, "Address taken on Celo");
   if (verdict.kind === "ours" || (verdict.kind === "fresh" && !tx)) return;
   throw new SafeError("relayer_failed", `The Celo Safe cannot be verified (${verdict.kind})`);
 }

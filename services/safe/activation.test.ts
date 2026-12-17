@@ -1546,7 +1546,7 @@ describe("outside owners with code", () => {
 });
 
 describe("the verdict before confirming an unsealed Celo row (L4)", () => {
-  it("ours passes; taken and cannot verify refuse with the activation's codes", async () => {
+  it("ours passes; what cannot be verified refuses", async () => {
     seed({ founding: [P1, P2, P3], foundingThreshold: 2 });
     await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
     const id = String(celoRow()!.id);
@@ -1555,14 +1555,15 @@ describe("the verdict before confirming an unsealed Celo row (L4)", () => {
     await expect(requireCeloSafeOurs({ fundId: OTHER_FUND, celoSafeId: id })).rejects.toMatchObject({ code: "not_found" });
     await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: "g1" })).rejects.toMatchObject({ code: "not_found" });
 
-    // Someone ran their own transaction there since (it shows in the logs): taken.
+    // A transaction ran there since and our broadcast is not found: without an
+    // owner update it may be the team's own, so nobody is blamed.
     const { readBroadcast } = await import("./activation-relayer");
     vi.mocked(readBroadcast).mockResolvedValue({ outcome: "unknown" as never, tx: null });
     try {
       clearCeloVerdictCache();
       foundersExecute(RIGGED, { owners: chain.gnosis.owners, threshold: 2, nonce: 0 });
       chain.storageDirty = false;
-      await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).rejects.toMatchObject({ code: TAKEN });
+      await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).rejects.toMatchObject({ code: "relayer_failed" });
       // Logs not readable and storage changed: cannot verify.
       clearCeloVerdictCache();
       chain.storageDirty = true;
@@ -1571,6 +1572,18 @@ describe("the verdict before confirming an unsealed Celo row (L4)", () => {
     } finally {
       vi.mocked(readBroadcast).mockReset();
     }
+  });
+
+  it("with an owner update, a foreign first execution is taken", async () => {
+    seedChanged();
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    celoRow()!.status = "ACTIVE";
+    strangerCreates(asc([P1, P2, S4]), 2);
+    foundersExecute(RIGGED, { owners: asc([P1, P2, S4]), threshold: 2, nonce: 0 });
+    clearCeloVerdictCache();
+    await expect(
+      requireCeloSafeOurs({ fundId: FUND, celoSafeId: String(celoRow()!.id) }),
+    ).rejects.toMatchObject({ code: TAKEN });
   });
 });
 

@@ -879,7 +879,7 @@
             "celo_signer": "De sleutel van de nieuwe ondertekenaar kan nu niet op Celo worden ingesteld (de rekening die de kosten betaalt heeft misschien geen CELO meer)."
           },
           "help": {
-            "chains_differ": "Beste keuze: sluit dit, gebruik \"Celo afstemmen op Gnosis\" op deze pagina en doe de wijziging zodra Celo is afgestemd: dan gaat ze naar beide netwerken.",
+            "chains_differ": "Beste keuze: sluit dit. Wacht er nog een wijziging van ondertekenaars op één netwerk, rond die dan eerst af; gebruik anders \"Celo afstemmen op Gnosis\" op deze pagina. Zodra de ondertekenaars gelijk zijn, gaat de wijziging naar beide netwerken.",
             "celo_unreadable": "Beste keuze: probeer het over een paar minuten opnieuw: dan gaat de wijziging naar beide netwerken.",
             "celo_signer": "Beste keuze: probeer het later opnieuw: dan gaat de wijziging naar beide netwerken."
           },
@@ -908,6 +908,7 @@
         "change_one_chain": "Deze wijziging is alleen voor Gnosis voorgesteld, voordat de rekening actief was op Celo. Trek ze in of wijs ze af en stel ze opnieuw voor: dan gaat ze naar beide netwerken.",
         "pair_impossible": "Deze wijziging kan nu niet samen op Gnosis en Celo worden gedaan.",
         "pair_possible": "De wijziging kan nu samen op Gnosis en Celo worden gedaan. Stel ze opnieuw voor: ze gaat naar beide netwerken.",
+        "withdraw_signed": "Iemand anders dan de indiener heeft al ondertekend: alleen de indiener kan het voorstel nu nog intrekken. Stel in plaats daarvan een afwijzing voor.",
         "match_stale": "De ondertekenaars zijn gewijzigd sinds deze afstemming werd voorgesteld. Trek ze in en stem Celo opnieuw af op Gnosis.",
         "owner_change_open": "Er staat op Gnosis nog een wijziging van ondertekenaars open. Rond ze eerst af of trek ze in.",
         "founding_unknown": "De oorspronkelijke ondertekenaars van deze rekening zijn niet gevonden, dus ze kan niet op Celo worden geactiveerd. Neem contact op met support.",

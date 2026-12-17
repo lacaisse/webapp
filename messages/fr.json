@@ -896,7 +896,7 @@
             "celo_signer": "La clé du nouveau signataire ne peut pas être mise en place sur Celo pour le moment (le compte qui paie les frais n'a peut-être plus de CELO)."
           },
           "help": {
-            "chains_differ": "Le mieux : fermez ceci, utilisez « Aligner Celo sur Gnosis » sur cette page, puis faites le changement une fois Celo aligné : il ira alors sur les deux réseaux.",
+            "chains_differ": "Le mieux : fermez ceci. Si un changement de signataires attend encore sur un réseau, terminez-le d'abord ; sinon, utilisez « Aligner Celo sur Gnosis » sur cette page. Une fois les signataires identiques, le changement ira sur les deux réseaux.",
             "celo_unreadable": "Le mieux : réessayez dans quelques minutes : le changement ira alors sur les deux réseaux.",
             "celo_signer": "Le mieux : réessayez plus tard : le changement ira alors sur les deux réseaux."
           },

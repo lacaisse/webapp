@@ -874,7 +874,7 @@
             "celo_signer": "Ahora no se puede preparar en Celo la clave del nuevo firmante (puede que la cuenta que paga las comisiones no tenga CELO)."
           },
           "help": {
-            "chains_differ": "Lo mejor: cierra esto, usa «Igualar Celo con Gnosis» en esta página y haz el cambio cuando Celo esté igualado: entonces irá a las dos redes.",
+            "chains_differ": "Lo mejor: cierra esto. Si un cambio de firmantes sigue pendiente en una red, termínalo primero; si no, usa «Igualar Celo con Gnosis» en esta página. Cuando los firmantes sean los mismos, el cambio irá a las dos redes.",
             "celo_unreadable": "Lo mejor: vuelve a intentarlo en unos minutos: el cambio irá entonces a las dos redes.",
             "celo_signer": "Lo mejor: vuelve a intentarlo más tarde: el cambio irá entonces a las dos redes."
           },
@@ -903,6 +903,7 @@
         "change_one_chain": "Este cambio se propuso solo para Gnosis, antes de que la cuenta estuviera activa en Celo. Retíralo o recházalo y vuelve a proponerlo: entonces irá a las dos redes.",
         "pair_impossible": "Este cambio no se puede hacer ahora en Gnosis y Celo a la vez.",
         "pair_possible": "El cambio ya se puede hacer en Gnosis y Celo a la vez. Vuelve a proponerlo: irá a las dos redes.",
+        "withdraw_signed": "Alguien más, aparte de quien la propuso, ya la ha firmado: ahora solo quien la propuso puede retirarla. Propón un rechazo en su lugar.",
         "match_stale": "Los firmantes cambiaron desde que se propuso esta igualación. Retírala e iguala Celo con Gnosis de nuevo.",
         "owner_change_open": "Todavía hay un cambio de firmantes abierto en Gnosis. Primero termínalo o retíralo.",
         "founding_unknown": "No se han encontrado los firmantes originales de esta cuenta, así que no se puede activar en Celo. Contacta con soporte.",

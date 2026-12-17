@@ -46,6 +46,7 @@ export function CeloTokensForm({
   const [address, setAddress] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [adding, startAdding] = useTransition();
+  const [removing, startRemoving] = useTransition();
   const stepUp = useStepUp(hasPasskey);
   const [optimistic, hide] = useOptimistic(tokens, (rows, id: string) =>
     rows.filter((row) => row.id !== id),
@@ -61,6 +62,18 @@ export function CeloTokensForm({
         return;
       }
       setAddress("");
+    });
+  };
+
+  // The row is hidden at once, and with it its button: the removal and the
+  // sign-in question live here, not in the row, or the question would go too.
+  const remove = (id: string) => {
+    setError(null);
+    startRemoving(async () => {
+      hide(id);
+      const result = await removeCeloTokenAction({ tokenId: id });
+      if (stepUp.check(result, () => remove(id))) return;
+      if ("error" in result) setError(result.error);
     });
   };
 
@@ -101,9 +114,8 @@ export function CeloTokensForm({
               </div>
               <RemoveTokenButton
                 token={tok}
-                hasPasskey={hasPasskey}
-                onRemoved={hide}
-                onError={setError}
+                disabled={removing || stepUp.pending}
+                onRemove={() => remove(tok.id)}
               />
             </li>
           ))}
@@ -147,41 +159,31 @@ export function CeloTokensForm({
 
 function RemoveTokenButton({
   token,
-  hasPasskey,
-  onRemoved,
-  onError,
+  disabled,
+  onRemove,
 }: {
   token: CustomDisplayToken;
-  hasPasskey: boolean;
-  onRemoved: (id: string) => void;
-  onError: (message: string | null) => void;
+  disabled: boolean;
+  onRemove: () => void;
 }) {
   const t = useTranslations("fund.settings.token.customTokens");
   const tCommon = useTranslations("common");
   const [open, setOpen] = useState(false);
-  const [pending, startTransition] = useTransition();
-  const stepUp = useStepUp(hasPasskey);
 
   const onConfirm = () => {
-    onError(null);
-    startTransition(async () => {
-      onRemoved(token.id);
-      const result = await removeCeloTokenAction({ tokenId: token.id });
-      // Asked for a recent sign-in: the dialog stays open and retries.
-      if (stepUp.check(result, onConfirm)) return;
-      setOpen(false);
-      if ("error" in result) onError(result.error);
-    });
+    setOpen(false);
+    onRemove();
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
         render={
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
+            disabled={disabled}
             aria-label={t("remove")}
             title={t("remove")}
           >
@@ -197,22 +199,13 @@ function RemoveTokenButton({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => setOpen(false)}
-            disabled={pending}
-          >
+          <Button variant="outline" onClick={() => setOpen(false)}>
             {tCommon("cancel")}
           </Button>
-          <Button
-            variant="destructive"
-            onClick={onConfirm}
-            disabled={pending || stepUp.pending}
-          >
+          <Button variant="destructive" onClick={onConfirm}>
             {t("remove")}
           </Button>
         </DialogFooter>
-        {stepUp.dialog}
       </DialogContent>
     </Dialog>
   );
