@@ -1166,6 +1166,31 @@ describe("proposal queue (S9)", () => {
     await expect(w(gone.transactionId, "u-a", false)).rejects.toMatchObject({ code: "invalid_state" });
   });
 
+  it("withdraw: locks the row before it reads the signatures, inside one transaction", async () => {
+    seed({ threshold: 3, owners: OWNERS_3 });
+    const res = await transfer("u-a");
+    db.rawQuery.length = 0;
+    const order: string[] = [];
+    const tr = vi.spyOn(fake.prisma, "$transaction");
+    const q = vi.spyOn(fake.prisma, "$queryRaw").mockImplementation(async (s: TemplateStringsArray, ...v: unknown[]) => {
+      order.push("lock");
+      db.rawQuery.push({ sql: s.join("?"), values: v });
+      return [];
+    });
+    const read = fake.prisma.fundSafeTransaction.findFirst;
+    const r = vi.spyOn(fake.prisma.fundSafeTransaction, "findFirst").mockImplementation(async (args) => {
+      order.push("read");
+      return read(args);
+    });
+    await withdrawProposal({ fundId: FUND.id, safeId, transactionId: res.transactionId, userId: "u-c", isFundOwner: false });
+    expect(tr).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["lock", "read"]);
+    expect(db.rawQuery).toEqual([
+      { sql: 'SELECT id FROM "FundSafeTransaction" WHERE id = ? FOR UPDATE', values: [res.transactionId] },
+    ]);
+    [tr, q, r].forEach((s) => s.mockRestore());
+  });
+
   it("withdraw: a signature arriving between the check and the delete wins", async () => {
     seed({ threshold: 3, owners: OWNERS_3 });
     const res = await transfer("u-a");

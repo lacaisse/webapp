@@ -49,6 +49,7 @@ function matchValue(v: unknown, cond: unknown): boolean {
 export function createFakePrisma() {
   const db = {
     fundSafe: [] as Row[],
+    rawQuery: [] as Row[],
     fundSafeOwner: [] as Row[],
     fundSigner: [] as Row[],
     fundPasskeySigner: [] as Row[],
@@ -140,6 +141,13 @@ export function createFakePrisma() {
   }
 
   const prisma = {
+    // An interactive transaction runs on the same store (no isolation, no
+    // rollback); raw statements are only recorded, in `db.rawQuery`.
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => fn(prisma),
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      db.rawQuery.push({ sql: strings.join("?"), values });
+      return [];
+    },
     fundSafe: {
       findFirst: async (a: { where: Where; include?: Row }) => {
         const r = db.fundSafe.find((s) => matches(s, a.where));

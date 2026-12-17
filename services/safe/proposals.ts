@@ -1545,15 +1545,20 @@ export async function withdrawRightFor(a: {
   return right;
 }
 
-async function loadWithdrawable(a: {
-  fundId: string;
-  safeId: string;
-  transactionId: string;
-  userId: string;
-  isFundOwner: boolean;
-}) {
+async function loadWithdrawable(
+  a: {
+    fundId: string;
+    safeId: string;
+    transactionId: string;
+    userId: string;
+    isFundOwner: boolean;
+  },
+  // Where the transaction and its signatures are read: inside withdraw's
+  // transaction, after the row lock.
+  db: Pick<Prisma.TransactionClient, "fundSafeTransaction"> = prisma,
+) {
   const safe = await loadActiveSafe(a.fundId, a.safeId);
-  const tx = await prisma.fundSafeTransaction.findFirst({
+  const tx = await db.fundSafeTransaction.findFirst({
     where: { id: a.transactionId, safeId: safe.id, safe: { fundId: a.fundId } },
     include: { signatures: { select: { userId: true } } },
   });
@@ -1592,18 +1597,30 @@ export async function withdrawProposal(a: {
   userId: string;
   isFundOwner: boolean;
 }): Promise<{ mirrored: boolean }> {
-  const { safe, tx, right } = await loadWithdrawable(a);
-  const res = await prisma.fundSafeTransaction.deleteMany({
-    where: {
-      id: tx.id,
-      safe: { fundId: a.fundId },
-      status: { in: ["PENDING", "FAILED"] },
-      // Not the proposer: only while nobody else has signed, checked in the
-      // delete itself so a signature arriving meanwhile wins.
-      ...(right === "proposer" ? {} : onlyProposerSigned(tx.proposedById)),
+  // One short transaction. The row lock comes first: a signature being
+  // stored holds a FOR KEY SHARE lock on this row (its foreign key) until it
+  // commits, so the lock waits for it and the rule below then sees it; a
+  // signature stored after the lock waits for this transaction, and fails
+  // once the row is gone. Signatures are stored in their own single-statement
+  // transactions, which take no other lock this one waits for.
+  const { safe, tx } = await prisma.$transaction(
+    async (db) => {
+      await db.$queryRaw`SELECT id FROM "FundSafeTransaction" WHERE id = ${a.transactionId} FOR UPDATE`;
+      const { safe, tx, right } = await loadWithdrawable(a, db);
+      const res = await db.fundSafeTransaction.deleteMany({
+        where: {
+          id: tx.id,
+          safe: { fundId: a.fundId },
+          status: { in: ["PENDING", "FAILED"] },
+          // Not the proposer: the same condition again, in the delete itself.
+          ...(right === "proposer" ? {} : onlyProposerSigned(tx.proposedById)),
+        },
+      });
+      if (res.count === 0) throw new SafeError("invalid_state", "Transaction already changed");
+      return { safe, tx };
     },
-  });
-  if (res.count === 0) throw new SafeError("invalid_state", "Transaction already changed");
+    { maxWait: 5_000, timeout: 10_000 },
+  );
   // A conversion step withdrawn: the conversion waits to be proposed again
   // (or cancelled). Best effort — the conversions cron repairs a miss.
   if (tx.kind === "CONVERSION" && tx.conversionId) {

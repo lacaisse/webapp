@@ -100,7 +100,8 @@ async function checkSafeAddress(
         event: "config_drift",
         topic: "address_unconfirmed",
         warning: "",
-        ref: `${safe.id}.address-unconfirmed`,
+        // The address is part of the key: a changed address is a new mail.
+        ref: `${safe.id}.address-unconfirmed.${safe.address.toLowerCase()}`,
       });
     }
   } catch (e) {

@@ -623,10 +623,22 @@ describe("sync checks the Safe's address against its seal (R2-1)", () => {
     const mails = addressMails();
     // The same ref each time: alerts.ts keeps one mail per ref and recipient.
     expect(mails).toHaveLength(2);
-    expect(new Set(mails.map((m) => (m as { ref?: string }).ref))).toEqual(new Set([`${SAFE_ID}.address-unconfirmed`]));
+    const ref = `${SAFE_ID}.address-unconfirmed.${created.toLowerCase()}`;
+    expect(new Set(mails.map((m) => (m as { ref?: string }).ref))).toEqual(new Set([ref]));
     expect(mails[0]).toMatchObject({ topic: "address_unconfirmed", warning: "" });
     expect(safeRow().setupOwners).toEqual([]);
     expect(safeRow().addressSeal).toBeNull();
+  });
+
+  it("an unconfirmed Safe whose address changes asks again, under a new ref", async () => {
+    asCreated({ setupOwners: [], setupThreshold: null });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    safeRow().address = getAddress("0x00000000000000000000000000000000000abcde");
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(addressMails().map((m) => (m as { ref?: string }).ref)).toEqual([
+      `${SAFE_ID}.address-unconfirmed.${created.toLowerCase()}`,
+      `${SAFE_ID}.address-unconfirmed.0x00000000000000000000000000000000000abcde`,
+    ]);
   });
 
   it("a wrong seal is reported like an address that differs", async () => {

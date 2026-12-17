@@ -123,6 +123,21 @@ describe("confirming an old Safe's address", () => {
     expect(safeAddressProof(row())).toBe("proven");
   });
 
+  it.each([
+    ["the address", { address: getAddress(`0x${"6b".repeat(20)}`) }],
+    ["the seal", { addressSeal: "v1:written-meanwhile" }],
+    ["the setup threshold", { setupThreshold: 2 }],
+  ])("refuses when %s changes during the chain read, and seals nothing", async (_what, change) => {
+    const before = { ...row() };
+    relayer.readSafeConfig.mockImplementationOnce(async () => {
+      Object.assign(row(), change);
+      return {};
+    });
+    await expect(confirmSafeAddress({ ...who, address: OLD_ADDRESS })).rejects.toMatchObject({ code: "invalid_state" });
+    expect(row().addressSeal ?? null).toBe((change as { addressSeal?: string }).addressSeal ?? before.addressSeal);
+    expect(alerts.notifySafe).not.toHaveBeenCalled();
+  });
+
   it("without a key nothing is sealed and the Safe stays amber", async () => {
     vi.stubEnv("APP_CRED_KEY", "");
     await expect(confirmSafeAddress({ ...who, address: OLD_ADDRESS })).rejects.toThrow();

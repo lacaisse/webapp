@@ -5,8 +5,13 @@
 // decision is ./app-cred-rotation.ts (`rotateEnvelope`); this module reads
 // the four encrypted columns and the Safe address seals (FundSafe.addressSeal,
 // an HMAC under a key derived from APP_CRED_KEY: re-sealed under the new key),
-// plans the re-encryptions, and writes a plan in one transaction where every update is conditioned on the cell still holding
-// the envelope that was read.
+// plans the re-encryptions, and writes a plan in one transaction where every
+// update is conditioned on the cell still holding the envelope that was read.
+//
+// An encrypted cell neither key opens stops the run (`failures`). A seal that
+// matches neither key does not: it is left as it is and reported
+// (`skippedSeals`), so the app keeps showing that Safe's address as differing
+// until someone compares it and clears the seal (docs/container.md).
 //
 // The client is a parameter: the CLI builds its own (the app's
 // services/db/prisma.ts is `server-only`), the route passes the app's.
@@ -58,6 +63,8 @@ export type RotationScan = {
   planned: PlannedRotation[];
   /** Cells neither key opens. Never carries plaintext or key material. */
   failures: RotationFailure[];
+  /** Safe address seals neither key made: left untouched, not counted above. */
+  skippedSeals: RotationFailure[];
 };
 
 /** Thrown by `applyRotation` when a cell changed between scan and write. */
@@ -73,6 +80,7 @@ export async function scanRotation(
   const counts = new Map<string, ColumnCounts>();
   const planned: PlannedRotation[] = [];
   const failures: RotationFailure[] = [];
+  const skippedSeals: RotationFailure[] = [];
 
   const record = (
     table: "Fund" | "FundSigner" | "FundSafe",
@@ -154,13 +162,17 @@ export async function scanRotation(
   for (const safe of safes) {
     const from = safe.addressSeal!;
     const outcome = rotateSeal(from, safe, keys);
+    if (outcome.status === "failed") {
+      skippedSeals.push({ table: "FundSafe", id: safe.id, column: "addressSeal", reason: outcome.reason });
+      continue;
+    }
     record("FundSafe", "addressSeal", safe.id, outcome);
     if (outcome.status === "migrate") {
       planned.push({ table: "FundSafe", id: safe.id, column: "addressSeal", from, to: outcome.next });
     }
   }
 
-  return { counts, planned, failures };
+  return { counts, planned, failures, skippedSeals };
 }
 
 /**

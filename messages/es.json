@@ -398,16 +398,16 @@
         "configWarningBody": "Este ya no es un Safe 1.4.1 estándar: {drift}. Un módulo puede ejecutar sin firmas y un guard puede bloquear o filtrar transacciones. La Caisse no ejecuta nada hasta que se corrija en Safe'{Wallet}'.",
         "addressDiffersTitle": "Esta dirección no corresponde a lo que La Caisse registró",
         "addressDiffersBody": "La dirección guardada para este Safe no corresponde a lo que La Caisse registró al crearlo o al confirmar su dirección. No deposites en ella. Proponer, firmar y ejecutar están bloqueados. Revisa el Safe en Safe'{Wallet}' y contacta con el equipo de La Caisse.",
-        "addressUnproven": "La Caisse aún no ha confirmado esta dirección. Antes de depositar, abre el Safe en Safe'{Wallet}' desde una cartera de hardware y compara la dirección, los propietarios y el umbral.",
+        "addressUnproven": "La Caisse aún no ha confirmado esta dirección. No deposite nada hasta que un propietario la haya comparado con la dirección anotada al crear el Safe, o con la que otro propietario lee en su propio Safe'{Wallet}', abierto directamente y no desde el enlace de esta página.",
         "addressUnprovenTitle": "Confirma la dirección de este Safe",
         "confirmAddress": {
           "open": "He comparado esta dirección",
           "title": "Confirmar la dirección del Safe",
-          "description": "Compara estos valores con Safe'{Wallet}', abierto desde una cartera de hardware. Los propietarios y el umbral se acaban de leer de la cadena.",
+          "description": "Compare esta dirección con la anotada al crear el Safe, o con la que otro propietario lee en su propio Safe'{Wallet}', abierto directamente y no desde el enlace de esta página. Los propietarios y el umbral se acaban de leer en la cadena.",
           "reading": "Leyendo el Safe en la cadena…",
           "address": "Dirección",
           "ownersOnChain": "Propietarios en la cadena ({threshold} de {count} para firmar)",
-          "check": "He comparado la dirección, los propietarios y el umbral en Safe'{Wallet}' y son iguales.",
+          "check": "He comparado la dirección de esta forma, y luego los propietarios y el umbral: son iguales.",
           "confirm": "Confirmar la dirección"
         }
       },
@@ -2599,9 +2599,9 @@
             "intro": "La configuración de un Safe de {fundName} es distinta de la esperada.",
             "notYou": "Si nadie de su equipo ha hecho este cambio, no firme ni ejecute nada en este Safe y contacte ahora con las demás personas propietarias de la caja.",
             "address_unconfirmed": {
-              "subject": "{fundName}: confirme la dirección de {safeName}",
-              "intro": "La Caisse guarda ahora una confirmación de la dirección de cada Safe. {safeName} se creó antes, por lo que su dirección aún no está confirmada. Esto por sí solo no significa que haya un problema.",
-              "notYou": "Abra el Safe en Safe'{Wallet}' desde una cartera de hardware, compare su dirección, propietarios y umbral con la página en La Caisse y pulse allí «He comparado esta dirección». Hasta entonces, La Caisse no ofrece la dirección para depósitos."
+              "subject": "{fundName}: la dirección de {safeName} no está confirmada",
+              "intro": "La Caisse no ha confirmado la dirección de {safeName}: {address}. Nadie debe depositar en ella hasta que un propietario la haya comparado.",
+              "notYou": "Para compararla, un propietario usa la dirección anotada al crear el Safe, o la que otro propietario lee en su propio Safe'{Wallet}', abierto directamente y no desde un enlace de este correo. Si es la misma, el propietario pulsa «He comparado esta dirección» en la página del Safe en La Caisse. Hasta entonces, La Caisse no ofrece la dirección para depósitos."
             },
             "address_confirmed": {
               "subject": "{fundName}: se ha confirmado la dirección de {safeName}",

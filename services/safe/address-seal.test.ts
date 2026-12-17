@@ -100,6 +100,13 @@ describe("Safe address seal", () => {
     expect(safeAddressProof({ ...mine, addressSeal: otherFund.addressSeal })).toBe("differs");
   });
 
+  it("the chain is part of the seal", () => {
+    const row = safeRow();
+    const seal = sealWith(KEY, row);
+    expect(sealMatches(KEY, row, seal)).toBe(true);
+    expect(sealMatches(KEY, { ...row, chainId: 10 }, seal)).toBe(false);
+  });
+
   it("the address cell changed alone is red even before any seal (setup differs)", () => {
     expect(safeAddressProof(safeRow({ address: X }))).toBe("differs");
   });
