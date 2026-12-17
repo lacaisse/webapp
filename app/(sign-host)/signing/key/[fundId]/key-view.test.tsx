@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import en from "@/messages/en.json";
 
 import { KeyView, type KeyViewState } from "./key-view";
-import { keyStatus, shownRisks, type KeyPageContext } from "./model";
+import { keyStatus, replaceModes, shownRisks, type KeyPageContext } from "./model";
 
 const OLD = "0x0ld0000000000000000000000000000000000001".replace("l", "1");
 const NEW = "0x4e65770000000000000000000000000000004e65";
@@ -27,6 +27,7 @@ const withKey = (rpId: string, usableHere = true): KeyPageContext => ({
 
 const idle: KeyViewState = {
   working: false,
+  mode: null,
   risks: [],
   confirmed: false,
   notice: null,
@@ -93,11 +94,11 @@ describe("KeyView", () => {
     expect(html).not.toContain('data-testid="key-old-address"');
   });
 
-  it("key made for the old address: replacing is recommended, and it still signs here", () => {
+  it("key made for the old address: moving is offered, and it says the key keeps working", () => {
     const html = render(withKey("example.org"));
     expect(html).toContain('data-testid="key-old-address"');
     expect(html).toContain(en.signing.key.oldAddress.body.replace("{rpId}", "example.org"));
-    expect(html).toContain(en.signing.key.replaceRecommended);
+    expect(html).toContain(en.signing.key.move);
   });
 
   it("key that cannot sign here: says so", () => {
@@ -142,7 +143,7 @@ describe("KeyView", () => {
 
   it("registered: the new signer address in full and the way back", () => {
     const html = render(base, {
-      result: { address: NEW, deployed: true, deployError: null, backupState: true, replaced: false },
+      result: { address: NEW, deployed: true, deployError: null, backupState: true, mode: null },
     });
     expect(html).toContain(en.signing.key.done.titleRegister);
     expect(html).toContain(NEW);
@@ -154,7 +155,7 @@ describe("KeyView", () => {
 
   it("replaced: says what happens next with the old key", () => {
     const html = render(withKey("sign.example.org"), {
-      result: { address: NEW, deployed: true, deployError: null, backupState: false, replaced: true },
+      result: { address: NEW, deployed: true, deployError: null, backupState: false, mode: "lost" },
     });
     expect(html).toContain(en.signing.key.done.titleReplace);
     expect(html).toContain(en.signing.key.done.replaceNext);
@@ -163,7 +164,7 @@ describe("KeyView", () => {
 
   it("deployment failed: the error and a retry", () => {
     const html = render(base, {
-      result: { address: NEW, deployed: false, deployError: "relayer down", backupState: true, replaced: false },
+      result: { address: NEW, deployed: false, deployError: "relayer down", backupState: true, mode: null },
     });
     expect(html).toContain('data-testid="key-deploy-failed"');
     expect(html).toContain("relayer down");
@@ -177,4 +178,52 @@ describe("KeyView", () => {
     expect(html).not.toContain("TYPED_SAFE_NAME");
     expect(html).not.toMatch(/\sstyle="/);
   });
+
+  const RISK = [{ safeId: "s1", name: "TYPED_SAFE_NAME", address: SAFE_A, threshold: 2, usableAfter: 1 }];
+
+  it("old-address key: move (default) or lost; the move has no alarm text", () => {
+    expect(replaceModes("oldAddress")).toEqual(["move", "lost"]);
+    expect(replaceModes("current")).toEqual(["lost"]);
+    expect(replaceModes("none")).toEqual([]);
+    const html = render(withKey("example.org"));
+    expect(html).toContain('data-testid="key-modes"');
+    expect(/<input[^>]*value="move"[^>]*>/.exec(html)?.[0]).toContain('checked=""');
+    expect(html).toContain(en.signing.key.moveExplain);
+    expect(html).not.toContain(en.signing.key.replaceExplain);
+    expect(html).toContain(en.signing.key.oldAddress.title);
+    expect(startButton(html)).toContain("key-start");
+    expect(html).toContain(en.signing.key.move);
+  });
+
+  it("move with a quorum risk: a calm note and an explicit confirmation, not the warning", () => {
+    const html = render(withKey("example.org"), { mode: "move", risks: RISK }, false);
+    expect(html).toContain('data-testid="key-move-quorum"');
+    expect(html).not.toContain('data-testid="key-quorum"');
+    expect(html).not.toContain(en.signing.key.quorum.consequence);
+    expect(html).toContain(en.signing.key.moveQuorum.confirm);
+    expect(html).toContain(SAFE_A);
+    expect(startButton(html)).toContain('disabled=""');
+  });
+
+  it("lost chosen: the replacement text and the quorum warning", () => {
+    const html = render(withKey("example.org"), { mode: "lost", risks: RISK }, false);
+    expect(html).toContain(en.signing.key.replaceExplain);
+    expect(html).toContain('data-testid="key-quorum"');
+    expect(html).toContain(en.signing.key.quorum.consequence);
+  });
+
+  it("current key: only the lost-key replacement, no choice", () => {
+    const html = render(withKey("sign.example.org"));
+    expect(html).not.toContain('data-testid="key-modes"');
+    expect(html).toContain(en.signing.key.replaceExplain);
+  });
+
+  it("done after a move: who signs, and that the current key counts until then", () => {
+    const html = render(withKey("example.org"), {
+      result: { address: NEW, deployed: true, deployError: null, backupState: true, mode: "move" },
+    });
+    expect(html).toContain(en.signing.key.done.moveNext.replace(/'/g, "'"));
+    expect(html).not.toContain(en.signing.key.done.replaceNext);
+  });
 });
+

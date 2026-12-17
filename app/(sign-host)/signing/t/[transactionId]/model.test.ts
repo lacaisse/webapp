@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { challengeForHash } from "@/services/safe/passkey-signature";
 
-import { canRetry, decide, displayContext, emailLabels, problemFor, signOnHost } from "./model";
+import { canRetry, decide, displayContext, emailLabels, emailsInTx, problemFor, signOnHost } from "./model";
 import { addOwnerTx, BOB, KEY_ADDR, transferTx, TYPED } from "./test-fixtures";
 
 const RESPONSE = { id: "cred-1", rawId: "cred-1" } as unknown as AuthenticationResponseJSON;
@@ -71,16 +71,24 @@ describe("displayContext", () => {
   });
 });
 
-describe("emailLabels", () => {
-  const emails = { [KEY_ADDR.toLowerCase()]: "member@example.org", [BOB.toLowerCase()]: "bob@example.org" };
+describe("emailsInTx and emailLabels", () => {
+  const member = { email: "member@example.org", replaced: false };
+  const bob = { email: "bob@example.org", replaced: true };
+  const emails = { [KEY_ADDR.toLowerCase()]: member, [BOB.toLowerCase()]: bob };
+  const text = (e: { email: string; replaced: boolean }) => (e.replaced ? `${e.email} (replaced)` : e.email);
 
-  it("labels only addresses that occur in the transaction", () => {
-    expect(emailLabels(addOwnerTx.raw, emails)).toEqual({ [KEY_ADDR.toLowerCase()]: "member@example.org" });
-    expect(emailLabels(transferTx.raw, emails)).toEqual({ [BOB.toLowerCase()]: "bob@example.org" });
+  it("keeps only addresses that occur in the transaction (what the server sends)", () => {
+    expect(emailsInTx(addOwnerTx.raw, emails)).toEqual({ [KEY_ADDR.toLowerCase()]: member });
+    expect(emailsInTx(transferTx.raw, emails)).toEqual({ [BOB.toLowerCase()]: bob });
   });
 
-  it("is undefined when no address occurs (no 'unknown address' marks then)", () => {
-    expect(emailLabels(transferTx.raw, { [KEY_ADDR.toLowerCase()]: "member@example.org" })).toBeUndefined();
+  it("words the labels, a replaced key as such", () => {
+    expect(emailLabels(addOwnerTx.raw, emails, text)).toEqual({ [KEY_ADDR.toLowerCase()]: "member@example.org" });
+    expect(emailLabels(transferTx.raw, emails, text)).toEqual({ [BOB.toLowerCase()]: "bob@example.org (replaced)" });
+  });
+
+  it("is empty when no address occurs", () => {
+    expect(emailLabels(transferTx.raw, { [KEY_ADDR.toLowerCase()]: member }, text)).toEqual({});
   });
 });
 

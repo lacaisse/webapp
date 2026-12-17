@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// deployHostSigningKeyAction: the signing host only, a session, a valid
-// fund id, step-up before any work, then the core's answer.
+// The signing host's key actions: the signing host only, a session, a
+// valid fund id, step-up before any work, then the core's answer.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (k: string) => k }));
@@ -13,18 +13,23 @@ vi.mock("@/services/safe/action-helpers", () => ({
   requireStepUp: stepUp,
   errorFor: (_t: unknown, e: { code?: string }) => `error:${e.code ?? "unknown"}`,
 }));
-const core = vi.hoisted(() => ({ deployKeySigner: vi.fn(), origin: "https://sign.example.org" as string | null }));
+const core = vi.hoisted(() => ({
+  deployKeySigner: vi.fn(),
+  startKeyRegistration: vi.fn(),
+  keyReplacementRisks: vi.fn(),
+  origin: "https://sign.example.org" as string | null,
+}));
 vi.mock("@/services/safe/signing-core", () => ({
   deployKeySigner: core.deployKeySigner,
   signingHostOrigin: () => core.origin,
   prepareSigning: vi.fn(),
   submitSignature: vi.fn(),
-  startKeyRegistration: vi.fn(),
+  startKeyRegistration: core.startKeyRegistration,
   finishKeyRegistration: vi.fn(),
-  keyReplacementRisks: vi.fn(),
+  keyReplacementRisks: core.keyReplacementRisks,
 }));
 
-import { deployHostSigningKeyAction } from "@/services/safe/signing-host-actions";
+import { deployHostSigningKeyAction, startHostKeyRegistrationAction } from "@/services/safe/signing-host-actions";
 import { SafeError } from "@/services/safe/types";
 
 beforeEach(() => {
@@ -34,6 +39,8 @@ beforeEach(() => {
   core.origin = "https://sign.example.org";
   stepUp.mockResolvedValue(null);
   core.deployKeySigner.mockResolvedValue({ address: "0xabc" });
+  core.startKeyRegistration.mockResolvedValue({ challengeId: "c1", options: { challenge: "x" } });
+  core.keyReplacementRisks.mockResolvedValue([]);
 });
 
 describe("deployHostSigningKeyAction", () => {
@@ -75,5 +82,47 @@ describe("deployHostSigningKeyAction", () => {
       core.deployKeySigner.mockRejectedValueOnce(new SafeError(c, "x"));
       expect(await deployHostSigningKeyAction({ fundId: "f1" })).toEqual({ error: `error:${c}`, code: c });
     }
+  });
+});
+
+describe("startHostKeyRegistrationAction", () => {
+  it("asks for step-up before starting a registration", async () => {
+    stepUp.mockResolvedValueOnce({ error: "again", code: "reauth_required" });
+    await expect(startHostKeyRegistrationAction({ fundId: "f1", replace: true })).resolves.toEqual({
+      error: "again",
+      code: "reauth_required",
+    });
+    expect(core.startKeyRegistration).not.toHaveBeenCalled();
+  });
+
+  it("starts after step-up, acknowledging the quorum only when asked to", async () => {
+    await expect(startHostKeyRegistrationAction({ fundId: "f1", replace: true })).resolves.toMatchObject({
+      ok: true,
+      challengeId: "c1",
+    });
+    expect(stepUp).toHaveBeenCalledOnce();
+    expect(core.startKeyRegistration).toHaveBeenLastCalledWith({
+      userId: "u1",
+      fundId: "f1",
+      replace: true,
+      acknowledgeQuorum: false,
+    });
+    await startHostKeyRegistrationAction({ fundId: "f1", replace: true, acknowledgeQuorum: true });
+    expect(core.startKeyRegistration).toHaveBeenLastCalledWith(expect.objectContaining({ acknowledgeQuorum: true }));
+  });
+
+  it("answers replace_below_quorum with the Safes", async () => {
+    core.startKeyRegistration.mockRejectedValueOnce(new SafeError("replace_below_quorum", "x"));
+    core.keyReplacementRisks.mockResolvedValueOnce([{ safeId: "s1", name: "n", address: "0x5a", threshold: 2, usableAfter: 1 }]);
+    expect(await startHostKeyRegistrationAction({ fundId: "f1", replace: true })).toMatchObject({
+      code: "replace_below_quorum",
+      risks: [{ safeId: "s1", address: "0x5a" }],
+    });
+  });
+
+  it("is not_found off the signing host, before step-up", async () => {
+    hostType.value = "fund";
+    expect(await startHostKeyRegistrationAction({ fundId: "f1" })).toMatchObject({ code: "not_found" });
+    expect(stepUp).not.toHaveBeenCalled();
   });
 });

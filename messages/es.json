@@ -371,10 +371,12 @@
         "registerOn": "Registra su clave en {host}",
         "signLink": "Firmar en {host}",
         "moveKey": "Mover esta clave a {host}",
-        "moveKeyHint": "Su clave actual sigue firmando; moverla es una recomendación.",
+        "moveKeyHint": "Su clave actual sigue funcionando. Solo tiene la protección de la dirección de firma cuando se ha trasladado y el cambio de propietario se ha ejecutado en cada Safe.",
         "moveKeyBlocked": "Su clave actual no se puede usar allí: sustitúyala para seguir firmando.",
         "keyTabHint": "La página de la clave en {host} se abre en una pestaña nueva, así que lo escrito aquí se conserva.",
-        "keyTabOpened": "Termine en {host} en la otra pestaña y vuelva: su clave aparecerá aquí."
+        "keyTabOpened": "Termine en {host} en la otra pestaña y vuelva: su clave aparecerá aquí.",
+        "olderKey": "clave más antigua",
+        "olderKeyHint": "Creada antes de la dirección de firma. Todavía funciona, y tiene la protección de esa dirección cuando se traslada y se ejecuta el cambio de propietario."
       },
       "relayerMissing": "El relayer de La Caisse no está configurado, así que aún no se pueden crear ni ejecutar Safes. Pide al equipo de la plataforma que lo configure.",
       "balancesError": "No se pudieron cargar los saldos on-chain. Inténtalo de nuevo en un momento.",
@@ -5354,7 +5356,8 @@
       "networkTitle": "Problema de conexión",
       "networkBody": "No se pudo contactar con el servidor. Compruebe su conexión e inténtelo de nuevo.",
       "errorTitle": "Algo salió mal",
-      "reload": "No se pudo cargar esta página. Vuelva a cargarla en un momento."
+      "reload": "No se pudo cargar esta página. Vuelva a cargarla en un momento.",
+      "signedInAs": "Sesión iniciada como <b>{email}</b>"
     },
     "tx": {
       "title": "Firmar la transacción n.º {nonce}",
@@ -5413,7 +5416,10 @@
           "title": "No se pudo comprobar ahora",
           "body": "No se pudo cargar algo necesario para comprobar esta transacción. Inténtelo de nuevo en un momento."
         }
-      }
+      },
+      "compareOwner": "Compare esta dirección con la persona que tiene la clave, por teléfono o en persona, antes de firmar.",
+      "memberLabel": "Miembro del equipo: {email}",
+      "memberLabelReplaced": "Miembro del equipo: {email} (clave sustituida)"
     },
     "key": {
       "titleRegister": "Crear su clave de firma",
@@ -5430,8 +5436,8 @@
         "usable": "Esta clave funciona en esta dirección. Sustitúyala solo si perdió el dispositivo o ya no confía en ella."
       },
       "oldAddress": {
-        "title": "Sustitúyala por una clave para esta dirección",
-        "body": "Su clave actual se creó para {rpId}. Todavía firma aquí, pero las claves nuevas se crean para esta dirección. Se recomienda sustituirla."
+        "title": "Una clave más antigua",
+        "body": "Su clave actual se creó para {rpId}. Sigue funcionando aquí. Solo tiene la protección de esta dirección de firma cuando se ha sustituido por una clave para esta dirección y el cambio de propietario se ha ejecutado en cada Safe."
       },
       "elsewhere": {
         "title": "Su clave actual no se puede usar aquí",
@@ -5455,9 +5461,10 @@
         "titleRegister": "Clave de firma creada",
         "titleReplace": "Nueva clave de firma creada",
         "address": "Su dirección de firmante, la dirección de propietario que los Safes indican para usted:",
-        "replaceNext": "Ahora los demás propietarios deben firmar, en cada Safe, el cambio de propietario que sustituye su clave antigua por esta. Hasta que se ejecute, su clave antigua sigue firmando.",
+        "replaceNext": "En cada Safe, un propietario propone ahora el cambio que sustituye su clave antigua por esta, y los demás propietarios lo firman. Hasta que se ejecute, su clave antigua todavía cuenta como propietaria.",
         "backedUp": "Su passkey está sincronizada por su gestor de contraseñas o su cuenta, así que un dispositivo nuevo puede usarla.",
-        "deviceOnly": "Esta passkey se queda solo en este dispositivo. Si lo pierde, necesitará a los demás propietarios para sustituirla."
+        "deviceOnly": "Esta passkey se queda solo en este dispositivo. Si lo pierde, necesitará a los demás propietarios para sustituirla.",
+        "moveNext": "En cada Safe, un propietario propone ahora el cambio que sustituye su clave actual por esta, y los propietarios lo firman. Su clave actual cuenta como propietaria hasta entonces, así que puede firmar con ella."
       },
       "deploy": {
         "failedTitle": "No se pudo desplegar el contrato de firmante",
@@ -5467,6 +5474,21 @@
       "notFound": {
         "title": "No encontrado",
         "body": "Este fondo no existe o usted no es uno de sus administradores. Compruebe que ha iniciado sesión con la cuenta correcta."
+      },
+      "choice": {
+        "legend": "¿Qué quiere hacer?",
+        "move": "Pasar a una clave para esta dirección",
+        "moveHint": "Su clave actual todavía funciona. Recomendado.",
+        "lost": "Sustituir una clave perdida",
+        "lostHint": "Su clave actual se ha perdido o ya no confía en ella."
+      },
+      "moveExplain": "Crea una clave nueva para esta dirección. Su clave actual sigue firmando hasta que el cambio de propietario se haya ejecutado en cada Safe, así que puede firmar ese cambio usted mismo con ella.",
+      "move": "Pasar a una clave para esta dirección",
+      "moveQuorum": {
+        "title": "Conserve su clave actual hasta terminar el cambio",
+        "body": "Estos Safes todavía necesitan su clave actual para alcanzar su umbral hasta que se ejecute el cambio de propietario:",
+        "safe": "Safe <b>{address}</b>: {threshold} firmas necesarias",
+        "confirm": "Conservo mi clave actual y firmo con ella el cambio de propietario en cada Safe"
       }
     }
   }

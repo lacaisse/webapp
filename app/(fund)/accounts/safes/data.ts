@@ -37,6 +37,8 @@ import {
   type TxMismatch,
 } from "@/services/safe/verify/types";
 
+import { signingHost } from "@/services/host/signing";
+
 import { getAccountOptions } from "../data";
 import { isDeployedAddress, parseSummary, shortAddress, TX_MISMATCH_PREFIX } from "./format";
 
@@ -198,6 +200,10 @@ export type SafeOwnerView = {
   // PASSKEY owner whose credential the member replaced (lost device): the
   // migration banner offers the swap to the new one.
   passkeyReplaced: boolean;
+  // While the signing host is on: a PASSKEY owner whose key was made for
+  // another RP ID (before the switch). It still signs; it has the signing
+  // host's protection once moved and swapped.
+  passkeyOlderKey: boolean;
   addedAt: string;
 };
 
@@ -364,6 +370,7 @@ export const getSafe = cache(
                 backupState: true,
                 backupEligible: true,
                 replacedAt: true,
+                rpId: true,
                 user: { select: { name: true, email: true, image: true } },
               },
             },
@@ -398,6 +405,7 @@ export const getSafe = cache(
           ).map((m) => m.userId),
     );
 
+    const host = signingHost();
     const owners: SafeOwnerView[] = safe.owners.map((o) => {
       const person = o.kind === "PASSKEY" ? o.passkey : o.signer;
       const user = person?.user ?? null;
@@ -417,6 +425,7 @@ export const getSafe = cache(
         backedUp: o.kind === "PASSKEY" ? (o.passkey?.backupState ?? null) : null,
         backupEligible: o.kind === "PASSKEY" ? (o.passkey?.backupEligible ?? null) : null,
         passkeyReplaced: o.kind === "PASSKEY" && Boolean(o.passkey?.replacedAt),
+        passkeyOlderKey: isOlderKey(o.kind, o.passkey ?? null, host),
         addedAt: o.addedAt.toISOString(),
       };
     });
@@ -811,3 +820,16 @@ export const getRelayerStatus = cache(
     return { configured, address, balanceWei };
   },
 );
+
+/**
+ * A PASSKEY owner's key made before the signing host (its RP ID is not the
+ * signing host), not yet replaced, while the signing host is on.
+ */
+export function isOlderKey(
+  kind: string,
+  passkey: { rpId: string | null; replacedAt: Date | null } | null,
+  host: string | null,
+): boolean {
+  if (!host || kind !== "PASSKEY" || !passkey || passkey.replacedAt) return false;
+  return (passkey.rpId ?? "").toLowerCase() !== host.toLowerCase();
+}

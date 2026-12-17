@@ -46,6 +46,9 @@ export function TxView({
 }) {
   const t = useTranslations("signing");
   const tv = useTranslations("fund.safes.verify");
+  const memberLabel = (e: { email: string; replaced: boolean }) =>
+    e.replaced ? t("tx.memberLabelReplaced", { email: e.email }) : t("tx.memberLabel", { email: e.email });
+  const ownerCheck = { compareHint: t("tx.compareOwner"), labelText: (label: string) => label };
 
   switch (state.kind) {
     case "checking":
@@ -63,7 +66,7 @@ export function TxView({
 
     case "ready": {
       const { tx, decision, signing, notice } = state;
-      const labels = emailLabels(tx.raw, emails);
+      const labels = emailLabels(tx.raw, emails, memberLabel);
       const threshold = tx.currentThreshold ?? null;
       return (
         <section className="space-y-4" data-testid="signing-ready">
@@ -89,12 +92,13 @@ export function TxView({
             decoded={decision.decoded}
             ctx={displayContext(tx.ctx)}
             pinnedTokens={{ unknownText: t("tx.unknownToken") }}
+            ownerCheck={ownerCheck}
             labels={labels}
             currentThreshold={threshold}
             technicalOpen
             className="rounded-xl border bg-card p-3"
           />
-          {labels && <p className="text-xs text-muted-foreground">{t("tx.emailHint")}</p>}
+          {Object.keys(labels).length > 0 && <p className="text-xs text-muted-foreground">{t("tx.emailHint")}</p>}
           <p className="flex items-start gap-1.5 text-sm">
             <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
             <span>{tv("dialog.checkedHere")}</span>
@@ -158,6 +162,8 @@ export function TxView({
             decoded={decision.decoded}
             ctx={displayContext(tx.ctx)}
             pinnedTokens={{ unknownText: t("tx.unknownToken") }}
+            ownerCheck={ownerCheck}
+            labels={emailLabels(tx.raw, emails, memberLabel)}
             currentThreshold={tx.currentThreshold ?? null}
             failed
             className="rounded-xl border bg-card p-3"

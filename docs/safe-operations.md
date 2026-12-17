@@ -44,11 +44,14 @@ tokens. It shows no text that someone typed, such as notes or labels. Compare th
 the amount with what you expect.
 
 **Moving an old key.** A key made before the switch still works on the new address, so
-nothing breaks. We still recommend moving it: open the signing page for your key and replace
-it. The old key remains an owner, and keeps signing, until the swap is done. So on each
-Safe you own, an owner (you or another) proposes the swap to your new key and the owners sign it, as in
-"When a device is lost". Do it with the owners, not alone, and keep your threshold in
-mind: a replacement that leaves a Safe unable to reach it is flagged before you confirm.
+nothing breaks. But it has the protection of the signing address only once it has been
+moved and the owner change has been executed on each Safe. The Safe page's Signers tab marks
+owners who still have such a key "older key". To move it, open the signing page for your key
+and choose "Move to a key for this address". The old key remains an owner, and keeps signing,
+until the swap is done, so you can sign the swap with it yourself. On each Safe you own, an
+owner (you or another) proposes the swap to your new key and the owners sign it, as in "When a
+device is lost". When a Safe needs your old key to reach its threshold, the page asks you to
+confirm that you keep it until the swap is executed.
 
 ## When a device is lost
 

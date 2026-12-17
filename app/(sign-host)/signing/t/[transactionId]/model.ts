@@ -22,10 +22,11 @@ export type HostTx = PreparedTx & {
 
 /**
  * Lowercased signer address -> the email of the team member whose own key
- * that address is derived from (checked on the server). Nothing else is
- * shown next to an address.
+ * that address is derived from (checked on the server), and whether that
+ * key was replaced since. Nothing else is shown next to an address.
  */
-export type KeyEmails = Record<string, string>;
+export type KeyEmail = { email: string; replaced: boolean };
+export type KeyEmails = Record<string, KeyEmail>;
 
 export type Problem =
   | "notFound"
@@ -82,24 +83,32 @@ export function displayContext(ctx: TxContext): TxContext {
   return { ...ctx, tokens: ctx.tokens.map((t) => (t.address === null ? t : { ...t, symbol: "" })) };
 }
 
+/** The entries of `emails` whose address occurs in this transaction (its target or its calldata). */
+export function emailsInTx(raw: { to: string; data: string; safeAddress: string }, emails: KeyEmails): KeyEmails {
+  const to = raw.to.toLowerCase();
+  const data = raw.data.toLowerCase();
+  const out: KeyEmails = {};
+  for (const [address, entry] of Object.entries(emails)) {
+    const a = address.toLowerCase();
+    if (!/^0x[0-9a-f]{40}$/.test(a) || a === raw.safeAddress.toLowerCase()) continue;
+    if (a === to || data.includes(a.slice(2))) out[a] = entry;
+  }
+  return out;
+}
+
 /**
- * The emails to show, only for addresses that occur in this transaction (its
- * target or its calldata). Undefined when none does, so the facts mark no
- * address as unknown on an ordinary payment.
+ * The labels next to addresses of this transaction: the member's email,
+ * worded by `text` (which says when the key was replaced). Empty when no
+ * address matches; new owners without a label are then marked unknown.
  */
 export function emailLabels(
   raw: { to: string; data: string; safeAddress: string },
   emails: KeyEmails,
-): Record<string, string> | undefined {
-  const to = raw.to.toLowerCase();
-  const data = raw.data.toLowerCase();
+  text: (e: KeyEmail) => string,
+): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [address, email] of Object.entries(emails)) {
-    const a = address.toLowerCase();
-    if (!/^0x[0-9a-f]{40}$/.test(a) || a === raw.safeAddress.toLowerCase()) continue;
-    if (a === to || data.includes(a.slice(2))) out[a] = email;
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
+  for (const [address, entry] of Object.entries(emailsInTx(raw, emails))) out[address] = text(entry);
+  return out;
 }
 
 export type SignOutcome =

@@ -96,7 +96,8 @@ describe("key card", () => {
     const html = page(card("works"), true);
     expect(html).toContain("Move this key to sign.example.org");
     expect(html).toContain('href="https://sign.example.org/key/fund1"');
-    expect(html).toContain("keeps signing");
+    expect(html).toContain("keeps working");
+    expect(html).toContain("owner change is executed on each Safe");
   });
   it("says so when the old key cannot be used there", () => {
     expect(page(card("blocked"), true)).toContain("cannot be used there");

@@ -3,12 +3,13 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
 import { requireUser } from "@/services/auth/dal";
-import { isSigningPathId } from "@/services/host/signing";
+import { isSigningPathId, signingUrl } from "@/services/host/signing";
 import { prepareSigning, signingHostOrigin } from "@/services/safe/signing-core";
 import { isSafeError } from "@/services/safe/types";
 
+import { SignedInAs } from "../../_components/signed-in-as";
 import { keyEmailsFor } from "./key-emails";
-import type { HostTx, KeyEmails } from "./model";
+import { emailsInTx, type HostTx, type KeyEmails } from "./model";
 import { TxSigning, type TxInitial } from "./tx-signing";
 
 // `/t/<transactionId>` on the signing host. Login is the normal handoff
@@ -38,7 +39,8 @@ export default async function SignTransactionPage({ params }: { params: Promise<
       backUrl: tx.backUrl,
     };
     initial = { ok: true, tx: shown };
-    emails = await keyEmailsFor(tx.fundId, tx.raw.chainId).catch(() => ({}));
+    // Only the addresses this transaction names reach the browser.
+    emails = emailsInTx(tx.raw, await keyEmailsFor(tx.fundId, tx.raw.chainId).catch(() => ({})));
   } catch (e) {
     if (!isSafeError(e)) console.error("[signing] prepare failed", e);
     const t = await getTranslations("fund.safes.errors");
@@ -46,5 +48,10 @@ export default async function SignTransactionPage({ params }: { params: Promise<
     initial = { ok: false, code, message: t(code as never) };
   }
 
-  return <TxSigning transactionId={transactionId} initial={initial} emails={emails} />;
+  return (
+    <>
+      <SignedInAs email={user.email} returnTo={signingUrl(`/t/${transactionId}`)} />
+      <TxSigning transactionId={transactionId} initial={initial} emails={emails} />
+    </>
+  );
 }

@@ -40,3 +40,17 @@ export function keyStatus(ctx: Pick<KeyPageContext, "host" | "activeKey">): KeyS
 export function shownRisks(risks: QuorumRisk[]): { key: string; address: string; usable: number; threshold: number }[] {
   return risks.map((r) => ({ key: r.safeId, address: r.address ?? "", usable: r.usableAfter, threshold: r.threshold }));
 }
+
+/**
+ * Why a key is replaced: "move" = the current key still works here and is
+ * swapped for one made for this address (it can sign its own swap); "lost"
+ * = the current key is lost, no longer trusted, or cannot sign here.
+ */
+export type ReplaceMode = "move" | "lost";
+
+/** The ways offered for a status, the first being the default. */
+export function replaceModes(status: KeyStatus): ReplaceMode[] {
+  if (status === "none") return [];
+  if (status === "oldAddress") return ["move", "lost"];
+  return ["lost"];
+}
