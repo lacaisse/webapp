@@ -387,6 +387,18 @@
       }
     },
     "safes": {
+      "signingHost": {
+        "signOn": "Vous signez sur {host}",
+        "registerOn": "Vous enregistrez votre clé sur {host}",
+        "signLink": "Signer sur {host}",
+        "moveKey": "Déplacer cette clé vers {host}",
+        "moveKeyHint": "Votre clé actuelle continue de fonctionner. Elle n’a la protection de l’adresse de signature qu’une fois déplacée et le changement de propriétaire exécuté sur chaque Safe.",
+        "moveKeyBlocked": "Votre clé actuelle n'y est pas utilisable : remplacez-la pour continuer à signer.",
+        "keyTabHint": "La page de clé sur {host} s'ouvre dans un nouvel onglet : ce que vous avez saisi ici reste.",
+        "keyTabOpened": "Terminez sur {host} dans l'autre onglet, puis revenez : votre clé apparaîtra ici.",
+        "olderKey": "clé plus ancienne",
+        "olderKeyHint": "Créée avant l’adresse de signature. Elle fonctionne encore, et a la protection de cette adresse une fois déplacée et le changement de propriétaire exécuté."
+      },
       "relayerMissing": "Le relayeur de La Caisse n'est pas configuré : impossible de créer ou d'exécuter des Safes pour l'instant. Demandez à l'équipe de la plateforme de le mettre en place.",
       "balancesError": "Impossible de charger les soldes on-chain. Réessayez dans un instant.",
       "openInSafeWallet": "Ouvrir dans Safe'{Wallet}'",
@@ -816,6 +828,7 @@
         "price_refused": "Le prix proposé est trop éloigné du cours du marché. Réessayez plus tard.",
         "conversion_open": "Une conversion est encore en cours sur ce Safe. Terminez-la d'abord.",
         "signing_moved": "Les transactions se signent désormais sur la page de signature. Ouvrez-la depuis la transaction.",
+        "signing_key_elsewhere": "Cette clé de signature appartient à une autre adresse de signature et ne peut pas être utilisée ici. Remplacez-la par une nouvelle clé.",
         "rate_limited": "Limite atteinte. Réessayez plus tard (le nombre de nouveaux Safes est limité par jour).",
         "holderRequired": "Indiquez qui détient cette clé.",
         "holderNameTooLong": "Le nom est trop long (80 caractères max.).",
@@ -5546,6 +5559,165 @@
       "confirming": "Confirmation…",
       "wrongAccount": "Vous êtes connecté·e en tant que {email}, mais ce lien de confirmation appartient à un autre identifiant. Déconnectez-vous, puis rouvrez le lien.",
       "signOut": "Se déconnecter"
+    }
+  },
+  "signing": {
+    "meta": {
+      "title": "Page de signature — La caisse"
+    },
+    "shell": {
+      "app": "La caisse · signature",
+      "hostLine": "Vous êtes sur <b>{host}</b>",
+      "hostHint": "Les clés de signature et les signatures des caisses La caisse se font uniquement à cette adresse.",
+      "language": "Langue"
+    },
+    "home": {
+      "title": "Page de signature",
+      "body": "Sur cette page, les membres de l'équipe d'une caisse signent les transactions des Safes de leur caisse et gèrent leur clé de signature.",
+      "howTo": "Vous y arrivez depuis la page de votre caisse : ouvrez-y une transaction et choisissez Signer. Il n'y a rien à faire sur cette page seule."
+    },
+    "common": {
+      "from": "Demandé par <b>{domain}</b>",
+      "back": "Retour à {domain}",
+      "backGeneric": "Revenez à la page de votre caisse pour continuer.",
+      "retry": "Réessayer",
+      "networkTitle": "Problème de connexion",
+      "networkBody": "Le serveur n'a pas pu être joint. Vérifiez votre connexion et réessayez.",
+      "errorTitle": "Une erreur s'est produite",
+      "reload": "Cette page n'a pas pu être chargée. Rechargez-la dans un instant.",
+      "signedInAs": "Connecté en tant que <b>{email}</b>"
+    },
+    "tx": {
+      "title": "Signer la transaction n° {nonce}",
+      "titleLoading": "Signer une transaction",
+      "checking": "Vérification de la transaction dans votre navigateur…",
+      "intro": "Votre navigateur a décodé les champs bruts de cette transaction et calculé lui-même son hash. Lisez ce qu'elle fait avant de signer.",
+      "emailHint": "Un e-mail à côté d'une adresse est celui du membre de l'équipe dont la propre clé de signature donne cette adresse.",
+      "signing": "En attente de votre passkey…",
+      "cancelled": "La fenêtre de la passkey a été fermée. Rien n'a été signé. Vous pouvez signer à nouveau.",
+      "ceremonyFailed": "La passkey n'a pas signé. Réessayez.",
+      "unknownToken": "Jeton inconnu de cette page : comparez l’adresse du contrat ci-dessous avec celle que vous attendez.",
+      "blocked": {
+        "title": "Ne signez pas",
+        "server": "Les champs bruts de cette transaction ne correspondent pas à sa proposition. Personne ne peut la signer et elle ne sera pas exécutée. Sur la page de votre caisse, elle peut être rejetée ou retirée."
+      },
+      "signed": {
+        "title": "Signée",
+        "body": "Votre signature est enregistrée. La transaction est exécutée dès que suffisamment de propriétaires l'ont signée."
+      },
+      "executed": {
+        "title": "Signée et exécutée",
+        "body": "Votre signature a complété la transaction. Elle a été envoyée au réseau.",
+        "txHash": "Hash de la transaction sur le réseau",
+        "pending": "Elle est en cours d'envoi au réseau. Son hash apparaîtra sur la page de votre caisse."
+      },
+      "states": {
+        "notFound": {
+          "title": "Transaction introuvable",
+          "body": "Cette transaction n'existe pas ou vous n'y avez pas accès. Vérifiez que vous êtes connecté avec le bon compte."
+        },
+        "alreadySigned": {
+          "title": "Déjà signée",
+          "body": "Vous avez déjà signé cette transaction. Il n'y a plus rien à faire ici."
+        },
+        "notPending": {
+          "title": "N'attend plus de signatures",
+          "body": "Cette transaction a été exécutée, rejetée ou retirée, ou son Safe n'est plus actif. Il n'y a rien à signer."
+        },
+        "noKey": {
+          "title": "Aucune clé de signature sur ce Safe",
+          "body": "Aucune de vos clés de signature n'est propriétaire de ce Safe. Enregistrez une clé et demandez aux autres propriétaires de l'ajouter au Safe."
+        },
+        "keyElsewhere": {
+          "title": "Votre clé de signature ne peut pas être utilisée ici",
+          "body": "Votre clé de signature pour cette caisse appartient à une autre adresse de signature. Remplacez-la par une clé pour cette adresse ; les autres propriétaires l'échangent ensuite dans le Safe."
+        },
+        "addressMismatch": {
+          "title": "L'adresse du Safe ne correspond pas",
+          "body": "L'adresse de ce Safe ne correspond pas à celle qui a été enregistrée. Rien ne peut y être signé ni exécuté. Prévenez les autres propriétaires."
+        },
+        "keyInvalid": {
+          "title": "Votre clé de signature n'a pas passé la vérification",
+          "body": "Votre clé de signature ne correspond pas à son adresse de signataire. La signature avec cette clé est bloquée. Remplacez-la par une nouvelle clé."
+        },
+        "unavailable": {
+          "title": "Vérification impossible pour l'instant",
+          "body": "Une donnée nécessaire pour vérifier cette transaction n'a pas pu être chargée. Réessayez dans un instant."
+        }
+      },
+      "compareOwner": "Comparez cette adresse avec la personne qui détient la clé, par téléphone ou en personne, avant de signer.",
+      "memberLabel": "Membre de l’équipe : {email}",
+      "memberLabelReplaced": "Membre de l’équipe : {email} (clé remplacée)"
+    },
+    "key": {
+      "titleRegister": "Créer votre clé de signature",
+      "titleReplace": "Remplacer votre clé de signature",
+      "intro": "Votre clé de signature signe les transactions des Safes de la caisse {domain}. C'est une passkey gardée sur votre appareil ou dans votre gestionnaire de mots de passe, créée uniquement pour cela.",
+      "onlyHere": "La clé ne fonctionne qu'à cette adresse, <b>{host}</b>. Les pages de votre caisse vous envoient ici chaque fois que vous signez.",
+      "loss": "Si vous perdez cette clé de signature, cela ne peut être réparé qu’avec les autres propriétaires : eux seuls peuvent mettre une nouvelle clé dans chaque Safe.",
+      "replaceExplain": "Remplacer crée une nouvelle clé. Votre ancienne clé continue de signer jusqu'à ce que le changement de propriétaire qui la remplace par la nouvelle soit exécuté sur chaque Safe.",
+      "current": {
+        "title": "Votre clé actuelle",
+        "address": "Adresse du signataire",
+        "registered": "Enregistrée le {date}",
+        "notDeployed": "Son contrat de signataire n'est pas encore déployé.",
+        "usable": "Cette clé fonctionne à cette adresse. Ne la remplacez que si vous avez perdu l'appareil ou n'avez plus confiance en elle."
+      },
+      "oldAddress": {
+        "title": "Une clé plus ancienne",
+        "body": "Votre clé actuelle a été créée pour {rpId}. Elle continue de fonctionner ici. Elle n’a la protection de cette adresse de signature qu’une fois remplacée par une clé pour cette adresse et le changement de propriétaire exécuté sur chaque Safe."
+      },
+      "elsewhere": {
+        "title": "Votre clé actuelle ne peut pas être utilisée ici",
+        "body": "Elle a été créée pour {rpId}. Remplacez-la par une clé pour cette adresse pour pouvoir signer à nouveau."
+      },
+      "register": "Créer la clé de signature",
+      "replace": "Remplacer la clé de signature",
+      "replaceRecommended": "Remplacer par une clé pour cette adresse",
+      "waiting": "En attente de votre passkey…",
+      "cancelled": "La fenêtre de la passkey a été fermée. Aucune clé n'a été créée.",
+      "ceremonyFailed": "La passkey n'a pas pu être créée. Réessayez.",
+      "quorum": {
+        "loading": "Recherche des Safes qui dépendent de votre clé…",
+        "title": "Certains Safes manqueraient de clés",
+        "body": "Remplacer compte votre clé actuelle comme perdue. Avec les seules clés des autres propriétaires, ces Safes auraient moins de clés utilisables que de signatures nécessaires :",
+        "safe": "Safe <b>{address}</b> : {usable} utilisables sur {threshold} nécessaires",
+        "consequence": "Si les autres propriétaires ne peuvent pas atteindre le seuil, personne ne peut plus déplacer les fonds de ces Safes, pas même pour y mettre votre nouvelle clé.",
+        "confirm": "Je comprends et je veux quand même remplacer ma clé"
+      },
+      "done": {
+        "titleRegister": "Clé de signature créée",
+        "titleReplace": "Nouvelle clé de signature créée",
+        "address": "Votre adresse de signataire, l'adresse de propriétaire que les Safes indiquent pour vous :",
+        "replaceNext": "Sur chaque Safe, un propriétaire propose maintenant le changement qui remplace votre ancienne clé par celle-ci, et les autres propriétaires le signent. Tant qu’il n’est pas exécuté, votre ancienne clé compte encore comme propriétaire.",
+        "backedUp": "Votre passkey est synchronisée par votre gestionnaire de mots de passe ou votre compte : un nouvel appareil peut l'utiliser.",
+        "deviceOnly": "Cette passkey reste uniquement sur cet appareil. Si vous le perdez, il faudra les autres propriétaires pour la remplacer.",
+        "moveNext": "Sur chaque Safe, un propriétaire propose maintenant le changement qui remplace votre clé actuelle par celle-ci, et les propriétaires le signent. Votre clé actuelle compte comme propriétaire jusque-là : vous pouvez donc signer avec elle."
+      },
+      "deploy": {
+        "failedTitle": "Le contrat de signataire n'a pas pu être déployé",
+        "retry": "Déployer à nouveau",
+        "deploying": "Déploiement…"
+      },
+      "notFound": {
+        "title": "Introuvable",
+        "body": "Cette caisse n'existe pas ou vous n'en êtes pas administrateur. Vérifiez que vous êtes connecté avec le bon compte."
+      },
+      "choice": {
+        "legend": "Que voulez-vous faire ?",
+        "move": "Passer à une clé pour cette adresse",
+        "moveHint": "Votre clé actuelle fonctionne encore. Recommandé.",
+        "lost": "Remplacer une clé perdue",
+        "lostHint": "Votre clé actuelle est perdue, ou vous n’avez plus confiance en elle."
+      },
+      "moveExplain": "Vous créez une nouvelle clé pour cette adresse. Votre clé actuelle continue de signer jusqu’à ce que le changement de propriétaire soit exécuté sur chaque Safe : vous pouvez donc signer ce changement vous-même avec elle.",
+      "move": "Passer à une clé pour cette adresse",
+      "moveQuorum": {
+        "title": "Gardez votre clé actuelle jusqu’à la fin du changement",
+        "body": "Ces Safes ont encore besoin de votre clé actuelle pour atteindre leur seuil tant que le changement de propriétaire n’est pas exécuté :",
+        "safe": "Safe <b>{address}</b> : {threshold} signatures nécessaires",
+        "confirm": "Je garde ma clé actuelle et je signe avec elle le changement de propriétaire sur chaque Safe"
+      }
     }
   }
 }

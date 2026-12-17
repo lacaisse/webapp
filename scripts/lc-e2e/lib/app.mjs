@@ -82,13 +82,16 @@ export function seed(dir, env, runDir, staffPassword) {
 export async function startApp(name, dir, env, runDir, fixedPort) {
   const port = fixedPort ?? (await freePort());
   const logFile = join(runDir, `${name}.log`);
-  const proc = start(name, "npx", ["next", "start", "-p", String(port), "-H", "127.0.0.1"], { cwd: dir, env, logFile });
+  // "-H localhost": loopback only, and the name Next compares proxy.ts rewrites
+  // against (request.url says localhost). With "-H 127.0.0.1" Next 16.4.6 takes
+  // every rewrite (signing host, member pages) for an external one and answers 404.
+  const proc = start(name, "npx", ["next", "start", "-p", String(port), "-H", "localhost"], { cwd: dir, env, logFile });
   const base = `http://localhost:${port}`;
   await waitFor(
     `${name} on ${port}`,
     async () => {
       if (!proc.isRunning()) throw new Error(`${name} exited, see ${logFile}`);
-      const r = await fetch(`http://127.0.0.1:${port}/api/health`).catch(() => null);
+      const r = await fetch(`http://localhost:${port}/api/health`).catch(() => null);
       return r !== null;
     },
     { timeoutMs: 120_000, everyMs: 500 },

@@ -7,12 +7,14 @@ Gnosis** and a **scratch Postgres**. Nothing is sent to a live chain or service 
 node scripts/lc-e2e/run.mjs                    # mode "new": this checkout, fresh schema + seed
 node scripts/lc-e2e/run.mjs --mode upgrade     # the old code fills the database, then migrate + this checkout
 node scripts/lc-e2e/run.mjs --mode old-smoke   # the old code against this checkout's schema
-node scripts/lc-e2e/run.mjs --mode all         # the three, one after the other, one report
+node scripts/lc-e2e/run.mjs --mode sign        # release 2: SIGNING_HOST set, fresh database, every signature on sign.localhost
+node scripts/lc-e2e/run.mjs --mode sign-upgrade  # release 1 data (no SIGNING_HOST), then the flag on, then off again; apex lacaisse.test
+node scripts/lc-e2e/run.mjs --mode all         # the five, one after the other, one report
 ```
 
 Before a run on a fresh checkout or after a merge: `npm ci` and `npx prisma generate` (the run builds the app
 itself unless `--skip-build`). Nothing else: the harness makes its own database, chain, keys and environment.
-A full `--mode all` takes about 15 minutes (the old code is built once and cached under `/tmp/lc-e2e/cache`).
+A full `--mode all` takes about 30 minutes (the old code is built once and cached under `/tmp/lc-e2e/cache`).
 
 Options: `--only a,b` runs only these flows (and whatever they need from earlier flows: pick them in order),
 `--skip-build` reuses this checkout's `.next`, `--old-commit <rev>` (default `e41b53c`), `--headed`,
@@ -44,7 +46,11 @@ app logs.
 | CoW orderbook | `api.cow.fi` answered locally (`lib/cow.mjs`) for the app (through the egress trap, throwaway CA) and the browser (through the front proxy): quotes follow the fork's Chainlink EUR/USD feed, an order post answers the uid computed from the EIP-712 order |
 | mail | an in-memory sink speaking the Resend API (`RESEND_BASE_URL`, read by the `resend` package) |
 | the app's other egress | `NODE_USE_ENV_PROXY=1` + `HTTP(S)_PROXY` to a trap that refuses and records every non-local host. The old code has no `LOCAL_CHAIN_RPC_URL`: its fixed Alchemy URL is answered by the trap from the fork, with a throwaway CA (`NODE_EXTRA_CA_CERTS`) |
-| browser | Chrome with `--proxy-server` to a front proxy: `https://localhost` and `https://<sub>.localhost` on the default port are answered with a throwaway certificate and forwarded to `next start` (the app hands a session only to https origins on the default port); other hosts are refused and recorded. One context and one virtual WebAuthn authenticator per person |
+| browser | Chrome with `--proxy-server` to a front proxy: `https://<apex>` and `https://<sub>.<apex>` on the default port are answered with a throwaway certificate (trusted by its SPKI hash, `--ignore-certificate-errors-spki-list`) and forwarded to `next start -H localhost` (the app hands a session only to https origins on the default port); other hosts are refused and recorded. One context and one virtual WebAuthn authenticator per person (and per signing-host tab). The apex is `localhost`, or `lacaisse.test` in `sign-upgrade` |
+
+`next start` listens on `-H localhost`, not `-H 127.0.0.1`: Next 16 compares `proxy.ts` rewrites against the
+request's own host name and with 127.0.0.1 takes every rewrite (member pages, signing host) for an external one
+and answers 404.
 
 The harness builds the app's environment itself (nothing from your shell, no `.env*` file: it refuses to run
 if the checkout has one) and **refuses to start** unless the RPC, transaction service, mail and proxy URLs are
@@ -63,6 +69,44 @@ generated (and has no history on the fork), and the Citizen Pay URLs are unset.
 - `lib/cow.mjs` — the CoW orderbook stand-in and the settlement of an order on the fork (a solver added through
   the authenticator's manager, impersonated).
 - `lib/browser.mjs`, `lib/chain.mjs`, `lib/mocks.mjs`, `lib/postgres.mjs`, `lib/app.mjs`, `lib/proc.mjs` — the parts.
+
+## Signing host (release 2)
+
+`sign`: the app with `SIGNING_HOST=sign.localhost`. Every flow above that signs or registers a key follows the
+buttons the app shows to `https://sign.localhost/t/<id>` or `/key/<fundId>` (page objects `signHere`,
+`registerOnKeyPage`, `readSignPage` in `lib/pages.mjs`); the hash and fact checks read the `/t/<id>` page.
+Amounts are compared by number only (the symbol next to it is not relied on).
+
+`sign-upgrade` runs under the made-up apex `lacaisse.test` (fund `alpha.lacaisse.test`, signing host
+`sign.lacaisse.test`), so release 1 keys get rpId `lacaisse.test`, which is valid on the signing host, as in
+production. Chrome refuses rpId `localhost` on `sign.localhost`, so this mode cannot run under `localhost`.
+`Fund.domain` stays the canonical `alpha.lacaisse.eu` (`services/fund/host.ts`) and is reached at
+`alpha.<APP_DOMAIN>`. Phases on one database and port: `sign-off` (no flag), `sign-on`, `sign-off-again`.
+
+| flow (`sign-flows.mjs`) | checks |
+|---|---|
+| member-rewrites | under `next start`, the fund's `/login` is the member page once member login is on, the signing host's `/` its start page |
+| sign-safe | a fresh 2-of-3 Safe whose keys have rpId = signing host |
+| isolation-webauthn | on a fund page and on the auth host, `navigator.credentials.get` / `create` for rpId = signing host fail with SecurityError |
+| signing-host-paths | 404 for other paths and methods on the signing host (after Next's own 308 for `//` and trailing slashes); `/signing*` 404 on every host; documented headers; a fund page cannot frame it |
+| return-to | `return_to` to the signing host survives the login with its path; look-alike hosts are refused |
+| people | not a member, OPERATOR, ADMIN without a key: the documented answer at `/t/<id>` and `/key/<fundId>`, no transaction details |
+| tamper-sign-host | row changed after / before opening, seal changed, the server's answer altered in the browser (raw fields, hash, summary): blocked, passkey not asked, nothing stored or executed |
+| return-trip | the back link shows the fresh state; back / forward through the back/forward cache (enabled in these modes) |
+| create-form-key-tab | key registered in the new tab, the typed Safe name kept, the new key selectable |
+| session-isolation | cookies of one host are not a session on the other; a fund-host step-up proof does not count on the signing host |
+| step-up-sign-to-fund | a step-up proof made on the signing host (key prompt cancelled in the page) does not count on the fund host: a role change asks again |
+| owner-marks | an add-owner of an outside address: unknown mark and `owner-compare-hint` on `/t`, no team-member label |
+| token-marks | a WXDAI transfer shows its symbol and no mark; a display token not on the page's pinned list shows `unknown-token` with the "not known" message and its contract address, never the typed symbol or name |
+| sign-out | the `sign-out` link on `/t` and `/key`: auth host login with no 4xx/5xx on the way, back on the same page as another admin (`signed-in-as` names it), the old account has no session left (fund host too); the posted form on the apex home: 303, then a GET page |
+| carry-pending, stale-sign-moved, stale-register-moved, move-note, move-swap, moved-key-signs (sign-upgrade) | release 1 keys sign at `/t/<id>`; pages loaded before the switch get `signing_moved` and land on the signing host, nothing stored; one key moved, swapped on chain, signs |
+| stale-register-moved (also) | `/key` for an older key: "move" checked by default with the calm note (`key-move-quorum`), "lost" shows the warning (`key-quorum`) and clears the box (B is below ADMIN for that moment so the notes show); the key is moved with "move" |
+| move-swap (also) | `/t` labels the new key "Team member: <email>" and the removed one "(replaced key)", no unknown mark |
+| older-key-off, older-key-on, older-key-after-swap | Signers tab `older-key` badge: none with the flag off, on A, B, C with it on, gone for C after the swap; none again in off-again |
+| passkey-step-up (sign-upgrade) | K adds a login passkey on the apex account page, then answers the step-up on `/key` with it ("Confirm with a passkey") and registers a key; an assertion made on the auth host posted to the signing host's `verify-authentication` is refused (no proof, no session), the same with an assertion made on the signing host is accepted |
+| off-again (sign-upgrade) | flag off again: the moved key gets `signing_key_elsewhere`, the others sign on the fund host |
+
+`passkey-origin.mjs` (separate script, apex `lacaisse.test`) checks login passkeys on every host type.
 
 ## Flows
 

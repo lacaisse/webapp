@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Suspense } from "react";
 import { Fuel, Info } from "lucide-react";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
@@ -18,7 +19,9 @@ import {
 import { shortAddress } from "@/services/alchemy/format";
 import { requireFundRole, requireUser } from "@/services/auth/dal";
 import { requireCurrentFund } from "@/services/fund/server";
+import { signingHost } from "@/services/host/signing";
 import { explorerAddressUrl, safeWalletUrl } from "@/services/safe/config";
+import { passkeyRowRpId, rpIdCoversHost } from "@/services/safe/passkey-rp";
 import { getDisplayTokens } from "@/services/token/display-tokens";
 
 import { CreateAccountDialog } from "./create-account-dialog";
@@ -34,7 +37,9 @@ import {
   getSafes,
   getSigningPasskeyStatus,
 } from "./safes/data";
-import { SigningKeyCard } from "./safes/signing-key-card";
+import { SigningKeyCard, type MoveKey } from "./safes/signing-key-card";
+import { SigningLinksProvider } from "./safes/signing-host";
+import { signingLinksFor } from "./safes/signing-links";
 import { formatNative, isDeployedAddress, thresholdLabel } from "./safes/format";
 import { RetryDeployButton } from "./safes/retry-deploy-button";
 import { SafeAddress, SafeListAddress } from "./safes/safe-address";
@@ -85,8 +90,20 @@ async function AccountsHeader() {
     userHasPasskey(user.id),
   ]);
 
+  // Signing host on: a key registered for another rpID is recommended to move.
+  const host = signingHost();
+  let moveKey: MoveKey = "none";
+  if (host && signingPasskey) {
+    const rpId = passkeyRowRpId(
+      signingPasskey.rpId,
+      process.env.APP_DOMAIN ?? "localhost",
+      (await headers()).get("host") ?? "",
+    );
+    if (rpId !== host) moveKey = rpIdCoversHost(rpId, host) ? "works" : "blocked";
+  }
+
   return (
-    <>
+    <SigningLinksProvider links={signingLinksFor(fund.id)}>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h1 className="font-heading text-2xl font-medium">{t("title")}</h1>
@@ -141,8 +158,8 @@ async function AccountsHeader() {
         </details>
       )}
 
-      {canCreateSafe && <SigningKeyCard status={signingPasskey} hasPasskey={hasPasskey} />}
-    </>
+      {canCreateSafe && <SigningKeyCard status={signingPasskey} hasPasskey={hasPasskey} moveKey={moveKey} />}
+    </SigningLinksProvider>
   );
 }
 

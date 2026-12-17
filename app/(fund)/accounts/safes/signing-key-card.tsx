@@ -16,19 +16,29 @@ import { deploySigningPasskeyAction } from "@/services/safe/passkey-actions";
 
 import type { SigningPasskeyStatus } from "./data";
 import { SafeAddress } from "./safe-address";
+import { useSigningLinks } from "./signing-host";
 import { RegisterSigningPasskeyButton } from "./signing-passkey-dialog";
 
 // The current member's Safe signing passkey for this fund: register one,
 // see whether it is backed up, replace it after a lost device (the Safes
 // it still owns with the old key are listed — each needs a swap).
+// Signing host on and the key's rpID is another one: "works" = the signing
+// host still accepts it (a recommendation to move), "blocked" = it cannot be
+// used there at all.
+export type MoveKey = "none" | "works" | "blocked";
+
 export function SigningKeyCard({
   status,
   hasPasskey,
+  moveKey = "none",
 }: {
   status: SigningPasskeyStatus | null;
   hasPasskey: boolean;
+  moveKey?: MoveKey;
 }) {
   const t = useTranslations("fund.safes.passkey");
+  const tHost = useTranslations("fund.safes.signingHost");
+  const links = useSigningLinks();
   const format = useFormatter();
   const router = useRouter();
   const [deploying, startDeploy] = useTransition();
@@ -93,6 +103,14 @@ export function SigningKeyCard({
             </p>
             {!status.backupState && (
               <p className="text-xs text-muted-foreground">{t("deviceOnlyHint")}</p>
+            )}
+            {links && moveKey !== "none" && (
+              <p className="text-xs text-muted-foreground" data-testid="move-key-note">
+                <a href={links.keyUrl} className="font-medium underline underline-offset-2">
+                  {tHost("moveKey", { host: links.host })}
+                </a>{" "}
+                {tHost(moveKey === "works" ? "moveKeyHint" : "moveKeyBlocked", { host: links.host })}
+              </p>
             )}
             {!status.deployed && (
               <div className="flex flex-wrap items-center gap-2">

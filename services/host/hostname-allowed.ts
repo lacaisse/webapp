@@ -7,9 +7,11 @@
 //   - the apex (`APP_DOMAIN`) and the auth host (`auth.<APP_DOMAIN>`),
 //   - `<sub>.<APP_DOMAIN>` when a fund lives there (stored canonically as
 //     `<sub>.lacaisse.eu`, see services/fund/host.ts),
-//   - a registered custom fund domain (`Fund.domain`, verbatim).
+//   - a registered custom fund domain (`Fund.domain`, verbatim),
+//   - the signing host (`SIGNING_HOST`, services/host/signing.ts), only
+//     while it is set.
 //
-// Everything else is no: reserved infra subdomains (`www`, `api`, …), deeper
+// Everything else is no: reserved infra subdomains (`www`, `api`, `sign`, …), deeper
 // names under the apex, malformed input, and — on any apex but the
 // production one — the canonical `*.lacaisse.eu` form itself, which is where
 // production serves those funds, not this deployment.
@@ -21,7 +23,7 @@ import { FUND_APEX, toCanonicalFundDomain } from "@/services/fund/host";
 
 const AUTH_SUBDOMAIN = "auth";
 // Same list as proxy.ts: names that are never a fund.
-const RESERVED_LABELS = new Set(["www", "api", "admin", "app"]);
+const RESERVED_LABELS = new Set(["www", "api", "admin", "app", "sign"]);
 
 // A lower-case DNS name: labels of letters, digits and inner hyphens, at
 // most 63 characters each, 253 in all, no trailing dot. One label is allowed
@@ -43,9 +45,12 @@ export function isValidHostname(value: string): boolean {
 export function classifyHostname(
   hostname: string,
   appDomain: string,
+  /** signingHost(): the signing host when SIGNING_HOST is set, else null. */
+  signingHost: string | null = null,
 ): HostnameDecision {
   if (!isValidHostname(hostname)) return { kind: "invalid" };
   if (hostname === appDomain) return { kind: "allow" };
+  if (signingHost && hostname === signingHost) return { kind: "allow" };
   if (hostname === `${AUTH_SUBDOMAIN}.${appDomain}`) return { kind: "allow" };
 
   const apexSuffix = `.${appDomain}`;

@@ -366,6 +366,18 @@
       }
     },
     "safes": {
+      "signingHost": {
+        "signOn": "Firma en {host}",
+        "registerOn": "Registra su clave en {host}",
+        "signLink": "Firmar en {host}",
+        "moveKey": "Mover esta clave a {host}",
+        "moveKeyHint": "Su clave actual sigue funcionando. Solo tiene la protección de la dirección de firma cuando se ha trasladado y el cambio de propietario se ha ejecutado en cada Safe.",
+        "moveKeyBlocked": "Su clave actual no se puede usar allí: sustitúyala para seguir firmando.",
+        "keyTabHint": "La página de la clave en {host} se abre en una pestaña nueva, así que lo escrito aquí se conserva.",
+        "keyTabOpened": "Termine en {host} en la otra pestaña y vuelva: su clave aparecerá aquí.",
+        "olderKey": "clave más antigua",
+        "olderKeyHint": "Creada antes de la dirección de firma. Todavía funciona, y tiene la protección de esa dirección cuando se traslada y se ejecuta el cambio de propietario."
+      },
       "relayerMissing": "El relayer de La Caisse no está configurado, así que aún no se pueden crear ni ejecutar Safes. Pide al equipo de la plataforma que lo configure.",
       "balancesError": "No se pudieron cargar los saldos on-chain. Inténtalo de nuevo en un momento.",
       "openInSafeWallet": "Abrir en Safe'{Wallet}'",
@@ -794,6 +806,7 @@
         "price_refused": "El precio ofrecido se aleja demasiado del tipo de mercado. Inténtalo más tarde.",
         "conversion_open": "Hay una conversión en curso en este Safe. Termínala primero.",
         "signing_moved": "Las transacciones ahora se firman en la página de firma. Ábrela desde la transacción.",
+        "signing_key_elsewhere": "Esta clave de firma pertenece a otra dirección de firma y no se puede usar aquí. Sustitúyela por una clave nueva.",
         "rate_limited": "Límite alcanzado. Inténtalo más tarde (hay un máximo diario de Safes nuevos).",
         "holderRequired": "Indica quién tiene esta clave.",
         "holderNameTooLong": "El nombre es demasiado largo (máx. 80 caracteres).",
@@ -5318,6 +5331,165 @@
     "map": {
       "empty": "Todavía no hay ubicaciones de comercios que mostrar.",
       "loading": "Cargando el mapa…"
+    }
+  },
+  "signing": {
+    "meta": {
+      "title": "Página de firma — La caisse"
+    },
+    "shell": {
+      "app": "La caisse · firma",
+      "hostLine": "Está en <b>{host}</b>",
+      "hostHint": "Las claves de firma y las firmas de los fondos de La caisse se hacen solo en esta dirección.",
+      "language": "Idioma"
+    },
+    "home": {
+      "title": "Página de firma",
+      "body": "En esta página, los miembros del equipo de un fondo de La caisse firman las transacciones de los Safes de su fondo y gestionan su clave de firma.",
+      "howTo": "Llega aquí desde la página de su fondo: abra allí una transacción y elija Firmar. En esta página sola no hay nada que hacer."
+    },
+    "common": {
+      "from": "Solicitado por <b>{domain}</b>",
+      "back": "Volver a {domain}",
+      "backGeneric": "Vuelva a la página de su fondo para continuar.",
+      "retry": "Reintentar",
+      "networkTitle": "Problema de conexión",
+      "networkBody": "No se pudo contactar con el servidor. Compruebe su conexión e inténtelo de nuevo.",
+      "errorTitle": "Algo salió mal",
+      "reload": "No se pudo cargar esta página. Vuelva a cargarla en un momento.",
+      "signedInAs": "Sesión iniciada como <b>{email}</b>"
+    },
+    "tx": {
+      "title": "Firmar la transacción n.º {nonce}",
+      "titleLoading": "Firmar una transacción",
+      "checking": "Comprobando la transacción en su navegador…",
+      "intro": "Su navegador ha decodificado los campos sin procesar de esta transacción y ha calculado él mismo su hash. Lea lo que hace antes de firmar.",
+      "emailHint": "Un correo junto a una dirección pertenece al miembro del equipo de cuya propia clave de firma se calcula esa dirección.",
+      "signing": "Esperando su passkey…",
+      "cancelled": "Se cerró la ventana de la passkey. No se firmó nada. Puede volver a firmar.",
+      "ceremonyFailed": "La passkey no firmó. Inténtelo de nuevo.",
+      "unknownToken": "Token desconocido para esta página: compare la dirección del contrato de abajo con la que espera.",
+      "blocked": {
+        "title": "No firme",
+        "server": "Los campos sin procesar de esta transacción no coinciden con su propuesta. Nadie puede firmarla y no se ejecutará. En la página de su fondo se puede rechazar o retirar."
+      },
+      "signed": {
+        "title": "Firmada",
+        "body": "Su firma está guardada. La transacción se ejecuta cuando suficientes propietarios la hayan firmado."
+      },
+      "executed": {
+        "title": "Firmada y ejecutada",
+        "body": "Su firma completó la transacción. Se envió a la red.",
+        "txHash": "Hash de la transacción en la red",
+        "pending": "Se está enviando a la red. Su hash aparecerá en la página de su fondo."
+      },
+      "states": {
+        "notFound": {
+          "title": "Transacción no encontrada",
+          "body": "Esta transacción no existe o no tiene acceso a ella. Compruebe que ha iniciado sesión con la cuenta correcta."
+        },
+        "alreadySigned": {
+          "title": "Ya firmada",
+          "body": "Ya ha firmado esta transacción. No queda nada por hacer aquí."
+        },
+        "notPending": {
+          "title": "Ya no espera firmas",
+          "body": "Esta transacción se ejecutó, se rechazó o se retiró, o su Safe ya no está activo. No hay nada que firmar."
+        },
+        "noKey": {
+          "title": "Ninguna clave de firma en este Safe",
+          "body": "Ninguna de sus claves de firma es propietaria de este Safe. Registre una clave y pida a los demás propietarios que la añadan al Safe."
+        },
+        "keyElsewhere": {
+          "title": "Su clave de firma no se puede usar aquí",
+          "body": "Su clave de firma para este fondo pertenece a otra dirección de firma. Sustitúyala por una clave para esta dirección; después, los demás propietarios la cambian en el Safe."
+        },
+        "addressMismatch": {
+          "title": "La dirección del Safe no coincide",
+          "body": "La dirección de este Safe no coincide con la que se registró. No se puede firmar ni ejecutar nada en él. Avise a los demás propietarios."
+        },
+        "keyInvalid": {
+          "title": "Su clave de firma no superó la comprobación",
+          "body": "Su clave de firma no coincide con su dirección de firmante. Firmar con ella está bloqueado. Sustitúyala por una clave nueva."
+        },
+        "unavailable": {
+          "title": "No se pudo comprobar ahora",
+          "body": "No se pudo cargar algo necesario para comprobar esta transacción. Inténtelo de nuevo en un momento."
+        }
+      },
+      "compareOwner": "Compare esta dirección con la persona que tiene la clave, por teléfono o en persona, antes de firmar.",
+      "memberLabel": "Miembro del equipo: {email}",
+      "memberLabelReplaced": "Miembro del equipo: {email} (clave sustituida)"
+    },
+    "key": {
+      "titleRegister": "Crear su clave de firma",
+      "titleReplace": "Sustituir su clave de firma",
+      "intro": "Su clave de firma firma las transacciones de los Safes del fondo en {domain}. Es una passkey guardada en su dispositivo o en su gestor de contraseñas, creada solo para esto.",
+      "onlyHere": "La clave solo funciona en esta dirección, <b>{host}</b>. Las páginas de su fondo le envían aquí cada vez que firma.",
+      "loss": "Si pierde esta clave de firma, solo se puede arreglar con los demás propietarios: solo ellos pueden poner una clave nueva en cada Safe.",
+      "replaceExplain": "Sustituir crea una clave nueva. Su clave antigua sigue firmando hasta que se ejecute en cada Safe el cambio de propietario que la cambia por la nueva.",
+      "current": {
+        "title": "Su clave actual",
+        "address": "Dirección del firmante",
+        "registered": "Registrada el {date}",
+        "notDeployed": "Su contrato de firmante aún no está desplegado.",
+        "usable": "Esta clave funciona en esta dirección. Sustitúyala solo si perdió el dispositivo o ya no confía en ella."
+      },
+      "oldAddress": {
+        "title": "Una clave más antigua",
+        "body": "Su clave actual se creó para {rpId}. Sigue funcionando aquí. Solo tiene la protección de esta dirección de firma cuando se ha sustituido por una clave para esta dirección y el cambio de propietario se ha ejecutado en cada Safe."
+      },
+      "elsewhere": {
+        "title": "Su clave actual no se puede usar aquí",
+        "body": "Se creó para {rpId}. Sustitúyala por una clave para esta dirección para volver a firmar."
+      },
+      "register": "Crear clave de firma",
+      "replace": "Sustituir clave de firma",
+      "replaceRecommended": "Sustituir por una clave para esta dirección",
+      "waiting": "Esperando su passkey…",
+      "cancelled": "Se cerró la ventana de la passkey. No se creó ninguna clave.",
+      "ceremonyFailed": "No se pudo crear la passkey. Inténtelo de nuevo.",
+      "quorum": {
+        "loading": "Comprobando qué Safes dependen de su clave…",
+        "title": "Algunos Safes se quedarían sin claves suficientes",
+        "body": "Sustituir cuenta su clave actual como perdida. Solo con las claves de los demás propietarios, estos Safes tendrían menos claves utilizables que firmas necesarias:",
+        "safe": "Safe <b>{address}</b>: {usable} utilizables de {threshold} necesarias",
+        "consequence": "Si los demás propietarios no alcanzan el umbral, nadie podrá mover los fondos de estos Safes, ni siquiera para poner su clave nueva.",
+        "confirm": "Lo entiendo y quiero sustituir mi clave de todos modos"
+      },
+      "done": {
+        "titleRegister": "Clave de firma creada",
+        "titleReplace": "Nueva clave de firma creada",
+        "address": "Su dirección de firmante, la dirección de propietario que los Safes indican para usted:",
+        "replaceNext": "En cada Safe, un propietario propone ahora el cambio que sustituye su clave antigua por esta, y los demás propietarios lo firman. Hasta que se ejecute, su clave antigua todavía cuenta como propietaria.",
+        "backedUp": "Su passkey está sincronizada por su gestor de contraseñas o su cuenta, así que un dispositivo nuevo puede usarla.",
+        "deviceOnly": "Esta passkey se queda solo en este dispositivo. Si lo pierde, necesitará a los demás propietarios para sustituirla.",
+        "moveNext": "En cada Safe, un propietario propone ahora el cambio que sustituye su clave actual por esta, y los propietarios lo firman. Su clave actual cuenta como propietaria hasta entonces, así que puede firmar con ella."
+      },
+      "deploy": {
+        "failedTitle": "No se pudo desplegar el contrato de firmante",
+        "retry": "Desplegar de nuevo",
+        "deploying": "Desplegando…"
+      },
+      "notFound": {
+        "title": "No encontrado",
+        "body": "Este fondo no existe o usted no es uno de sus administradores. Compruebe que ha iniciado sesión con la cuenta correcta."
+      },
+      "choice": {
+        "legend": "¿Qué quiere hacer?",
+        "move": "Pasar a una clave para esta dirección",
+        "moveHint": "Su clave actual todavía funciona. Recomendado.",
+        "lost": "Sustituir una clave perdida",
+        "lostHint": "Su clave actual se ha perdido o ya no confía en ella."
+      },
+      "moveExplain": "Crea una clave nueva para esta dirección. Su clave actual sigue firmando hasta que el cambio de propietario se haya ejecutado en cada Safe, así que puede firmar ese cambio usted mismo con ella.",
+      "move": "Pasar a una clave para esta dirección",
+      "moveQuorum": {
+        "title": "Conserve su clave actual hasta terminar el cambio",
+        "body": "Estos Safes todavía necesitan su clave actual para alcanzar su umbral hasta que se ejecute el cambio de propietario:",
+        "safe": "Safe <b>{address}</b>: {threshold} firmas necesarias",
+        "confirm": "Conservo mi clave actual y firmo con ella el cambio de propietario en cada Safe"
+      }
     }
   }
 }

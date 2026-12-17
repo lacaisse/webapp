@@ -4,7 +4,7 @@
 // Nothing is sent to a live chain or service and no real key is used: see
 // scripts/lc-e2e/README.md. Usage:
 //
-//   node scripts/lc-e2e/run.mjs [--mode new|upgrade|old-smoke] [--only a,b] [--headed]
+//   node scripts/lc-e2e/run.mjs [--mode new|upgrade|old-smoke|sign|sign-upgrade|all] [--only a,b] [--headed]
 //                               [--skip-build] [--old-commit <rev>] [--fork-url <url>]
 //                               [--fork-block <n>] [--keep]
 //
@@ -35,13 +35,17 @@ import { Ui } from "./lib/pages.mjs";
 import { startPostgres } from "./lib/postgres.mjs";
 import { cleanupAll, log, onCleanup, removeOnCleanup } from "./lib/proc.mjs";
 import { Blocked, FLOWS, OLD_SMOKE, OLD_SMOKE_FLOWS, POST_UPGRADE, PRE_UPGRADE, UPGRADE_FLOWS, WXDAI } from "./flows.mjs";
+import { SIGN_FLOWS, SIGN_UPGRADE_OFF, SIGN_UPGRADE_OFF_AGAIN, SIGN_UPGRADE_ON } from "./sign-flows.mjs";
 
 const REPO = resolve(fileURLToPath(import.meta.url), "../../..");
 const ROOT = "/tmp/lc-e2e";
 const BREAD = "0xa555d5344f6FB6c65da19e403Cb4c1eC4a1a5Ee3";
+// Fund.domain is always the canonical <sub>.lacaisse.eu; the app serves it at <sub>.<APP_DOMAIN> (services/fund/host.ts).
 const FUND_DOMAIN = "alpha.lacaisse.eu";
-const FUND_HOST = "alpha.localhost";
 const COW_HOST = "api.cow.fi";
+const MODES = ["all", "new", "upgrade", "old-smoke", "sign", "sign-upgrade"];
+/** The hosts under an apex: the fund, the auth host and the signing host. */
+const hostsFor = (apex) => ({ apex, fund: `alpha.${apex}`, auth: `auth.${apex}`, sign: `sign.${apex}` });
 
 function parseArgs(argv) {
   const a = { mode: "new", only: null, headed: false, skipBuild: false, oldCommit: "e41b53c", forkUrl: FORK_URL_DEFAULT, forkBlock: null, keep: false };
@@ -58,7 +62,7 @@ function parseArgs(argv) {
     else if (k === "--keep") a.keep = true;
     else throw new Error(`unknown option ${k}`);
   }
-  if (!["all", "new", "upgrade", "old-smoke"].includes(a.mode)) throw new Error(`unknown mode ${a.mode}`);
+  if (!MODES.includes(a.mode)) throw new Error(`unknown mode ${a.mode}`);
   return a;
 }
 
@@ -118,6 +122,7 @@ function seedExtra(sql, people) {
     p.userId = uid;
     sql(`UPDATE "User" SET name = '${p.name}' WHERE id = '${uid}'`);
     const role = p.role;
+    if (!role) continue; // not a member of the fund
     if (sql(`SELECT id FROM "FundMember" WHERE "userId" = '${uid}' AND "fundId" = '${fundId}'`)) {
       sql(`UPDATE "FundMember" SET role = '${role}' WHERE "userId" = '${uid}' AND "fundId" = '${fundId}'`);
     } else {
@@ -198,7 +203,9 @@ async function main() {
   // Infrastructure.
   const pg = await startPostgres(runDir, "lc_e2e");
   const anvil = await startAnvil(runDir, { forkUrl: args.forkUrl, forkBlock: args.forkBlock });
-  const proxy = await startRpcProxy(anvil.url, { knownTokens: () => [WXDAI, BREAD] });
+  // Tokens a flow adds (sign-flows token-marks) are answered by the RPC proxy too.
+  const extraTokens = [];
+  const proxy = await startRpcProxy(anvil.url, { knownTokens: () => [WXDAI, BREAD, ...extraTokens] });
   const tx = await startTxService();
   const mail = await startMailSink();
   const alchemyHost = "gnosis-mainnet.g.alchemy.com";
@@ -208,11 +215,15 @@ async function main() {
   const relayerKey = generatePrivateKey();
   const relayer = privateKeyToAccount(relayerKey).address;
 
+  // sign-upgrade runs under an apex with a dot, so the old keys' rpId (the apex) is
+  // checked against the signing host the way it is in production (lacaisse.eu / sign.lacaisse.eu).
+  const H = hostsFor(args.mode === "sign-upgrade" ? "lacaisse.test" : "localhost");
+  const signMode = args.mode.startsWith("sign");
   const appEnv = {
     ...baseEnv,
     NODE_ENV: "production",
-    APP_DOMAIN: "localhost",
-    NEXT_PUBLIC_APP_DOMAIN: "localhost",
+    APP_DOMAIN: H.apex,
+    NEXT_PUBLIC_APP_DOMAIN: H.apex,
     BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
     APP_CRED_KEY: randomBytes(32).toString("hex"),
     DATABASE_URL: pg.url,
@@ -230,7 +241,7 @@ async function main() {
     NODE_USE_ENV_PROXY: "1",
     HTTPS_PROXY: trap.url,
     HTTP_PROXY: trap.url,
-    NO_PROXY: "localhost,.localhost,127.0.0.1",
+    NO_PROXY: `localhost,.localhost,127.0.0.1${H.apex === "localhost" ? "" : `,${H.apex},.${H.apex}`}`,
     NODE_EXTRA_CA_CERTS: certs.caFile,
   };
   await assertSafeEnv(appEnv, { pgPort: pg.port, relayerKey, anvilUrl: anvil.url });
@@ -240,7 +251,7 @@ async function main() {
   const buildEnv = { ...appEnv, NODE_ENV: undefined };
   delete buildEnv.NODE_ENV;
   const newCode = REPO;
-  const oldCode = args.mode === "new" ? null : codeAt(REPO, join(ROOT, "cache"), args.oldCommit, buildEnv, { build: true });
+  const oldCode = !["upgrade", "old-smoke"].includes(args.mode) ? null : codeAt(REPO, join(ROOT, "cache"), args.oldCommit, buildEnv, { build: true });
   if (oldCode) assertNoEnvFiles(oldCode.dir);
   if (args.skipBuild) prismaGenerate(newCode, buildEnv, join(runDir, "prisma.log"));
   else buildApp(newCode, buildEnv, join(runDir, "build.log"));
@@ -254,6 +265,14 @@ async function main() {
     // E never signs in: the role-change step-up flow changes E's role.
     E: { email: "e2e.e.alpha@example.org", name: "E2E Person E", role: "VIEWER", noLogin: true },
   };
+  if (signMode) {
+    // The signing host's answers to other people: not a member, a member below ADMIN, an admin without a key.
+    Object.assign(people, {
+      F: { email: "e2e.f.outsider@example.org", name: "E2E Person F", role: null, noLogin: true },
+      G: { email: "e2e.g.alpha@example.org", name: "E2E Person G", role: "OPERATOR", noLogin: true },
+      K: { email: "e2e.k.alpha@example.org", name: "E2E Person K", role: "ADMIN" },
+    });
+  }
 
   // Schema + seed: from the old code in `upgrade`, else from the new code.
   const schemaCode = args.mode === "upgrade" ? oldCode.dir : newCode;
@@ -262,13 +281,15 @@ async function main() {
   const fundId = seedExtra(pg.psql, people);
 
   const appTarget = { port: 0 };
+  const frontCerts = makeCerts(runDir, [H.apex, H.auth, H.fund, H.sign, COW_HOST]);
   const front = await startFrontProxy({
-    certs: makeCerts(runDir, ["localhost", "auth.localhost", FUND_HOST, COW_HOST]),
+    certs: frontCerts,
     target: () => appTarget,
     attempts: trap.attempts,
     extra: { [COW_HOST]: cow.url },
+    apex: H.apex,
   });
-  const browser = await launchChrome({ headed: args.headed, proxyUrl: front.url });
+  const browser = await launchChrome({ headed: args.headed, proxyUrl: front.url, spki: [frontCerts.spki], bfcache: signMode });
   onCleanup("chrome", () => browser.close());
   const results = [];
   const ctx = {
@@ -281,24 +302,25 @@ async function main() {
     chain: { url: anvil.url, cast: anvil.cast, read: chainReads(anvil.cast) },
     mocks: { tx, mail, cow },
     state: { stepUps: [] },
+    extraTokens,
     ui: {},
+    hosts: H,
+    // The signing host while it is switched on (set per phase), else null.
+    sign: null,
+    password,
+    browser,
+    newPerson: (email) => newPerson(browser, { email, hosts: [H.fund, H.auth, H.apex, H.sign], egress: trap.attempts, allowHosts: [COW_HOST], apex: H.apex }),
+    appPort: () => appTarget.port,
+    urls: { fund: (p) => `https://${H.fund}${p}`, auth: (p) => `https://${H.auth}${p}`, sign: (p) => `https://${H.sign}${p}`, apex: (p) => `https://${H.apex}${p}` },
   };
 
   const login = async (port) => {
     appTarget.port = port;
-    const urls = {
-      fund: (p) => `https://${FUND_HOST}${p}`,
-      auth: (p) => `https://auth.localhost${p}`,
-    };
+    const urls = ctx.urls;
     for (const [who, p] of Object.entries(people)) {
       if (p.noLogin) continue;
       if (!ctx.ui[who]) {
-        const person = await newPerson(browser, {
-          email: p.email,
-          hosts: [FUND_HOST, "auth.localhost", "localhost"],
-          egress: trap.attempts,
-          allowHosts: [COW_HOST],
-        });
+        const person = await ctx.newPerson(p.email);
         ctx.ui[who] = new Ui(person, urls, password);
         await ctx.ui[who].login();
       } else {
@@ -307,7 +329,43 @@ async function main() {
     }
   };
 
-  if (args.mode === "new") {
+  const signEnv = { ...appEnv, SIGNING_HOST: H.sign };
+  const setSign = (on) => {
+    ctx.sign = on ? H.sign : null;
+    for (const ui of Object.values(ctx.ui)) ui.signHost = ctx.sign;
+  };
+  if (args.mode === "sign") {
+    // The signing host on from the start, fresh database.
+    const app = await startApp("app-sign", newCode, signEnv, runDir);
+    ctx.appLog = app.logFile;
+    ctx.phase = "sign";
+    await login(app.port);
+    setSign(true);
+    await runFlows(ctx, [...FLOWS, ...SIGN_FLOWS], results, args.only);
+  } else if (args.mode === "sign-upgrade") {
+    // Release 1 behaviour first (no SIGNING_HOST), then the same database with it, then off again.
+    const off = await startApp("app-sign-off", newCode, appEnv, runDir);
+    ctx.appLog = off.logFile;
+    ctx.phase = "sign-off";
+    await login(off.port);
+    setSign(false);
+    await runFlows(ctx, SIGN_UPGRADE_OFF, results, args.only);
+    const port = off.port;
+    await off.stop();
+    const on = await startApp("app-sign-on", newCode, signEnv, runDir, port);
+    appTarget.port = on.port;
+    ctx.appLog = on.logFile;
+    ctx.phase = "sign-on";
+    setSign(true);
+    await runFlows(ctx, SIGN_UPGRADE_ON, results, args.only);
+    await on.stop();
+    const again = await startApp("app-sign-off-again", newCode, appEnv, runDir, port);
+    appTarget.port = again.port;
+    ctx.appLog = again.logFile;
+    ctx.phase = "sign-off-again";
+    setSign(false);
+    await runFlows(ctx, SIGN_UPGRADE_OFF_AGAIN, results, args.only);
+  } else if (args.mode === "new") {
     const app = await startApp("app-new", newCode, appEnv, runDir);
     ctx.appLog = app.logFile;
     await login(app.port);
@@ -370,7 +428,7 @@ async function main() {
   return results.some((r) => r.status === "fail") ? 1 : 0;
 }
 
-/** `--mode all`: the three modes one after the other, each on fresh infrastructure; one report. */
+/** `--mode all`: the five modes one after the other, each on fresh infrastructure; one report. */
 async function all() {
   const { spawnSync } = await import("node:child_process");
   const { readFileSync, rmSync } = await import("node:fs");
@@ -385,7 +443,7 @@ async function all() {
   mkdirSync(join(ROOT, "reports"), { recursive: true });
   const parts = [];
   let worst = 0;
-  for (const [i, mode] of ["new", "upgrade", "old-smoke"].entries()) {
+  for (const [i, mode] of ["new", "upgrade", "old-smoke", "sign", "sign-upgrade"].entries()) {
     const file = join(ROOT, "reports", `all-${stamp}-${mode}.md`);
     const extra = i > 0 && !rest.includes("--skip-build") ? ["--skip-build"] : [];
     const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--mode", mode, ...rest, ...extra], {
@@ -408,6 +466,9 @@ async function all() {
   log("combined report:", file);
   return worst;
 }
+
+// A stray rejection (e.g. in a route handler) must not skip the clean-up below.
+process.on("unhandledRejection", (e) => console.error(`unhandled rejection (ignored): ${e?.stack ?? e}`));
 
 let code = 2;
 try {

@@ -177,7 +177,53 @@ describe("signing actions", () => {
   it("prepareSigningAction scopes the core to the host's fund", async () => {
     core.prepareSigning.mockResolvedValue({ transactionId: "tx1" });
     expect(await prepareSigningAction({ transactionId: "tx1" })).toEqual({ ok: true, transactionId: "tx1" });
-    expect(core.prepareSigning).toHaveBeenCalledWith({ userId: "user1", transactionId: "tx1", fundId: "fund1" });
+    expect(core.prepareSigning).toHaveBeenCalledWith({
+      userId: "user1",
+      transactionId: "tx1",
+      fundId: "fund1",
+      expectedOrigin: "https://acme.lacaisse.eu",
+    });
+  });
+});
+
+describe("signing host on (SIGNING_HOST)", () => {
+  beforeEach(() => {
+    process.env.SIGNING_HOST = "sign.lacaisse.eu";
+  });
+
+  const moved = (url: string) => ({
+    error: "fund.safes.errors.signing_moved",
+    code: "signing_moved",
+    signingUrl: url,
+  });
+
+  it("the fund host's signing actions answer signing_moved with the transaction's page there", async () => {
+    expect(await prepareSigningAction({ transactionId: "tx1" })).toEqual(moved("https://sign.lacaisse.eu/t/tx1"));
+    expect(
+      await signTransactionWithPasskeyAction({ safeId: "safe1", transactionId: "tx1", response: ASSERTION }),
+    ).toEqual(moved("https://sign.lacaisse.eu/t/tx1"));
+    expect(core.prepareSigning).not.toHaveBeenCalled();
+    expect(core.submitSignature).not.toHaveBeenCalled();
+  });
+
+  it("registration and replacement answer signing_moved with the fund's key page there", async () => {
+    expect(await startSigningPasskeyRegistrationAction({ replace: true })).toEqual(
+      moved("https://sign.lacaisse.eu/key/fund1"),
+    );
+    expect(
+      await finishSigningPasskeyRegistrationAction({ challengeId: "a".repeat(32), response: ASSERTION }),
+    ).toEqual(moved("https://sign.lacaisse.eu/key/fund1"));
+    expect(signers.beginSigningPasskeyRegistration).not.toHaveBeenCalled();
+    expect(signers.finishSigningPasskeyRegistration).not.toHaveBeenCalled();
+    expect(stepUp.stepUpRequired).not.toHaveBeenCalled();
+  });
+
+  it("off: a signing_moved from the core is an ordinary error", async () => {
+    process.env.SIGNING_HOST = "";
+    core.submitSignature.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "signing_moved" }));
+    const res = await signTransactionWithPasskeyAction({ safeId: "safe1", transactionId: "tx1", response: ASSERTION });
+    // Off: an unexpected code is an ordinary error.
+    expect(res).not.toHaveProperty("signingUrl");
   });
 });
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash, generateKeyPairSync, sign as ecSign } from "node:crypto";
 import { getAddress, toHex, type Hex } from "viem";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -182,7 +182,7 @@ async function refusal(p: Promise<unknown>): Promise<string> {
 
 describe("prepareSigning", () => {
   it("returns the raw fields, the context and the key the Safe lists", async () => {
-    const s = await prepareSigning({ userId: "user1", transactionId: "tx1" });
+    const s = await prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN });
     expect(s.raw).toEqual(RAW);
     expect(s.summary).toEqual({ kind: "REJECTION", rejectsNonce: NONCE });
     expect(s.safeTxHash).toBe(HASH);
@@ -204,7 +204,7 @@ describe("prepareSigning", () => {
   it("refuses a settled transaction", async () => {
     for (const status of ["EXECUTED", "EXECUTING", "FAILED"]) {
       db.prisma.fundSafeTransaction.findUnique.mockResolvedValue(txRow({ status }));
-      expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("invalid_state");
+      expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("invalid_state");
     }
   });
 
@@ -212,7 +212,7 @@ describe("prepareSigning", () => {
     db.prisma.fundSafeTransaction.findUnique.mockResolvedValue(
       txRow({ safe: { ...txRow().safe, archivedAt: new Date() } }),
     );
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("invalid_state");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("invalid_state");
   });
 
   it("refuses a transaction whose fields do not match the proposal", async () => {
@@ -220,31 +220,31 @@ describe("prepareSigning", () => {
     db.prisma.fundSafeTransaction.findUnique.mockResolvedValue(
       txRow({ summary: { kind: "REJECTION", rejectsNonce: NONCE + 1 } }),
     );
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("tx_mismatch");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("tx_mismatch");
     // Fields changed, stored hash kept.
     db.prisma.fundSafeTransaction.findUnique.mockResolvedValue(txRow({ value: "1" }));
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("tx_mismatch");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("tx_mismatch");
     // Kind changed.
     db.prisma.fundSafeTransaction.findUnique.mockResolvedValue(txRow({ kind: "TOKEN_TRANSFER" }));
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("tx_mismatch");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("tx_mismatch");
     // Malformed data.
     db.prisma.fundSafeTransaction.findUnique.mockResolvedValue(txRow({ data: "0xz" }));
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("tx_mismatch");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("tx_mismatch");
   });
 
   it("refuses a transaction of another fund than the caller's scope", async () => {
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", fundId: "fund2" }))).toBe(
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN, fundId: "fund2" }))).toBe(
       "not_found",
     );
   });
 
   it("refuses a caller who is not ADMIN or OWNER of the transaction's fund", async () => {
     db.prisma.fundMember.findUnique.mockResolvedValue(null);
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("not_found");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("not_found");
     db.prisma.fundMember.findUnique.mockResolvedValue({ role: "OPERATOR" });
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("not_found");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("not_found");
     db.prisma.fundMember.findUnique.mockResolvedValue({ role: "OWNER" });
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("accepted");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("accepted");
     expect(db.prisma.fundMember.findUnique).toHaveBeenLastCalledWith({
       where: { userId_fundId: { userId: "user1", fundId: "fund1" } },
       select: { role: true },
@@ -253,7 +253,7 @@ describe("prepareSigning", () => {
 
   it("refuses when the Safe lists none of the caller's keys (foreign Safe)", async () => {
     db.prisma.fundSafeOwner.findMany.mockResolvedValue([]);
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("passkey_missing");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("passkey_missing");
   });
 
   it("refuses a key row that does not derive to its address", async () => {
@@ -261,14 +261,14 @@ describe("prepareSigning", () => {
     db.prisma.fundSafeOwner.findMany.mockResolvedValue([
       { address: key.address, passkey: signerRow(key, { publicKeyX: other.x }) },
     ]);
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("signer_mismatch");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("signer_mismatch");
   });
 
   it("refuses when the caller already signed", async () => {
     db.prisma.fundSafeTransaction.findUnique.mockResolvedValue(
       txRow({ signatures: [{ ownerAddress: key.address.toLowerCase() }] }),
     );
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("already_signed");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("already_signed");
   });
 });
 
@@ -277,7 +277,7 @@ describe("submitSignature", () => {
 
   it("stores a valid signature for the transaction's own fund", async () => {
     const res = await submitSignature({ ...base, response: assertion(key) });
-    expect(res).toEqual({ executed: false, txHash: null });
+    expect(res).toEqual({ executed: false, txHash: null, backUrl: "http://acme.lacaisse.eu:3000/accounts/safes/safe1" });
     expect(proposals.signTransactionWithPasskey).toHaveBeenCalledTimes(1);
     const call = proposals.signTransactionWithPasskey.mock.calls[0] as unknown as [
       { fundId: string; transactionId: string; userId: string; dynamicPart: Hex },
@@ -295,6 +295,21 @@ describe("submitSignature", () => {
     void newer;
     await submitSignature({ ...base, response: assertion(key) });
     expect(proposals.signTransactionWithPasskey).toHaveBeenCalledTimes(1);
+  });
+
+  it("compares the credential id and rawId with the key's, even when the signature verifies", async () => {
+    // The right key signed: only the ids say another credential.
+    expect(await refusal(submitSignature({ ...base, response: assertion(key, { credentialId: "b3RoZXI" }) }))).toBe(
+      "invalid_signature",
+    );
+    expect(
+      await refusal(submitSignature({ ...base, response: { ...assertion(key), rawId: "b3RoZXI" } })),
+    ).toBe("invalid_signature");
+    expect(await refusal(submitSignature({ ...base, response: { ...assertion(key), id: "b3RoZXI" } }))).toBe(
+      "invalid_signature",
+    );
+    expect(db.prisma.fundPasskeySigner.updateMany).not.toHaveBeenCalled();
+    expect(proposals.signTransactionWithPasskey).not.toHaveBeenCalled();
   });
 
   it("refuses an assertion made with another credential", async () => {
@@ -339,9 +354,113 @@ describe("submitSignature", () => {
 
   it("mints no step-up proof and reads no header or cookie", async () => {
     await submitSignature({ ...base, response: assertion(key) });
-    await prepareSigning({ userId: "user1", transactionId: "tx1" });
+    await prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN });
     expect(stepUp.issueRecentAuthProof).not.toHaveBeenCalled();
     expect(nextHeaders.cookies).not.toHaveBeenCalled();
     expect(nextHeaders.headers).not.toHaveBeenCalled();
+  });
+});
+
+describe("the signing host (SIGNING_HOST)", () => {
+  const SIGN_ORIGIN = "https://sign.lacaisse.eu";
+  const onSign = { userId: "user1", transactionId: "tx1", expectedOrigin: SIGN_ORIGIN };
+
+  beforeEach(() => {
+    vi.stubEnv("APP_DOMAIN", "lacaisse.eu");
+    vi.stubEnv("NODE_ENV", "production");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function ownerKey(rpId: string | null) {
+    db.prisma.fundSafeOwner.findMany.mockResolvedValue([{ address: key.address, passkey: signerRow(key, { rpId }) }]);
+  }
+
+  it("on: the fund host's origin gets signing_moved, for old and new keys", async () => {
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    for (const rpId of [null, "lacaisse.eu", "sign.lacaisse.eu"]) {
+      ownerKey(rpId);
+      expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe(
+        "signing_moved",
+      );
+      expect(await refusal(submitSignature({ ...onSign, expectedOrigin: ORIGIN, response: assertion(key) }))).toBe(
+        "signing_moved",
+      );
+    }
+    expect(proposals.signTransactionWithPasskey).not.toHaveBeenCalled();
+  });
+
+  it("on: an old key (rpID null = the apex) signs on the signing host, with no fund context", async () => {
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    ownerKey(null);
+    const s = await prepareSigning(onSign);
+    expect(s.key.rpId).toBe("lacaisse.eu");
+    expect(s.fundId).toBe("fund1");
+    expect(s.safeId).toBe("safe1");
+    expect(s.backUrl).toBe("https://acme.lacaisse.eu/accounts/safes/safe1");
+    const res = await submitSignature({ ...onSign, response: assertion(key, { origin: SIGN_ORIGIN, rpId: "lacaisse.eu" }) });
+    expect(res.backUrl).toBe("https://acme.lacaisse.eu/accounts/safes/safe1");
+    expect(proposals.signTransactionWithPasskey).toHaveBeenCalledTimes(1);
+  });
+
+  it("on: a new key (rpID = the signing host) signs there", async () => {
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    ownerKey("sign.lacaisse.eu");
+    expect((await prepareSigning(onSign)).key.rpId).toBe("sign.lacaisse.eu");
+    await submitSignature({ ...onSign, response: assertion(key, { origin: SIGN_ORIGIN, rpId: "sign.lacaisse.eu" }) });
+    expect(proposals.signTransactionWithPasskey).toHaveBeenCalledTimes(1);
+  });
+
+  it("on: an assertion made on another origin or for another rpID is refused", async () => {
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    ownerKey("sign.lacaisse.eu");
+    expect(
+      await refusal(submitSignature({ ...onSign, response: assertion(key, { origin: ORIGIN, rpId: "sign.lacaisse.eu" }) })),
+    ).toBe("invalid_signature");
+    expect(
+      await refusal(submitSignature({ ...onSign, response: assertion(key, { origin: SIGN_ORIGIN, rpId: "lacaisse.eu" }) })),
+    ).toBe("invalid_signature");
+    expect(proposals.signTransactionWithPasskey).not.toHaveBeenCalled();
+  });
+
+  it("on: a key the signing host cannot use is refused with signing_key_elsewhere", async () => {
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    ownerKey("other.lacaisse.eu");
+    expect(await refusal(prepareSigning(onSign))).toBe("signing_key_elsewhere");
+  });
+
+  it("on: membership of the transaction's fund is checked there too", async () => {
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    ownerKey(null);
+    for (const [role, want] of [[null, "not_found"], ["OPERATOR", "not_found"], ["VIEWER", "not_found"], ["ADMIN", "accepted"], ["OWNER", "accepted"]] as const) {
+      db.prisma.fundMember.findUnique.mockResolvedValue(role ? { role } : null);
+      expect(await refusal(prepareSigning(onSign)), String(role)).toBe(want);
+      if (want === "not_found") {
+        expect(
+          await refusal(submitSignature({ ...onSign, response: assertion(key, { origin: SIGN_ORIGIN, rpId: "lacaisse.eu" }) })),
+        ).toBe("not_found");
+      }
+    }
+    db.prisma.fundMember.findUnique.mockResolvedValue({ role: "ADMIN" });
+    db.prisma.fundSafeTransaction.findUnique.mockResolvedValue(txRow({ status: "EXECUTED" }));
+    expect(await refusal(prepareSigning(onSign))).toBe("invalid_state");
+    db.prisma.fundSafeTransaction.findUnique.mockResolvedValue(txRow({ value: "5" }));
+    expect(await refusal(prepareSigning(onSign))).toBe("tx_mismatch");
+  });
+
+  it("off: a key recorded for the signing host gets a clear refusal", async () => {
+    vi.stubEnv("SIGNING_HOST", "");
+    ownerKey("sign.lacaisse.eu");
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe(
+      "signing_key_elsewhere",
+    );
+    expect(await refusal(submitSignature({ ...onSign, expectedOrigin: ORIGIN, response: assertion(key) }))).toBe(
+      "signing_key_elsewhere",
+    );
+    ownerKey(null);
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe(
+      "accepted",
+    );
   });
 });

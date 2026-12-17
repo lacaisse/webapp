@@ -137,10 +137,14 @@ export function makeCerts(parent, hosts) {
   o("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key", "-out", "leaf.csr", "-subj", `/CN=${hosts[0]}`);
   writeFileSync(join(dir, "leaf.ext"), `subjectAltName=${hosts.map((h) => `DNS:${h}`).join(",")}\nextendedKeyUsage=serverAuth\n`);
   o("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out", "leaf.pem", "-days", "2", "-extfile", "leaf.ext");
+  // SPKI hash of the leaf key: Chrome takes the certificate as valid with
+  // --ignore-certificate-errors-spki-list (WebAuthn refuses pages with a certificate error).
+  run("sh", ["-c", "openssl x509 -in leaf.pem -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64 -A > leaf.spki"], { cwd: dir });
   return {
     caFile: join(dir, "ca.pem"),
     key: readFileSync(join(dir, "leaf.key")),
     cert: readFileSync(join(dir, "leaf.pem")),
+    spki: readFileSync(join(dir, "leaf.spki"), "utf8").trim(),
   };
 }
 
@@ -192,14 +196,17 @@ export async function startEgressTrap({ intercept = {}, certs = null } = {}) {
  * has (https, no port: the app refuses to hand a session to anything else).
  * Every other host is refused and recorded in `attempts`.
  */
-export async function startFrontProxy({ certs, target, attempts, extra = {} }) {
+export async function startFrontProxy({ certs, target, attempts, extra = {}, apex = "localhost" }) {
   // `extra`: other https hosts answered locally (host → local http base URL), e.g. the CoW API fake.
-  const isOurs = (host) => /^([a-z0-9-]+\.)?localhost$/.test(host) || Boolean(extra[host]);
+  // `apex`: the app's domain; the apex and its first-level subdomains go to the app.
+  const apexRe = new RegExp(`^([a-z0-9-]+\\.)?${apex.replace(/\./g, "\\.")}$`);
+  const isOurs = (host) => apexRe.test(host) || Boolean(extra[host]);
   const forward = (req, res) => {
     const host = String(req.headers.host ?? "").split(":")[0];
     const port = extra[host] ? Number(new URL(extra[host]).port) : target().port;
+    // The app listens on "localhost" (see app.mjs); an `extra` host goes to its own URL's host name.
     const up = httpRequest(
-      { host: "127.0.0.1", port, method: req.method, path: req.url, headers: req.headers },
+      { host: extra[host] ? new URL(extra[host]).hostname : "localhost", port, method: req.method, path: req.url, headers: req.headers },
       (r) => {
         res.writeHead(r.statusCode, r.rawHeaders);
         r.pipe(res);

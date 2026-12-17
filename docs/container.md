@@ -73,7 +73,7 @@ Host handling does not depend on the scheme the request arrived with. `proxy.ts`
 
 Both exist only in the image (empty 404 without `DEPLOY_TARGET=container`). Both are guarded exactly like the cron routes: `Authorization: Bearer <CRON_SECRET>` (compared in constant time), 401 on a wrong or missing bearer, 503 when `CRON_SECRET` is unset.
 
-**`GET /api/internal/hostname-allowed?hostname=<lowercase fqdn>`** (on-demand TLS). 200 for `APP_DOMAIN`, `auth.<APP_DOMAIN>`, `<sub>.<APP_DOMAIN>` of an existing fund, and a registered custom `Fund.domain`. 404 for anything else, including reserved subdomains (`www`, `api`, `admin`, `app`), deeper names, and `*.lacaisse.eu` names on a non-production apex. 400 on missing, repeated or malformed input (upper case, a port, a trailing dot). Empty bodies. One unique-index lookup on `Fund.domain`, never a listing.
+**`GET /api/internal/hostname-allowed?hostname=<lowercase fqdn>`** (on-demand TLS). 200 for `APP_DOMAIN`, `auth.<APP_DOMAIN>`, `<sub>.<APP_DOMAIN>` of an existing fund, a registered custom `Fund.domain`, and `SIGNING_HOST` while it is set. 404 for anything else, including reserved subdomains (`www`, `api`, `admin`, `app`, `sign` when no signing host is set), deeper names, and `*.lacaisse.eu` names on a non-production apex. 400 on missing, repeated or malformed input (upper case, a port, a trailing dot). Empty bodies. One unique-index lookup on `Fund.domain`, never a listing.
 
 **`POST /api/maintenance/reencrypt-app-cred`** (APP_CRED_KEY rotation, built on `scripts/lib/app-cred-rotation*.ts`, the same code as `scripts/rotate-app-cred-key.ts`). With `APP_CRED_KEY=<new>` and `APP_CRED_KEY_PREVIOUS=<old>` in the environment, each call re-encrypts at most 50 cells sealed under the previous key, in one transaction, and answers 200 `{"done": <bool>, "reencrypted": <int>, "remaining": <int>, "skippedSeals": <int>}`. Call it until `done` is true; a call after that is a no-op (`{"done":true,"reencrypted":0,"remaining":0,"skippedSeals":0}`). Other answers mean "not done, read the app's log": 409 when a cell opens with neither key (nothing is written) or changed during the write (rolled back, call again), 500 when a key is malformed. The Safe address seals (`FundSafe.addressSeal`) count as cells: each is re-sealed under the new key. A seal that matches neither key does not stop the run: it is left as it is, counted in `skippedSeals` and logged with its row id (the CLI lists the ids too), and the app keeps showing that Safe's address as differing.
 
@@ -132,6 +132,7 @@ Set by the image (do not put them in a bundle): `NODE_ENV=production`, `HOSTNAME
 | `SAFE_API_KEY` | no | yes | Safe Transaction Service |
 | `SAFE_TX_SERVICE_URL` | no | no | override of the Transaction Service base |
 | `COW_API_URL` | no | no | override of the CoW orderbook base |
+| `SIGNING_HOST` | no | no | the signing host, e.g. `sign.staging.lacaisse.eu`; unset = off (see "Signing host" below) |
 | `CSP_REPORT_ONLY` | no | no | `1` = the script policy is only reported, not enforced (a restart applies it; framing stays enforced) |
 | `GIT_COMMIT_SHA` | no | no | commit shown by the source link (Vercel uses `VERCEL_GIT_COMMIT_SHA`) |
 | `SEED_SYNTHETIC_OK` | seed only | no | must be `1` for `--seed` |
@@ -140,6 +141,18 @@ Set by the image (do not put them in a bundle): `NODE_ENV=production`, `HOSTNAME
 | `CRON_ALLOW_NONPROD` | no | no | not needed in the image |
 
 **Staging leaves unset:** `CITIZENPAY_API_BASE_URL` (Citizen Pay mock mode), `RESEND_API_KEY` and `EMAIL_FROM` (email disabled), `CITIZENPAY_BUNDLER_URL`, `ALCHEMY_API_KEY`, `SAFE_RELAYER_PRIVATE_KEY`, `SAFE_API_KEY`, `WALLET_OAUTH_CLIENT_SECRET`, `CITIZENPAY_API_AUDIENCE`, `PLATFORM_BILLING_EMAIL`, `DIRECT_URL`. It sets `SEED_SYNTHETIC_OK=1` while it uses the seed argv.
+
+## Signing host
+
+Off until `SIGNING_HOST` is set. With it, Safe signing passkeys are registered and used only on that one host, which serves nothing but the signing pages, so that script on a fund host, the auth host or a custom domain cannot use a key registered there.
+
+**Older keys.** A key registered before the switch (RP ID = the apex) keeps working, on the signing host. It has the protection of the signing host only once it has been replaced by a key for the signing host and the owner change has been executed on each Safe it owns; until then it stays bound to the apex, not to the signing host. The Safe page's Signers tab marks such owners "older key" while the host is on, so that everyone sees who still has to move.
+
+- **Name.** A host directly below `APP_DOMAIN` (it must end in `.<APP_DOMAIN>`; `auth`, `www`, `api`, `admin` and `app` are refused): `sign.lacaisse.eu` in production, `sign.staging.lacaisse.eu` on staging. Lower case, no port, no scheme. A malformed value counts as unset. `sign` is reserved as a fund name, so no fund can own it.
+- **DNS and certificate.** The name must resolve to the same edge as the apex and the fund hosts, with a certificate for exactly that name (a wildcard `*.<APP_DOMAIN>` covers it). With on-demand TLS, `GET /api/internal/hostname-allowed` answers 200 for it once the variable is set. The edge must pass the original `Host`, as for every other host.
+- **What it serves** (`services/host/signing-paths.ts`): `/`, `/t/<transactionId>`, `/key/<fundId>`, `/auth/exchange`, `/auth/logout`, `GET /api/auth/get-session`, `GET /api/auth/passkey/generate-authenticate-options`, `POST /api/auth/passkey/verify-authentication` and Next's static assets. `/recover` is routed but has no page, so it is 404. Everything else is 404 there, the platform endpoints included: call `/api/health*`, `/api/internal/*` and `/api/maintenance/*` with another `Host`. Its own CSP (`default-src 'none'`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `Referrer-Policy: no-referrer`. It publishes no `/.well-known/webauthn`.
+- **Login** is the normal hand-off: the auth host accepts the signing host as `return_to` and sends a one-time code to its `/auth/exchange`; the session and step-up proof there belong to that host only.
+- **Never unset or change it once a signing key was registered with it.** New keys get the signing host as their WebAuthn RP ID (`FundPasskeySigner.rpId`); such a key works on that exact name only. Unset the variable or point it at another name and those keys can no longer sign anywhere in the app (they are refused with "signing_key_elsewhere"); their owners would have to replace them, which needs enough other owners' signatures to reach the threshold. If too few owners have a key outside the signing host, such as a hardware wallet, nobody can move the Safe's funds until the old name is back: keep such owners on every Safe with real funds. Older keys (RP ID = the apex) keep working on the signing host and, if it is unset again, on the fund hosts.
 
 ## Local run
 

@@ -46,6 +46,7 @@ import type { QuorumRisk } from "@/services/safe/passkey-signers";
 
 import { canReplaceKey } from "./owner-forms";
 import { SafeAddress } from "./safe-address";
+import { followSigningMoved, useSigningLinks } from "./signing-host";
 
 export type RegisteredPasskey = {
   address: string;
@@ -86,6 +87,7 @@ export function SigningPasskeyDialog({
   const [doneAsReplace, setDoneAsReplace] = useState(false);
   const replace = result ? doneAsReplace : replaceProp;
   const stepUp = useStepUp(hasPasskey);
+  const links = useSigningLinks();
   // Replacing: the Safes that would be short of working keys, and the
   // confirmation that goes with them. Null while they are being read.
   const [risks, setRisks] = useState<QuorumRisk[] | null>(null);
@@ -118,6 +120,8 @@ export function SigningPasskeyDialog({
         replace,
         acknowledgeQuorum: Boolean(replace && risks?.length && confirmed),
       });
+      // A page opened before the signing host was switched on.
+      if (followSigningMoved(start, links)) return;
       if (stepUp.check(start, onRegister)) return;
       if ("code" in start && start.code === "replace_below_quorum") {
         setRisks(start.risks);
@@ -139,6 +143,7 @@ export function SigningPasskeyDialog({
         challengeId: start.challengeId,
         response,
       });
+      if (followSigningMoved(finish, links)) return;
       if ("error" in finish) {
         setError(finish.error);
         return;
@@ -315,6 +320,8 @@ export function RegisterSigningPasskeyButton({
   size = "sm",
   variant = "default",
   label,
+  newTab = false,
+  onOpened,
 }: {
   replace: boolean;
   hasPasskey: boolean;
@@ -322,9 +329,35 @@ export function RegisterSigningPasskeyButton({
   size?: "xs" | "sm" | "default";
   variant?: "default" | "outline" | "ghost";
   label?: string;
+  // Signing host on: open its key page in a new tab instead of leaving this
+  // one (a form being filled in); `onOpened` runs when the link is used.
+  newTab?: boolean;
+  onOpened?: () => void;
 }) {
   const t = useTranslations("fund.safes.passkey");
   const [open, setOpen] = useState(false);
+  const links = useSigningLinks();
+  // Signing host on: the key is registered or replaced there.
+  if (links) {
+    return (
+      <Button
+        nativeButton={false}
+        size={size}
+        variant={variant}
+        render={
+          <a
+            href={links.keyUrl}
+            data-testid="key-on-host"
+            {...(newTab ? { target: "_blank", rel: "noopener" } : {})}
+            onClick={onOpened}
+          />
+        }
+      >
+        <Fingerprint className="size-4" />
+        {label ?? (replace ? t("replaceTrigger") : t("registerTrigger"))}
+      </Button>
+    );
+  }
   return (
     <>
       <Button type="button" size={size} variant={variant} onClick={() => setOpen(true)}>
