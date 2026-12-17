@@ -209,6 +209,7 @@ export type SafeSignatureView = {
   source: FundSafeSignatureSource;
   signedAt: string;
   userName: string | null; // who clicked Sign (LACAISSE)
+  userId: string | null; // the same person's id (null: signed outside La Caisse)
 };
 
 export type SafeTxView = {
@@ -484,6 +485,7 @@ export const getSafe = cache(
         source: s.source,
         signedAt: s.signedAt.toISOString(),
         userName: s.user ? userDisplayName(s.user) : null,
+        userId: s.userId ?? null,
       })),
       ...checked[i]!,
     }));

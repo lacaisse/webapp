@@ -43,6 +43,7 @@ import {
 } from "./passkey-signers";
 import { proveSafeAddress, requireSafeAddressNotDiffering } from "./safe-address";
 import { txContextFor } from "./verify/context";
+import { withdrawRight, type WithdrawRight } from "./withdraw-rule";
 import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "./verify/context-rule";
 import { checkSafeTx, type RawSafeTx, type TxCheck, type TxContext, type TxMismatch } from "./verify/types";
 import { onConversionProposalGone, onConversionTxExecuted } from "@/services/convert/progress";
@@ -1511,6 +1512,61 @@ export async function proposeRejection(a: {
  * can still gather signatures for it there, so the dialog says so and the
  * rejection flow remains the way to kill a nonce for good (review S9).
  */
+/**
+ * The acting user's right to withdraw this proposal (services/safe/
+ * withdraw-rule.ts); throws not_owner when they have none.
+ */
+export async function withdrawRightFor(a: {
+  fundId: string;
+  safeId: string;
+  transactionId: string;
+  userId: string;
+  isFundOwner: boolean;
+}): Promise<WithdrawRight> {
+  const { right } = await loadWithdrawable(a);
+  return right;
+}
+
+async function loadWithdrawable(a: {
+  fundId: string;
+  safeId: string;
+  transactionId: string;
+  userId: string;
+  isFundOwner: boolean;
+}) {
+  const safe = await loadActiveSafe(a.fundId, a.safeId);
+  const tx = await prisma.fundSafeTransaction.findFirst({
+    where: { id: a.transactionId, safeId: safe.id, safe: { fundId: a.fundId } },
+    include: { signatures: { select: { userId: true } } },
+  });
+  if (!tx) throw new SafeError("not_found", "Transaction not found");
+  if (tx.status !== "PENDING" && tx.status !== "FAILED") {
+    throw new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
+  }
+  const isSafeOwner = await requireActingOwner(a.fundId, a.userId, safe.owners).then(
+    () => true,
+    () => false,
+  );
+  const right = withdrawRight({
+    userId: a.userId,
+    proposerId: tx.proposedById,
+    isSafeOwner,
+    isFundOwner: a.isFundOwner,
+    signerUserIds: tx.signatures.map((s) => s.userId ?? null),
+  });
+  if (!right) {
+    throw new SafeError(
+      "not_owner",
+      "Only the proposer, an owner of the Safe, or a fund owner before anyone else signed can withdraw it",
+    );
+  }
+  return { safe, tx, right };
+}
+
+/**
+ * Delete an open proposal. Who may: withdraw-rule.ts (the caller asks for
+ * step-up first when the rule says so).
+ */
 export async function withdrawProposal(a: {
   fundId: string;
   safeId: string;
@@ -1518,18 +1574,7 @@ export async function withdrawProposal(a: {
   userId: string;
   isFundOwner: boolean;
 }): Promise<{ mirrored: boolean }> {
-  const safe = await loadActiveSafe(a.fundId, a.safeId);
-  const tx = await prisma.fundSafeTransaction.findFirst({
-    where: { id: a.transactionId, safeId: safe.id, safe: { fundId: a.fundId } },
-    select: { id: true, status: true, proposedById: true, kind: true, conversionId: true },
-  });
-  if (!tx) throw new SafeError("not_found", "Transaction not found");
-  if (tx.status !== "PENDING" && tx.status !== "FAILED") {
-    throw new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
-  }
-  if (tx.proposedById !== a.userId && !a.isFundOwner) {
-    throw new SafeError("not_owner", "Only the proposer or a fund owner can withdraw it");
-  }
+  const { safe, tx } = await loadWithdrawable(a);
   const res = await prisma.fundSafeTransaction.deleteMany({
     where: {
       id: tx.id,
