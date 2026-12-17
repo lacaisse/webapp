@@ -51,6 +51,11 @@ import {
   sameAddress,
   type SafeCall,
 } from "@/services/safe/safe-tx";
+import {
+  EMPTY_CODE_HASH,
+  SAFE_PROXY_RUNTIME_CODE_HASH,
+  freshSafeStorageRoot,
+} from "@/services/safe/storage-root";
 import { SafeError, isSafeError, type SafeTx } from "@/services/safe/types";
 
 // Chain I/O of a Celo activation (activation.ts drives it). The batch is not
@@ -272,9 +277,9 @@ export function codeKind(code: Hex | undefined | null): CodeKind {
 }
 
 /** The code kind of `address` on `chainId`, read from the chain. */
-export async function ownerCodeKind(chainId: number, address: Address): Promise<CodeKind> {
+export async function ownerCodeKind(chainId: number, address: Address, blockNumber?: bigint): Promise<CodeKind> {
   try {
-    return codeKind(await publicClientFor(chainId).getCode({ address: getAddress(address) }));
+    return codeKind(await publicClientFor(chainId).getCode({ address: getAddress(address), ...(blockNumber !== undefined ? { blockNumber } : {}) }));
   } catch (e) {
     if (isSafeError(e)) throw e;
     throw new SafeError("relayer_failed", `Code read failed: ${message(e)}`);
@@ -597,6 +602,13 @@ function sameSafeTxFields(a: SafeTx, b: SafeTx): boolean {
  * here). `intended` is our owner update, null for one click (then any
  * execution means taken). The history must contain the creation
  * (SafeSetup), or it is incomplete.
+ *
+ * Known limitation (L5, not handled on purpose): only the CURRENT update
+ * counts as ours. If an earlier update's signatures became public (our batch
+ * reverted on chain), the signers then changed and someone ran that older
+ * update first, the address shows as taken for good, although no foreign
+ * code ran. Accepting older updates would widen what we trust for a very
+ * unlikely way of being blocked.
  */
 export function classifyCeloHistory(a: { logs: HistoryLog[]; intended: SafeTx | null }): HistoryVerdict {
   if (a.logs.some((l) => l.blockNumber === null || l.logIndex === null)) {
@@ -708,12 +720,13 @@ export async function readBroadcast(
 // Log reading. Ranges an RPC refuses are split; the whole history is read or
 // none of it counts.
 const MAX_LOG_REQUESTS = 400;
+// Kept only once the SafeSetup event was found in that block (a lagging node
+// or a reorg could give a block that is too late).
 const creationBlocks = new Map<string, bigint>();
 
 /** The first block at whose end `address` has code (binary search on historical getCode); null if that cannot be read. */
 async function creationBlock(chainId: number, address: Address, head: bigint): Promise<bigint | null> {
-  const key = `${chainId}:${address.toLowerCase()}`;
-  const cached = creationBlocks.get(key);
+  const cached = creationBlocks.get(`${chainId}:${address.toLowerCase()}`);
   if (cached !== undefined) return cached;
   const client = publicClientFor(chainId);
   let lo = BigInt(0);
@@ -728,22 +741,68 @@ async function creationBlock(chainId: number, address: Address, head: bigint): P
   } catch {
     return null;
   }
-  creationBlocks.set(key, lo);
   return lo;
 }
 
+/** The head block of `chainId`: every read of one decision refers to it. */
+export async function headBlock(chainId: number): Promise<bigint> {
+  try {
+    return await publicClientFor(chainId).getBlockNumber();
+  } catch (e) {
+    throw new SafeError("relayer_failed", `Block number read failed: ${message(e)}`);
+  }
+}
+
+export type StorageProof = "absent" | "fresh" | "used" | "unavailable";
+
 /**
- * Every log of `address` from its creation (or block 0) to the current head.
- * Throws relayer_failed when any part cannot be read: never a partial answer.
+ * "fresh" by storage root: one eth_getProof(address, []) at `blockNumber`.
+ * The account must hold SafeProxy 1.4.1's runtime code and its storageHash
+ * must be the root of exactly the founding setup's storage (storage-root.ts),
+ * which a hidden module, an approved hash, a nonce written back or any other
+ * write would change. No code: "absent". Code, but another root or code:
+ * "used" (never fresh; the logs decide between ours and taken).
+ * "unavailable": the node does not answer eth_getProof (the caller falls
+ * back to the log rule).
  */
-export async function readSafeHistory(chainId: number, address: Address): Promise<HistoryLog[]> {
+export async function proveFoundingStorage(a: {
+  chainId: number;
+  address: Address;
+  founding: OwnerSet;
+  blockNumber: bigint;
+}): Promise<StorageProof> {
+  let proof: { codeHash: Hex; storageHash: Hex };
+  try {
+    proof = await publicClientFor(a.chainId).getProof({ address: getAddress(a.address), storageKeys: [], blockNumber: a.blockNumber });
+  } catch (e) {
+    console.warn("[safe-celo] eth_getProof not answered, using the log rule", message(e));
+    return "unavailable";
+  }
+  const codeHash = proof.codeHash.toLowerCase();
+  if (codeHash === EMPTY_CODE_HASH) return "absent";
+  if (codeHash !== SAFE_PROXY_RUNTIME_CODE_HASH) return "used";
+  const c = safeContractsFor(a.chainId);
+  const fresh = freshSafeStorageRoot({
+    singleton: c.singleton,
+    owners: a.founding.owners,
+    threshold: a.founding.threshold,
+    fallbackHandler: c.fallbackHandler,
+  });
+  return proof.storageHash.toLowerCase() === fresh.toLowerCase() ? "fresh" : "used";
+}
+
+export async function readSafeHistory(
+  chainId: number,
+  address: Address,
+  range: { toBlock?: bigint; fromBlock?: bigint } = {},
+): Promise<HistoryLog[]> {
   const client = publicClientFor(chainId);
   const safe = getAddress(address);
   let requests = 0;
   const incomplete = (why: string) => new SafeError("relayer_failed", `Celo history not readable completely: ${why}`);
   try {
-    const head = await client.getBlockNumber();
-    const from = (await creationBlock(chainId, safe, head)) ?? BigInt(0);
+    const head = range.toBlock ?? (await client.getBlockNumber());
+    const from = range.fromBlock ?? (await creationBlock(chainId, safe, head)) ?? BigInt(0);
     const out: HistoryLog[] = [];
     const queue: [bigint, bigint][] = [[from, head]];
     while (queue.length > 0) {
@@ -764,6 +823,10 @@ export async function readSafeHistory(chainId: number, address: Address): Promis
         if (requests + parts.length > MAX_LOG_REQUESTS) throw incomplete("range too large for this node");
         queue.unshift(...parts);
       }
+    }
+    if (range.fromBlock === undefined && from > BigInt(0)) {
+      const setupAt = out.some((l) => l.blockNumber === from && l.topics[0]?.toLowerCase() === SAFE_SETUP.toLowerCase());
+      if (setupAt) creationBlocks.set(`${chainId}:${safe.toLowerCase()}`, from);
     }
     return out;
   } catch (e) {

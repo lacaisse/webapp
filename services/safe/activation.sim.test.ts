@@ -373,17 +373,43 @@ describe.skipIf(!RUN)("Celo address taken before us (state override, eth_call on
     expect(ar.classifyCeloHistory({ logs, intended: null })).toMatchObject({ kind: "taken" });
   }, 60_000);
 
-  it("reads a real Safe's whole log history from its creation (read-only getLogs, split to the node's range limit)", async () => {
+  // Fixed blocks only, so these do not age: forno keeps the archive state.
+  const PROOF_BLOCK = BigInt(85564559);
+  const REAL = [
+    { address: "0xb34bacf9662a2ac2b7874a66e22d8b0ecb5dfe33", owners: ["0x0C5ab028280E4E9a238e50A8B6659aEc5A032A6b", "0x73a8766b4aA24d9254230731A409A2f256b3e0E4", "0xd9Db449aa2aa6d5815702D48b952b0E9c18BC51D"], threshold: 3, expected: "fresh" },
+    { address: "0x0fb897f2d90a3b9db7630c42ccf877bd13511870", owners: ["0x891214fB2aA8C9453C699fc9509EEfF9E4Fa78DD", "0xa2F6a6AAEF18aA7cAB8E9D7493d96310B4FF3Db7", "0x5905F05C13E6B39d1374736F1d3dD3272483b9cf"], threshold: 2, expected: "fresh" },
+    { address: "0x8e6eb97a4a2318346508b1eed4c9e73716f47c34", owners: ["0xF3Ad97364bcCC3eA0582Ede58C363888f8C4ec85", "0xe124a98F01A724A027CB10cd4466d8Cc3E2B4520", "0x1D44ef93B1EF7b02bA26d4c12569616C90d69266"], threshold: 2, expected: "fresh" },
+    { address: "0xac3092b8470ba8e8a97147911bdd1d1ea7f9cca7", owners: ["0x0DB254712f61ceE38aC57A24E398c75de354AEe4"], threshold: 1, expected: "used" },
+    { address: "0x63887d89b21fd25a341d77f818e2682011c28eb3", owners: ["0x0DB254712f61ceE38aC57A24E398c75de354AEe4"], threshold: 1, expected: "used" },
+  ] as const;
+
+  it("storage proof on real Celo Safes at a fixed block: unused ones fresh, used ones not, no code absent", async () => {
     const ar = await import("./activation-relayer");
-    const safe = getAddress("0x955eC27b8A07A6f809B4011031B1916f809aE882"); // a Safe 1.4.1 created on Celo at block 85561923
-    const logs = await ar.readSafeHistory(CELO, safe);
+    for (const x of REAL) {
+      const got = await ar.proveFoundingStorage({
+        chainId: CELO,
+        address: getAddress(x.address),
+        founding: { owners: x.owners.map((o) => getAddress(o)), threshold: x.threshold },
+        blockNumber: PROOF_BLOCK,
+      });
+      expect([x.address, got]).toEqual([x.address, x.expected]);
+    }
+    // the first unused one before it existed
+    const [first] = REAL;
+    expect(await ar.proveFoundingStorage({
+      chainId: CELO, address: getAddress(first.address), founding: { owners: first.owners.map((o) => getAddress(o)), threshold: 3 }, blockNumber: BigInt(85000000),
+    })).toBe("absent");
+  }, 120_000);
+
+  it("reads a real Safe's log history over a fixed range from its creation (split to the node's range limit)", async () => {
+    const ar = await import("./activation-relayer");
+    const safe = getAddress("0xb34bacf9662a2ac2b7874a66e22d8b0ecb5dfe33"); // created at block 85122941, unused
+    const logs = await ar.readSafeHistory(CELO, safe, { toBlock: BigInt(85122941 + 12000) }); // > 5000 blocks: split
     expect(logs.length).toBeGreaterThan(0);
-    const first = [...logs].sort((x, y) => (x.blockNumber! < y.blockNumber! ? -1 : x.blockNumber! > y.blockNumber! ? 1 : x.logIndex! - y.logIndex!))[0];
-    expect(first.topics[0]).toBe(toEventSelector(ar.SAFE_L2_EVENTS[0]));
-    expect(first.blockNumber).toBe(BigInt(85561923));
-    const verdict = ar.classifyCeloHistory({ logs, intended: null });
-    expect(verdict.kind).not.toBe("incomplete");
-    console.info("[sim] real Safe history:", logs.length, "logs, verdict", verdict.kind);
-  }, 600_000);
+    const sorted = [...logs].sort((x, y) => (x.blockNumber! < y.blockNumber! ? -1 : x.blockNumber! > y.blockNumber! ? 1 : x.logIndex! - y.logIndex!));
+    expect(sorted[0].topics[0]).toBe(toEventSelector(ar.SAFE_L2_EVENTS[0]));
+    expect(sorted[0].blockNumber).toBe(BigInt(85122941));
+    expect(ar.classifyCeloHistory({ logs, intended: null })).toEqual({ kind: "fresh" });
+  }, 120_000);
 });
 

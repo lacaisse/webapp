@@ -22,8 +22,10 @@ import {
   classifyCeloHistory,
   decodeSetupOwners,
   foundingInitializer,
+  headBlock,
   predictFoundingAddress,
   prepareActivationSend,
+  proveFoundingStorage,
   proxyCreationCode,
   readActivationChainState,
   isOurActivationCalldata,
@@ -36,6 +38,7 @@ import {
   signersToCreate,
   simulateActivationBatch,
   type ActivationBatch,
+  type HistoryVerdict,
   type SignerKey,
 } from "@/services/safe/activation-relayer";
 import { CELO_CHAIN_ID, GNOSIS_CHAIN_ID } from "@/services/safe/config";
@@ -86,7 +89,10 @@ import { SafeError, isSafeError, type Address, type Hex, type SafeTx, type SafeT
 //        on the status, plus one send of the Gnosis row's budget (5, kept
 //        across Cancel and Start again)
 //   DEPLOYING: signed locally, hash stored, then sent. A clear refusal
-//        releases; an unclear answer keeps the claim and the hash decides.
+//        releases and gives the send back to the budget (nothing left); an
+//        unclear answer keeps the claim and the hash decides.
+//   DEPLOYING --ours, but a passkey owner's contract missing--> ACTIVATING
+//        (the next attempt sends the contract, then finishes)
 //   DEPLOYING --mined and proven ours (P1/P2)--> ACTIVE
 //   DEPLOYING --reverted / unknown, chain shows nothing of ours--> ACTIVATING
 //        with errorMessage, update back to PENDING (same db transaction)
@@ -892,7 +898,11 @@ function isCode(code: string): code is SafeError["code"] {
 //   P1 our own broadcast is mined with success and, read back by its hash, is
 //      our batch with createProxyWithNonce of the founding setup (and our
 //      update when signers changed);
-//   P2 the address's complete log history: no execution at all (fresh), or
+//   fresh: first and above all by storage root (eth_getProof: the founding
+//      setup's exact storage, so nothing ran there); checked again right
+//      before our update is sent to an existing proxy;
+//   P2 the address's complete log history: no execution at all (fresh, only
+//      on a node without eth_getProof), or
 //      the first execution is exactly our update at nonce 0 (ours, sent by
 //      anyone). Anything else is "taken", for good. A history that cannot be
 //      read completely is "cannot verify": relayer_failed, nothing changes.
@@ -916,8 +926,40 @@ function storedUpdate(primary: Primary, tx: ActivationTx | null): SafeTx | null 
   return safeTx;
 }
 
+// A used address's log verdict, kept a few minutes: "taken" and "ours" never
+// change (logs are never removed), so the panel and the cron need not scan
+// again. "fresh" is never kept: the storage proof decides it each time.
+const HISTORY_CACHE_MS = 5 * 60 * 1000;
+const historyCache = new Map<string, { at: number; verdict: HistoryVerdict }>();
+
+/** For tests. */
+export function clearCeloVerdictCache(): void {
+  historyCache.clear();
+}
+
+async function usedAddressHistory(safeAddress: Address, intended: SafeTx | null, blockNumber: bigint): Promise<HistoryVerdict> {
+  const key = `${safeAddress.toLowerCase()}:${intended ? safeTxHash({ chainId: CELO_CHAIN_ID, safeAddress, tx: intended }) : "none"}`;
+  const hit = historyCache.get(key);
+  if (hit && Date.now() - hit.at < HISTORY_CACHE_MS) return hit.verdict;
+  const verdict = classifyCeloHistory({
+    logs: await readSafeHistory(CELO_CHAIN_ID, safeAddress, { toBlock: blockNumber }),
+    intended,
+  });
+  if (verdict.kind === "taken" || verdict.kind === "ours") historyCache.set(key, { at: Date.now(), verdict });
+  return verdict;
+}
+
 /**
- * Proofs P1 and P2 for the Celo address. `ourHash`: our last broadcast;
+ * Whose Safe is at the Celo address. All reads refer to one block, the head
+ * when it starts:
+ *  1. eth_getProof (activation-relayer proveFoundingStorage): no code =
+ *     absent; SafeProxy code with exactly the founding setup's storage root =
+ *     fresh, whatever its age, no log scan. Any other root is never fresh.
+ *  2. Used: P1 (our own broadcast `ourHash`, its calldata read back), then P2
+ *     (the logs up to that block: ours or taken; "no execution" with a
+ *     changed root cannot be explained: cannot verify).
+ *  3. A node without eth_getProof: the log rule alone (absent by getCode,
+ *     P1, P2; "fresh" only if the state also shows the founding setup).
  * `updateHash`: where the update was recorded as sent. Throws relayer_failed
  * when the answer cannot be known now (try again later).
  */
@@ -929,7 +971,13 @@ async function celoVerdict(a: {
   updateHash: string | null;
 }): Promise<Verdict> {
   const safeAddress = getAddress(a.primary.address);
-  if ((await ownerCodeKind(CELO_CHAIN_ID, safeAddress)) === "none") return { kind: "absent" };
+  const blockNumber = await headBlock(CELO_CHAIN_ID);
+  const storage = await proveFoundingStorage({ chainId: CELO_CHAIN_ID, address: safeAddress, founding: a.founding, blockNumber });
+  if (storage === "absent") return { kind: "absent" };
+  if (storage === "fresh") return { kind: "fresh" };
+  if (storage === "unavailable" && (await ownerCodeKind(CELO_CHAIN_ID, safeAddress, blockNumber)) === "none") {
+    return { kind: "absent" };
+  }
   const relayer = relayerAddress();
   if (a.ourHash && HASH_RE.test(a.ourHash) && relayer) {
     const b = await readBroadcast(CELO_CHAIN_ID, a.ourHash as Hex);
@@ -949,7 +997,7 @@ async function celoVerdict(a: {
       return { kind: "ours", txHash: a.ourHash as Hex, by: "relayer" };
     }
   }
-  const verdict = classifyCeloHistory({ logs: await readSafeHistory(CELO_CHAIN_ID, safeAddress), intended: a.intended });
+  const verdict = await usedAddressHistory(safeAddress, a.intended, blockNumber);
   if (verdict.kind === "incomplete") throw new SafeError("relayer_failed", `Celo history incomplete: ${verdict.reason}`);
   if (verdict.kind === "taken") {
     console.warn("[safe-celo] address taken on Celo", a.primary.id, verdict.reason);
@@ -959,8 +1007,10 @@ async function celoVerdict(a: {
     const mine = [a.ourHash, a.updateHash].some((h) => h && h.toLowerCase() === verdict.txHash.toLowerCase());
     return { kind: "ours", txHash: verdict.txHash, by: mine ? "relayer" : "external" };
   }
-  // Fresh: the state must agree (founding signers in order, nonce 0), or the
-  // history we were given is not the whole story.
+  // No execution in the logs.
+  if (storage === "used") throw new SafeError("relayer_failed", "Celo storage changed without a logged execution");
+  // No proof from this node: the state must agree (founding signers in
+  // order, nonce 0), or the history we were given is not the whole story.
   const state = await readActivationChainState(CELO_CHAIN_ID, safeAddress);
   const asFounded =
     state.deployed &&
@@ -1046,16 +1096,49 @@ async function settleClaim(primary: Primary, row: CeloRow): Promise<DeployOutcom
     if (outcome === "pending") return { outcome: "deploying" };
     const founding = await foundingOf(primary);
     const tx = await loadActivationTx(row.id);
-    if (outcome === "success") return finish(primary, row, founding, tx);
+    if (outcome === "success") return finishOrRelease(primary, row, founding, tx);
     if (outcome === "reverted") code = "tx_reverted";
     const verdict = await celoVerdict({
       primary, founding, intended: storedUpdate(primary, tx), ourHash: row.deployTxHash, updateHash: tx?.txHash ?? null,
     });
-    if (verdict.kind === "ours") return finish(primary, row, founding, tx);
+    if (verdict.kind === "ours") return finishOrRelease(primary, row, founding, tx);
     if (verdict.kind === "taken") throw await markTaken(row.id);
   }
-  if (!(await release(row.id, code, row.updatedAt))) return { outcome: "deploying" };
+  // No hash: the claim died before signing, nothing was sent: the attempt
+  // goes back to the budget.
+  const refund = row.deployTxHash ? null : primary;
+  if (!(await release(row.id, code, row.updatedAt, refund))) return { outcome: "deploying" };
   return null;
+}
+
+/**
+ * Ours on chain. If a passkey owner's signer contract is missing there
+ * (someone ran our update without it: addOwner needs no code), finishing
+ * would fail for ever: release the claim instead (null), and the next
+ * attempt sends the missing contracts and then finishes.
+ */
+async function finishOrRelease(
+  primary: Primary,
+  row: CeloRow,
+  founding: OwnerSet,
+  tx: ActivationTx | null,
+): Promise<DeployOutcome | null> {
+  if (await ownerContractMissing(primary)) {
+    console.warn("[safe-celo] ours on Celo, a signer contract missing: released to create it", primary.id);
+    if (!(await release(row.id, null, row.updatedAt))) return { outcome: "deploying" };
+    return null;
+  }
+  return finish(primary, row, founding, tx);
+}
+
+async function ownerContractMissing(primary: Primary): Promise<boolean> {
+  const state = await readActivationChainState(CELO_CHAIN_ID, getAddress(primary.address));
+  if (!state.deployed) return false;
+  const dir = await ownerDirectory(primary.fundId, primary.id, state.owners);
+  for (const owner of state.owners) {
+    if (describeOwner(dir, owner).passkey && !(await hasContractCode(CELO_CHAIN_ID, owner))) return true;
+  }
+  return false;
 }
 
 async function attempt(primary: Primary, row: CeloRow): Promise<DeployOutcome> {
@@ -1209,6 +1292,19 @@ async function send(
     else if (!sameOwnerSet(await gnosisToday(primary), today)) {
       throw new SafeError("activation_stale", "The signers changed on Gnosis");
     }
+    if (!batch.createProxy && batch.exec) {
+      // Our update goes to an existing proxy: it must still be untouched
+      // (a hidden module or a nonce written back changes its storage root).
+      const storage = await proveFoundingStorage({
+        chainId: CELO_CHAIN_ID,
+        address: batch.safeAddress,
+        founding: batch.founding,
+        blockNumber: await headBlock(CELO_CHAIN_ID),
+      });
+      if (storage !== "fresh" && storage !== "unavailable") {
+        throw new SafeError("relayer_failed", "The Celo Safe changed before sending");
+      }
+    }
     signed = await signActivationBatch(batch, gas);
     // The hash goes on the row before anything leaves: whatever happens to
     // the send, the chain can be asked about it.
@@ -1227,8 +1323,8 @@ async function send(
       }
     });
   } catch (e) {
-    // Nothing was sent.
-    await release(row.id, isSafeError(e) ? e.code : "relayer_failed");
+    // Nothing was sent: the attempt goes back to the budget.
+    await release(row.id, isSafeError(e) ? e.code : "relayer_failed", undefined, primary);
     throw e;
   }
 
@@ -1236,7 +1332,7 @@ async function send(
   if (sent === "refused") {
     // Refused, unless the node knows it after all ("already known").
     if ((await broadcastOutcome(CELO_CHAIN_ID, signed.hash, 0)) === "unknown") {
-      await release(row.id, "relayer_failed");
+      await release(row.id, "relayer_failed", undefined, primary);
       throw new SafeError("relayer_failed", "The node refused the activation");
     }
   }
@@ -1251,7 +1347,12 @@ async function send(
   const verdict = await celoVerdict({
     primary, founding: batch.founding, intended: storedUpdate(primary, tx), ourHash: signed.hash, updateHash: signed.hash,
   });
-  if (verdict.kind === "ours") return finish(primary, fresh, batch.founding, tx);
+  if (verdict.kind === "ours") {
+    const done = await finishOrRelease(primary, fresh, batch.founding, tx);
+    if (done) return done;
+    const again = await loadCelo(primary.fundId, primary.id);
+    return again?.status === "ACTIVATING" ? attempt(primary, again) : { outcome: "deploying" };
+  }
   if (verdict.kind === "taken") throw await markTaken(row.id);
   await release(row.id, "tx_reverted");
   return { outcome: "failed", code: "tx_reverted" };
@@ -1261,15 +1362,25 @@ async function send(
  * DEPLOYING -> ACTIVATING, and in the same database transaction the owner
  * update back to PENDING without a hash, so approvals can be collected again.
  * `updatedAt` makes it a compare-and-set on the claim's age (cron races).
+ * `refund`: nothing was sent (refused and unknown by hash, or a failure
+ * between claim and send), so the Gnosis row's budget gets the attempt back
+ * in the same transaction. An unclear send still counts.
  * False when the row was not DEPLOYING (any more).
  */
-async function release(rowId: string, code: string | null, updatedAt?: Date): Promise<boolean> {
+async function release(rowId: string, code: string | null, updatedAt?: Date, refund?: Primary | null): Promise<boolean> {
   return prisma.$transaction(async (db) => {
     const res = await db.fundSafe.updateMany({
       where: { id: rowId, status: "DEPLOYING", ...(updatedAt ? { updatedAt } : {}) },
       data: { status: "ACTIVATING", errorMessage: code },
     });
     if (res.count === 0) return false;
+    if (refund) {
+      // Nothing left the process: give the attempt back to the budget.
+      await db.fundSafe.updateMany({
+        where: { id: refund.id, fundId: refund.fundId, activationBroadcasts: { gt: 0 } },
+        data: { activationBroadcasts: { decrement: 1 } },
+      });
+    }
     await db.fundSafeTransaction.updateMany({
       where: { safeId: rowId, kind: "MATCH_OWNERS", status: "EXECUTING" },
       data: { status: "PENDING", txHash: null },
@@ -1430,14 +1541,19 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
   let blockReason: ActivationView["blockReason"] = null;
   const settled = row?.status === "ACTIVE" || row?.status === "DEPLOYING";
   let taken = row?.errorMessage === TAKEN;
+  // Our update already ran there (sent by someone else, or a lost answer
+  // before a Cancel): Start finishes it without approvals.
+  let proven = false;
   if (!taken && !row && founding && chainRead) {
-    // Nothing started yet: is the address on Celo already used by others?
+    // Nothing started yet: is the address on Celo already used by others, or
+    // already ours? One storage proof; the logs only for a used address.
     // (A row records it once found; a read failure here says nothing.)
     try {
       const v = await celoVerdict({
         primary, founding, intended: intendedTx(primary, founding, today)?.safeTx ?? null, ourHash: null, updateHash: null,
       });
       taken = v.kind === "taken";
+      proven = v.kind === "ours";
     } catch (e) {
       console.warn("[safe-celo] Celo check for the view failed", primary.id, messageOf(e));
     }
@@ -1447,11 +1563,11 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
     if (taken) blockReason = "taken";
     else if (!founding) blockReason = "founding_unknown";
     else if (primary.status !== "ACTIVE" || primary.archivedAt || primary.configWarning) blockReason = "config";
-    else if (!row && (await ownerChangeOpen(primary.id))) blockReason = "owner_change_open";
+    else if (!row && !proven && (await ownerChangeOpen(primary.id))) blockReason = "owner_change_open";
     else if (!row && (await prisma.fundSafe.count({ where: { fundId: a.fundId, chainId: CELO_CHAIN_ID } })) >= MAX_CELO_SAFES_PER_FUND) blockReason = "limit";
     else if (primary.activationBroadcasts >= MAX_ACTIVATION_BROADCASTS) blockReason = "limit";
-    else if (locked) blockReason = "owners_missing";
-    else if (!oneClick && able < founding.threshold) blockReason = "founders";
+    else if (locked && !proven) blockReason = "owners_missing";
+    else if (!oneClick && !proven && able < founding.threshold) blockReason = "founders";
   }
 
   const status = (row?.status ?? null) as "ACTIVATING" | "DEPLOYING" | "ACTIVE" | null;
@@ -1459,7 +1575,7 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
     status,
     states: founders.map((f) => f.state),
     threshold: founding?.threshold ?? 1,
-    oneClick,
+    oneClick: oneClick || proven, // proven: nobody needs to approve, Start finishes it
     stale,
     blocked: blockReason !== null,
     noGas: row?.errorMessage === "relayer_no_gas",

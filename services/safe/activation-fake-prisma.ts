@@ -107,6 +107,7 @@ export function createActivationFake() {
     for (const [k, v] of Object.entries(data)) {
       if (v === undefined) continue;
       if (v && typeof v === "object" && "increment" in (v as Row)) next[k] = (row[k] as number) + ((v as Row).increment as number);
+      else if (v && typeof v === "object" && "decrement" in (v as Row)) next[k] = (row[k] as number) - ((v as Row).decrement as number);
       else next[k] = v;
     }
     if (table === "fundSafe") next.updatedAt = new Date(Math.max(Date.now(), ((row.updatedAt as Date)?.getTime() ?? 0) + 1));
@@ -120,6 +121,7 @@ export function createActivationFake() {
       for (const [k, v] of Object.entries(data)) {
         if (v === undefined) continue;
         if (v && typeof v === "object" && "increment" in (v as Row)) row[k] = (row[k] as number) - ((v as Row).increment as number);
+        else if (v && typeof v === "object" && "decrement" in (v as Row)) row[k] = (row[k] as number) + ((v as Row).decrement as number);
         else row[k] = before[k];
       }
       if (table === "fundSafe") row.updatedAt = before.updatedAt;

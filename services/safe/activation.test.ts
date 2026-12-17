@@ -61,6 +61,9 @@ const chain = vi.hoisted(() => ({
   historyHide: new Set<string>(), // tx hashes whose logs are missing from the answer
   stateReadFails: false,
   readsFailOnceMined: false, // state reads fail from the moment a batch is mined
+  // storage proof (eth_getProof)
+  storageDirty: false, // something ran in the Safe since setup (its storage root is not the setup's)
+  noProof: false, // the node does not answer eth_getProof
 }));
 
 vi.mock("@/services/safe/relayer", async (importOriginal) => {
@@ -159,6 +162,19 @@ vi.mock("@/services/safe/activation-relayer", async (importOriginal) => {
       return chain.sendResult;
     }),
     broadcastOutcome: vi.fn(async (_c: number, hash: Hex) => outcome(hash)),
+    headBlock: vi.fn(async () => chain.block),
+    proveFoundingStorage: vi.fn(async (a: { address: string; founding: { owners: string[]; threshold: number } }) => {
+      if (chain.noProof) return "unavailable";
+      if (!chain.celoCode.has(a.address.toLowerCase())) return "absent";
+      const c = chain.celo;
+      const asFounded =
+        !chain.storageDirty &&
+        c.nonce === 0 &&
+        c.threshold === a.founding.threshold &&
+        c.owners.length === a.founding.owners.length &&
+        c.owners.every((o, i) => o.toLowerCase() === a.founding.owners[i].toLowerCase());
+      return asFounded ? "fresh" : "used";
+    }),
     readBroadcast: vi.fn(async (_c: number, hash: Hex) => {
       const t = chain.txs.get(hash.toLowerCase());
       return { outcome: outcome(hash), tx: t ? { from: t.from, to: t.to, input: t.input } : null };
@@ -180,6 +196,7 @@ import {
   approveActivationWithPasskey,
   approveActivationWithServerKey,
   cancelActivation,
+  clearCeloVerdictCache,
   deployActivation,
   getActivationView,
   resumeStuckActivations,
@@ -309,7 +326,10 @@ function mine(hash: Hex) {
     setupLog(hash, b.founding);
     chain.celoCode.add(primaryAddress.toLowerCase());
   }
-  if (b.exec) execLog(hash, b.exec.tx, 0, RELAYER, chain.celo.deployed ? chain.celo.threshold : b.founding.threshold);
+  if (b.exec) {
+    execLog(hash, b.exec.tx, 0, RELAYER, chain.celo.deployed ? chain.celo.threshold : b.founding.threshold);
+    chain.storageDirty = true;
+  }
   chain.celo = { deployed: true, owners: s.owners, threshold: s.threshold, nonce: s.nonce };
   for (const k of b.signers) chain.celoCode.add(k.address.toLowerCase());
 }
@@ -332,6 +352,7 @@ function foundersExecute(tx: SafeTx, after: { owners: string[]; threshold: numbe
   const hash = strangerHash();
   chain.block += BigInt(1);
   execLog(hash, tx, 0, addr(0xee), chain.celo.threshold);
+  chain.storageDirty = true;
   chain.celo = { deployed: true, owners: after.owners.map((o) => getAddress(o)), threshold: after.threshold, nonce: after.nonce };
   return hash;
 }
@@ -401,7 +422,10 @@ function seed(a: { founding: string[]; foundingThreshold: number; storeFounding?
     historyHide: new Set<string>(),
     stateReadFails: false,
     readsFailOnceMined: false,
+    storageDirty: false,
+    noProof: false,
   });
+  clearCeloVerdictCache();
   const founding = asc(a.founding);
   primaryAddress = gnosisRow("g1", SALT, founding, a.foundingThreshold, a.storeFounding !== false);
   chain.gnosis = { owners: [...founding], threshold: a.foundingThreshold };
@@ -506,6 +530,34 @@ describe("one click (signers never changed)", () => {
     expect(celoRow()!.status).toBe("ACTIVE");
   });
 
+  it("an old proxy made by a stranger whose history cannot be read (M5): fresh by its storage root, no log scan", async () => {
+    const { readSafeHistory } = await import("./activation-relayer");
+    strangerCreates(chain.gnosis.owners, 2);
+    for (const o of chain.gnosis.owners) chain.celoCode.add(o.toLowerCase());
+    chain.historyFails = true;
+    vi.mocked(readSafeHistory).mockClear();
+    expect((await view()).blockReason).toBeNull();
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({ outcome: "active" });
+    expect(readSafeHistory).not.toHaveBeenCalled();
+  });
+
+  it("storage changed with no execution in the logs (e.g. an approved hash): never fresh, cannot verify", async () => {
+    strangerCreates(chain.gnosis.owners, 2);
+    chain.storageDirty = true;
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "relayer_failed" });
+    expect(chain.sends).toHaveLength(0);
+  });
+
+  it("a used address's verdict is kept a few minutes: the panel does not scan again", async () => {
+    const { readSafeHistory } = await import("./activation-relayer");
+    strangerCreates(chain.gnosis.owners, 2);
+    foundersExecute(RIGGED, { owners: chain.gnosis.owners, threshold: 2, nonce: 0 });
+    vi.mocked(readSafeHistory).mockClear();
+    expect((await view()).blockReason).toBe("taken");
+    expect((await view()).blockReason).toBe("taken");
+    expect(readSafeHistory).toHaveBeenCalledTimes(1);
+  });
+
   it("rigged, nonce written back to 0 and owners = founding: taken for good, nothing sent", async () => {
     // Founders ran their own transaction first (a delegatecall that hid a
     // module and wrote the nonce back): the state looks untouched, the log does not.
@@ -532,7 +584,8 @@ describe("one click (signers never changed)", () => {
     expect(chain.sends).toHaveLength(0);
   });
 
-  it("history unreadable or truncated: cannot verify, never ACTIVE, nothing sent; later it finishes", async () => {
+  it("no eth_getProof, history unreadable or truncated: cannot verify, never ACTIVE, nothing sent; later it finishes", async () => {
+    chain.noProof = true; // the log rule alone
     strangerCreates(chain.gnosis.owners, 2);
     for (const o of chain.gnosis.owners) chain.celoCode.add(o.toLowerCase());
     chain.historyFails = true;
@@ -546,7 +599,8 @@ describe("one click (signers never changed)", () => {
     expect(chain.sends).toHaveLength(0);
   });
 
-  it("a history without the first transaction while the state shows one: cannot verify", async () => {
+  it("no eth_getProof, a history without the first transaction while the state shows one: cannot verify", async () => {
+    chain.noProof = true;
     strangerCreates(chain.gnosis.owners, 2);
     const h = foundersExecute(RIGGED, { owners: chain.gnosis.owners, threshold: 2, nonce: 1 });
     chain.historyHide.add(h);
@@ -759,6 +813,20 @@ describe("collecting approvals", () => {
     expect(chain.sends).toHaveLength(0);
     expect(db.fundSafeSignature).toHaveLength(0);
     expect(activationTx()).toMatchObject({ status: "EXECUTED", executedBy: "external" });
+  });
+
+  it("view (L6): our update already on Celo, no row, founders unavailable: ready, and Start finishes it", async () => {
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    const update = storedUpdate();
+    await cancelActivation({ fundId: FUND, safeId: "g1" });
+    strangerCreates(asc([P1, P2, S4]), 2);
+    foundersExecute(update, afterUpdate(update));
+    for (const o of [P1, P2, P3]) chain.celoCode.add(o.toLowerCase());
+    await setPasskeyLost({ fundId: FUND, userId: "u1", passkeyId: "pk1", lost: true });
+    db.fundMember.find((m) => m.userId === "u2")!.role = "VIEWER";
+    const v = await view("u4");
+    expect(v).toMatchObject({ phase: "ready", blockReason: null });
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u4" })).deploy).toEqual({ outcome: "active" });
   });
 
   it("refuses to send when the simulated end state is not today's signers", async () => {
@@ -989,21 +1057,94 @@ describe("sending and crash recovery", () => {
     expect(await deployActivation({ fundId: FUND, safeId: "g1" })).toEqual({ outcome: "active" });
   });
 
-  it("our batch reverted because founders ran our update first: finished as theirs, not released", async () => {
+  it("our update copied and run by someone else without today's new signer contract (M4): released, the contract sent, ACTIVE", async () => {
     chain.mineOnSend = false;
     await approveU4();
     const ours = celoRow()!.deployTxHash as Hex;
     strangerCreates(asc([P1, P2, S4]), 2);
     const update = storedUpdate();
     const theirs = foundersExecute(update, afterUpdate(update));
+    // they copied the creation and the signing founder's contract (P1), not P3's: addOwner needs no code
+    chain.celoCode.add(P1.toLowerCase());
     mine(ours); // createProxy fails now: reverted
     expect(chain.txs.get(ours)!.status).toBe("reverted");
-    for (const o of [P1, P2, P3]) chain.celoCode.add(o.toLowerCase());
+    chain.mineOnSend = true;
     age();
     expect(await resumeStuckActivations()).toEqual({ checked: 1, activated: 1 });
+    expect(chain.sends).toHaveLength(2);
+    expect(chain.sends[1]).toMatchObject({ createProxy: false, exec: null });
+    expect(new Set((chain.sends[1] as Batch).signers.map((k) => k.address))).toEqual(new Set([P2, P3]));
+    expect(celoRow()!.status).toBe("ACTIVE");
     expect(activationTx()).toMatchObject({ status: "EXECUTED", executedBy: "external", txHash: theirs });
   });
+
+  it("refused by the node again and again (M6): nothing was sent, the budget is untouched", async () => {
+    chain.sendResult = "refused";
+    expect((await approveU4()).deploy).toEqual({ outcome: "failed", code: "relayer_failed" });
+    for (let i = 0; i < 5; i++) {
+      expect(await deployActivation({ fundId: FUND, safeId: "g1" })).toEqual({ outcome: "failed", code: "relayer_failed" });
+    }
+    expect(primaryRow().activationBroadcasts).toBe(0);
+    expect(chain.txs.size).toBe(0);
+    expect((await view()).blockReason).toBeNull();
+    chain.sendResult = "sent";
+    expect(await deployActivation({ fundId: FUND, safeId: "g1" })).toEqual({ outcome: "active" });
+    expect(primaryRow().activationBroadcasts).toBe(1);
+  });
+
+  it("a failure between claim and send gives the attempt back (M6); an unclear send keeps it counted", async () => {
+    const { signActivationBatch } = await import("./activation-relayer");
+    vi.mocked(signActivationBatch).mockRejectedValueOnce(new SafeErrorForMock("relayer_failed", "not signed"));
+    expect((await approveU4()).deploy).toEqual({ outcome: "failed", code: "relayer_failed" });
+    expect(celoRow()!.status).toBe("ACTIVATING");
+    expect(primaryRow().activationBroadcasts).toBe(0);
+    chain.sendResult = "unclear";
+    chain.reachesNode = false;
+    expect(await deployActivation({ fundId: FUND, safeId: "g1" })).toEqual({ outcome: "deploying" });
+    expect(primaryRow().activationBroadcasts).toBe(1);
+  });
+
+  it("race (L7): the rig lands after our check and our batch without the creation runs on it: taken, never ours", async () => {
+    strangerCreates(asc([P1, P2, S4]), 2);
+    chain.mineOnSend = false;
+    const { broadcastOutcome } = await import("./activation-relayer");
+    vi.mocked(broadcastOutcome).mockImplementationOnce(async (_c: number, h: Hex) => {
+      foundersExecute(RIGGED, { owners: asc([P1, P2, S4]), threshold: 2, nonce: 0 });
+      mine(h);
+      return "success";
+    });
+    expect((await approveU4()).deploy).toEqual({ outcome: "failed", code: TAKEN });
+    expect([...chain.txs.values()].map((t) => t.status)).toEqual(["success"]); // our update ran, after theirs
+    expect(celoRow()).toMatchObject({ status: "ACTIVATING", errorMessage: TAKEN });
+    expect(activationTx()).toMatchObject({ status: "PENDING" });
+  });
+
+  it("race (L7) found by the cron: taken, never ours", async () => {
+    strangerCreates(asc([P1, P2, S4]), 2);
+    chain.mineOnSend = false;
+    expect((await approveU4()).deploy).toEqual({ outcome: "deploying" });
+    foundersExecute(RIGGED, { owners: asc([P1, P2, S4]), threshold: 2, nonce: 0 });
+    mine(celoRow()!.deployTxHash as Hex);
+    age();
+    expect(await resumeStuckActivations()).toEqual({ checked: 1, activated: 0 });
+    expect(celoRow()).toMatchObject({ status: "ACTIVATING", errorMessage: TAKEN });
+  });
+
+  it("the rig lands between the attempt's check and the send: the proof before sending refuses, nothing sent, budget back", async () => {
+    strangerCreates(asc([P1, P2, S4]), 2);
+    const { simulateActivationBatch } = await import("./activation-relayer");
+    vi.mocked(simulateActivationBatch).mockImplementationOnce(async (b: Batch) => {
+      const end = endState(b);
+      foundersExecute(RIGGED, { owners: asc([P1, P2, S4]), threshold: 2, nonce: 0 });
+      return end;
+    });
+    expect((await approveU4()).deploy).toEqual({ outcome: "failed", code: "relayer_failed" });
+    expect(chain.signed.size).toBe(0);
+    expect(primaryRow().activationBroadcasts).toBe(0);
+    expect(await deployActivation({ fundId: FUND, safeId: "g1" })).toEqual({ outcome: "failed", code: TAKEN });
+  });
 });
+
 describe("founding set", () => {
   it("is found from the owner rows when not stored, and stored", async () => {
     seed({ founding: [P1, P2], foundingThreshold: 1, storeFounding: false });
