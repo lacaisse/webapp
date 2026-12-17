@@ -78,6 +78,10 @@ vi.mock("@/services/safe/relayer", async (importOriginal) => {
       (chainId === 42220 ? chain.celoCode : chain.gnosisCode).has(address.toLowerCase()),
     ),
     verifyPasskeySignatureForSigner: vi.fn(async (a: { dynamicPart: Hex }) => !chain.badSignature && a.dynamicPart !== "0xbad"),
+    // lc2's signer check: code at the derived address is the signer contract, or none
+    passkeySignerCodeState: vi.fn(async (a: { chainId: number; address: string }) =>
+      (a.chainId === 42220 ? chain.celoCode : chain.gnosisCode).has(a.address.toLowerCase()) ? "match" : "absent",
+    ),
   };
 });
 
@@ -199,6 +203,7 @@ import {
   clearCeloVerdictCache,
   deployActivation,
   getActivationView,
+  prepareActivationSigning,
   resumeStuckActivations,
   setPasskeyLost,
   startActivation,
@@ -212,7 +217,9 @@ import {
 } from "./activation-relayer";
 import { contractSignature } from "./passkey-signature";
 import { SAFE_ABI } from "./abi";
-import { safeContractsFor } from "./config";
+import { decideSigning } from "@/components/safe-signing/decide";
+import { passkeyVerifiersFor, safeContractsFor } from "./config";
+import { derivePasskeySignerAddress } from "./signer-address";
 import { SENTINEL_OWNERS, buildSafeTx, decodeMultiSendCallOnly, safeTxFromRow } from "./safe-tx";
 import { SafeError, type SafeTx } from "./types";
 
@@ -375,8 +382,18 @@ function afterUpdate(tx: SafeTx) {
 const addr = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`);
 const asc = (xs: string[]) => [...xs].sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1)).map((x) => getAddress(x));
 
+// Passkey signer addresses are derived from the key (lc2's offline check):
+// coordinates n and n + 1000, the pinned verifiers.
+const VERIFIERS = passkeyVerifiersFor(42220);
+const pkCoords = new Map<string, number>();
+const pkAddr = (n: number) => {
+  const a = derivePasskeySignerAddress({ chainId: 42220, x: BigInt(n), y: BigInt(n + 1000), verifiers: VERIFIERS });
+  pkCoords.set(a, n);
+  return a;
+};
+
 // Users: u1, u2, u3 admins with passkeys P1, P2, P3; u4 an admin with a server key.
-const P1 = addr(0xa1), P2 = addr(0xa2), P3 = addr(0xa3), P4 = addr(0xa4);
+const P1 = pkAddr(0xa1), P2 = pkAddr(0xa2), P3 = pkAddr(0xa3), P4 = pkAddr(0xa4);
 const keyU4 = generatePrivateKey();
 const S4 = privateKeyToAccount(keyU4).address;
 let primaryAddress: Address;
@@ -429,7 +446,10 @@ function seed(a: { founding: string[]; foundingThreshold: number; storeFounding?
   const founding = asc(a.founding);
   primaryAddress = gnosisRow("g1", SALT, founding, a.foundingThreshold, a.storeFounding !== false);
   chain.gnosis = { owners: [...founding], threshold: a.foundingThreshold };
-  db.fund.push({ id: FUND, celoEnabledAt: new Date() }, { id: OTHER_FUND, celoEnabledAt: new Date() });
+  db.fund.push(
+    { id: FUND, domain: "acme.example.test", celoEnabledAt: new Date() },
+    { id: OTHER_FUND, domain: "other.example.test", celoEnabledAt: new Date() },
+  );
   for (const [i, u] of ["u1", "u2", "u3", "u4", "u5"].entries()) {
     db.user.push({ id: u, name: `User ${i + 1}`, email: `${u}@example.test` });
     db.fundMember.push({ fundId: FUND, userId: u, role: "ADMIN" });
@@ -438,16 +458,17 @@ function seed(a: { founding: string[]; foundingThreshold: number; storeFounding?
   passkey("pk2", "u2", P2);
   passkey("pk3", "u3", P3);
   passkey("pk5", "u5", P4);
-  passkey("pk-other", "u1", addr(0xbb), OTHER_FUND);
+  passkey("pk-other", "u1", pkAddr(0xbb), OTHER_FUND);
   db.fundSigner.push({ id: "s4", fundId: FUND, userId: "u4", address: S4, privateKeyEnc: "enc", retiredAt: null });
   const t0 = Date.now() - 100_000;
   for (const [i, o] of founding.entries()) ownerRow(o, new Date(t0 + i));
 }
 
 function passkey(id: string, userId: string, address: string, fundId = FUND) {
+  const n = pkCoords.get(address) ?? 1; // an address not derived from a key: fails the signer check
   db.fundPasskeySigner.push({
-    id, fundId, userId, address, credentialId: `cred-${id}`, publicKeyX: "0x01", publicKeyY: "0x02",
-    verifiers: "0x03", counter: 0, backupEligible: false, backupState: false, transports: "internal",
+    id, fundId, userId, address, credentialId: `cred-${id}`, publicKeyX: toHex(n), publicKeyY: toHex(n + 1000),
+    verifiers: toHex(VERIFIERS, { size: 22 }), rpId: null, counter: 0, backupEligible: false, backupState: false, transports: "internal",
     deployedAt: new Date(), replacedAt: null, lostAt: null, createdAt: new Date(),
   });
 }
@@ -472,7 +493,9 @@ const primaryRow = () => db.fundSafe.find((s) => s.id === "g1")!;
 const activationTx = () => db.fundSafeTransaction.find((t) => t.safeId === celoRow()?.id);
 const approve = (userId: string, passkeyId: string, response: unknown = {}) =>
   approveActivationWithPasskey({
-    fundId: FUND, safeId: "g1", userId, passkeyId, response: response as never, expectedOrigin: "https://x", rpID: "x",
+    fundId: FUND, safeId: "g1", userId, passkeyId,
+    response: { id: `cred-${passkeyId}`, rawId: `cred-${passkeyId}`, ...(response as object) } as never,
+    expectedOrigin: "https://x",
   });
 const view = (userId = "u1") => getActivationView({ fundId: FUND, safeId: "g1", userId });
 const age = () => {
@@ -694,7 +717,7 @@ describe("collecting approvals", () => {
     await expect(approve("u1", "pk-other")).rejects.toMatchObject({ code: "not_found" });
     await expect(approve("u3", "pk3")).rejects.toMatchObject({ code: "not_owner" });
     await expect(
-      approveActivationWithPasskey({ fundId: OTHER_FUND, safeId: "g1", userId: "u1", passkeyId: "pk1", response: {} as never, expectedOrigin: "x", rpID: "x" }),
+      approveActivationWithPasskey({ fundId: OTHER_FUND, safeId: "g1", userId: "u1", passkeyId: "pk1", response: {} as never, expectedOrigin: "x" }),
     ).rejects.toMatchObject({ code: "not_found" });
     expect(db.fundSafeSignature).toHaveLength(0);
   });
@@ -702,13 +725,82 @@ describe("collecting approvals", () => {
   it("a founder's replaced passkey still approves: it is the founding owner on Celo", async () => {
     // u1 replaced P1 by a new passkey; the founding set on Celo still has P1.
     db.fundPasskeySigner.find((p) => p.id === "pk1")!.replacedAt = new Date();
-    passkey("pk1b", "u1", addr(0xa9));
+    passkey("pk1b", "u1", pkAddr(0xa9));
     await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
     expect((await view()).sign).toMatchObject({ mode: "passkey", passkeyId: "pk1", replaced: true });
     await expect(approve("u1", "pk1b")).rejects.toMatchObject({ code: "not_owner" });
     await approve("u1", "pk1");
     expect(db.fundSafeSignature).toMatchObject([{ ownerAddress: P1, passkeyId: "pk1" }]);
     expect((await approveActivationWithServerKey({ fundId: FUND, safeId: "g1", userId: "u4" })).deploy).toEqual({ outcome: "active" });
+  });
+
+  it("signed = shown: prepare hands the dialog what it decodes and checks, as the server does", async () => {
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    const prepared = await prepareActivationSigning({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1" });
+    expect(prepared).toMatchObject({
+      transactionId: activationTx()!.id,
+      kind: "MATCH_OWNERS",
+      raw: { chainId: 42220, safeAddress: primaryAddress, nonce: 0 },
+      key: { credentialId: "cred-pk1", address: P1, rpId: "acme.example.test" }, // no row rpId, APP_DOMAIN localhost: the fund's host (lc2's dev rule)
+      fundDomain: "acme.example.test",
+    });
+    // the browser's own decision on the same answer
+    const shown = { transactionId: prepared.transactionId, raw: prepared.raw, safeTxHash: prepared.safeTxHash, kind: "MATCH_OWNERS", summary: prepared.summary };
+    expect(decideSigning({ prepared, shown })).toMatchObject({ ok: true });
+    // the view hands the panel the same transaction and summary
+    expect((await view()).sign).toMatchObject({ mode: "passkey", transactionId: prepared.transactionId, raw: prepared.raw, summary: prepared.summary });
+    // a tampered copy (another added owner) is blocked in the browser
+    const evil = { ...prepared.summary, added: [...(prepared.summary as { added: unknown[] }).added, { address: P4, label: null }] };
+    expect(decideSigning({ prepared, shown: { ...shown, summary: evil as never } })).toMatchObject({ ok: false, reason: "check" });
+    // a key's own rpId wins
+    db.fundPasskeySigner.find((p) => p.id === "pk1")!.rpId = "keys.example.test";
+    expect((await prepareActivationSigning({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1" })).key.rpId).toBe("keys.example.test");
+  });
+
+  it("signed = shown: a stored summary that does not match the transaction is refused on the server", async () => {
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    const tx = activationTx()!;
+    const good = tx.summary as { added: unknown[]; threshold: number };
+    for (const summary of [
+      { ...good, threshold: 1 },
+      { ...good, added: [] },
+      { ...good, added: [...good.added, { address: P4, label: null }] },
+      { ...good, kind: "TOKEN_TRANSFER" },
+      null,
+    ]) {
+      tx.summary = summary;
+      await expect(approve("u1", "pk1")).rejects.toMatchObject({ code: "tx_mismatch" });
+      await expect(prepareActivationSigning({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1" })).rejects.toMatchObject({ code: "tx_mismatch" });
+    }
+    expect(db.fundSafeSignature).toHaveLength(0);
+    tx.summary = good;
+    await approve("u1", "pk1");
+    expect(db.fundSafeSignature).toHaveLength(1);
+  });
+
+  it("refuses a founder's key that fails the signer check, and an assertion by another credential", async () => {
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    const pk1 = db.fundPasskeySigner.find((p) => p.id === "pk1")!;
+    pk1.verifiers = "0x03"; // not the pinned verifiers
+    await expect(approve("u1", "pk1")).rejects.toMatchObject({ code: "signer_mismatch" });
+    pk1.verifiers = toHex(VERIFIERS, { size: 22 });
+    pk1.publicKeyX = toHex(0x77); // the address is not derived from this key
+    await expect(approve("u1", "pk1")).rejects.toMatchObject({ code: "signer_mismatch" });
+    pk1.publicKeyX = toHex(0xa1);
+    await expect(approve("u1", "pk1", { id: "cred-pk2", rawId: "cred-pk2" })).rejects.toMatchObject({ code: "invalid_signature" });
+    expect(db.fundSafeSignature).toHaveLength(0);
+    await approve("u1", "pk1");
+    expect(db.fundSafeSignature).toHaveLength(1);
+  });
+
+  it("a today's passkey owner that fails the signer check stops the deployment", async () => {
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    await approve("u1", "pk1");
+    db.fundPasskeySigner.find((p) => p.id === "pk3")!.verifiers = "0x03";
+    await expect(approveActivationWithServerKey({ fundId: FUND, safeId: "g1", userId: "u4" })).resolves.toMatchObject({
+      deploy: { outcome: "failed", code: "signer_mismatch" },
+    });
+    expect(chain.sends).toHaveLength(0);
   });
 
   it("refuses a signature the factory does not accept on Celo", async () => {

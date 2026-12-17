@@ -59,8 +59,11 @@ describe("txContextFor", () => {
     db.fundConversion.findFirst.mockResolvedValue({
       state: { legs: [{ quote: {}, results: [{ kind: "api", ref: "0x", data: { order } }, { kind: "calls" }] }, { results: null }] },
     });
+    db.fundDisplayToken.findMany.mockResolvedValueOnce([]); // none kept for Celo
     const ctx = await txContextFor({ fundId: "f", chainId: 42220, conversionId: "c" });
-    expect(ctx.tokens).toEqual([]);
+    // only the native coin (CELO, pinned 18 decimals): no fund token from chain 100
+    expect(ctx.tokens).toEqual([expect.objectContaining({ key: "native", address: null, decimals: 18 })]);
+    expect(db.fundDisplayToken.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { fundId: "f", chainId: 42220 } }));
     expect(ctx.orders).toEqual([order]);
     expect(db.fundConversion.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "c", fundId: "f" } }),

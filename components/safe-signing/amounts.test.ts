@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 
-import { nativeAmount, tokenAmount, unitsToDecimal } from "./amounts";
+import { chainName, nativeAmount, tokenAmount, unitsToDecimal } from "./amounts";
 
 describe("amounts", () => {
   it("formats units with every digit kept", () => {
@@ -20,6 +20,11 @@ describe("amounts", () => {
   it("a known token by address, any case", () => {
     const ctx = { tokens: [{ address: "0xF00D00000000000000000000000000000000F00D" as const, symbol: "CAISSE", decimals: 6 }], orders: [] };
     expect(tokenAmount(ctx, "0xf00d00000000000000000000000000000000f00d", "1500000").human).toBe("1.5");
+  });
+
+  it("native amounts and the name on Celo", () => {
+    expect(nativeAmount(42220, null, "1500000000000000000")).toMatchObject({ human: "1.5", symbol: "CELO" });
+    expect(chainName(42220)).toBe("Celo");
   });
 
   it("native amounts on Gnosis use 18 decimals", () => {

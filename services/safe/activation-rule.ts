@@ -16,7 +16,8 @@ import {
   swapOwnerData,
   type SafeCall,
 } from "@/services/safe/safe-tx";
-import { SafeError } from "@/services/safe/types";
+import { SafeError, type SafeTxSummary } from "@/services/safe/types";
+import type { RawSafeTx } from "@/services/safe/verify/types";
 
 export type OwnerSet = { owners: Address[]; threshold: number };
 
@@ -181,7 +182,11 @@ export type ActivationView = {
   sign:
     | {
         mode: "passkey";
+        // What the shared signing dialog re-hashes and checks (MATCH_OWNERS).
+        transactionId: string;
+        raw: RawSafeTx;
         safeTxHash: Hex;
+        summary: SafeTxSummary | null;
         passkeyId: string;
         handle: SigningPasskeyHandle;
         replaced: boolean;

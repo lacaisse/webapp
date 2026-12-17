@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import type { AuthenticationResponseJSON } from "@simplewebauthn/browser";
 import {
   AlertTriangle,
   ArrowRight,
@@ -24,6 +23,9 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 
 import { useStepUp } from "@/components/reauth-dialog";
+import type { ShownTx } from "@/components/safe-signing/decide";
+import { LazySignTxDialog } from "@/components/safe-signing/lazy";
+import type { SignTxOutcome } from "@/components/safe-signing/sign-tx-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,16 +42,12 @@ import {
   approveActivationAction,
   approveActivationWithServerKeyAction,
   cancelActivationAction,
+  prepareActivationSigningAction,
   retryActivationAction,
   setPasskeyLostAction,
   startActivationAction,
 } from "@/services/safe/activation-actions";
 import type { ActivationPhase, ActivationView } from "@/services/safe/activation-rule";
-import {
-  assertSigningPasskey,
-  ceremonyErrorMessage,
-  isCeremonyCancelled,
-} from "@/services/safe/passkey-client";
 
 import { FounderList, TodayList } from "./celo-activation-signers";
 
@@ -61,10 +59,17 @@ import { FounderList, TodayList } from "./celo-activation-signers";
 
 type PasskeySign = Extract<NonNullable<ActivationView["sign"]>, { mode: "passkey" }>;
 
-// The one passkey ceremony of this panel, kept apart from the rest so the
-// signing dialog can be swapped without touching the flow.
-function signWithPasskey(sign: PasskeySign): Promise<AuthenticationResponseJSON> {
-  return assertSigningPasskey(sign.handle, sign.safeTxHash);
+// The passkey approval goes through the shared signing dialog: it decodes the
+// owner update, recomputes the hash on Celo, runs the MATCH_OWNERS check
+// against the summary this panel shows, and signs only the hash it computed.
+function shownOf(sign: PasskeySign): ShownTx {
+  return {
+    transactionId: sign.transactionId,
+    raw: sign.raw,
+    safeTxHash: sign.safeTxHash,
+    kind: "MATCH_OWNERS",
+    summary: sign.summary,
+  };
 }
 
 const PHASES: Record<ActivationPhase, { key: string; icon: LucideIcon; tone: string }> = {
@@ -136,7 +141,6 @@ const BUTTON_CLASS = "h-auto min-h-9 w-full py-1.5 whitespace-normal sm:w-auto";
 export function CeloActivation({ view, hasPasskey }: { view: ActivationView; hasPasskey: boolean }) {
   const t = useTranslations("fund.safes.celo");
   const tErrors = useTranslations("fund.safes.errors");
-  const tPasskey = useTranslations("fund.safes.passkey");
   const tCommon = useTranslations("common");
   const router = useRouter();
   const stepUp = useStepUp(hasPasskey);
@@ -146,6 +150,7 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
   const [actionError, setActionError] = useState<string | null>(null);
   const [failedPasskeyId, setFailedPasskeyId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<"cancel" | "startAgain" | null>(null);
+  const [signing, setSigning] = useState<PasskeySign | null>(null); // the dialog is open
 
   const { phase, safeId, oneClick, sign } = view;
   const busy = pending || stepUp.pending;
@@ -196,26 +201,27 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
       withStepUp("approve", () => approveActivationWithServerKeyAction({ safeId }), lastApproval);
       return;
     }
-    run("approve", async () => {
-      const failed = () => {
-        if (sign.replaced) setFailedPasskeyId(sign.passkeyId);
-      };
-      let response: AuthenticationResponseJSON;
-      try {
-        response = await signWithPasskey(sign);
-      } catch (e) {
-        failed();
-        // A dismissed prompt is not an error.
-        if (!isCeremonyCancelled(e)) setActionError(ceremonyErrorMessage(e, tPasskey("ceremonyFailed")));
-        return;
-      }
-      setSendingLast(lastApproval);
-      const res = await approveActivationAction({ safeId, passkeyId: sign.passkeyId, response });
-      setSendingLast(false);
-      if ("error" in res) failed();
-      report(res);
-    });
+    setActionError(null);
+    setSigning(sign);
   }
+
+  function signed(outcome: SignTxOutcome) {
+    const was = signing;
+    setSigning(null);
+    // An old key that did not sign may be lost: offer to say so.
+    if (was?.replaced && outcome.kind !== "signed") setFailedPasskeyId(was.passkeyId);
+    if (outcome.kind === "error") setActionError(outcome.error);
+    // Errors too: an approval may be stored and only the deployment failed.
+    startTransition(() => router.refresh());
+  }
+
+  // lowercased address → the name the panel shows, for the dialog's owner calls
+  // (names only: a label that is just the address is left to the dialog)
+  const labels = Object.fromEntries(
+    [...view.founders, ...view.today]
+      .filter((o) => !o.label.toLowerCase().startsWith("0x"))
+      .map((o) => [o.address.toLowerCase(), o.label] as const),
+  );
 
   function setLost(lost: boolean) {
     if (sign?.mode !== "passkey") return;
@@ -429,6 +435,22 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {signing && (
+        <LazySignTxDialog
+          open
+          transactionId={signing.transactionId}
+          shown={shownOf(signing)}
+          threshold={view.foundingThreshold}
+          labels={labels}
+          prepare={() => prepareActivationSigningAction({ safeId, passkeyId: signing.passkeyId })}
+          submit={async ({ response }) => {
+            const res = await approveActivationAction({ safeId, passkeyId: signing.passkeyId, response });
+            // The deployment, if any, shows in the next view.
+            return "error" in res ? res : { ok: true, executed: false, txHash: null };
+          }}
+          onFinished={signed}
+        />
+      )}
       {stepUp.dialog}
     </Card>
   );

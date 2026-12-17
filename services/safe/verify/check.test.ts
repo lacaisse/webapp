@@ -26,6 +26,7 @@ import { cowLeg } from "@/services/convert/legs/cow";
 import { legQuoteToJson, type Converter, type ConversionState, type StepResult } from "@/services/convert/types";
 import { walk } from "@/services/convert/walk";
 import { SAFE_ABI } from "@/services/safe/abi";
+import { ownerTransitionCalls } from "@/services/safe/activation-rule";
 import {
   addOwnerWithThresholdData,
   batchCall,
@@ -289,6 +290,89 @@ describe("owner changes", () => {
   });
 });
 
+describe("MATCH_OWNERS (Celo activation, nonce 0)", () => {
+  const CELO = 42220;
+  const [A, B, C] = OWNERS;
+  const D = BOB;
+  const E = getAddress("0x5000000000000000000000000000000000000005");
+  const entry = (address: Address, label: string | null = null) => ({ address, label });
+  // Real builders, as activation.ts makes the update.
+  function update(from: { owners: Address[]; threshold: number }, to: { owners: Address[]; threshold: number }, chainId = CELO) {
+    const batch = batchCall(chainId, ownerTransitionCalls({ safe: SAFE, from, to }));
+    return rawOf(batch, { chainId, nonce: 0 });
+  }
+  const founding = { owners: [A, B, C], threshold: 2 };
+  const swapOne = update(founding, { owners: [A, B, D], threshold: 2 });
+  const swapSummary = { kind: "MATCH_OWNERS", added: [entry(D, "Dana")], removed: [entry(C)], threshold: 2, previousThreshold: 2 };
+  const many = update(founding, { owners: [D, E, A], threshold: 3 });
+  const manySummary = {
+    kind: "MATCH_OWNERS", added: [entry(D), entry(E)], removed: [entry(B), entry(C)], threshold: 3, previousThreshold: 2,
+  };
+
+  it("accepts one owner call, and a MultiSendCallOnly batch of owner calls on the Safe, on Celo and on Gnosis", () => {
+    expect(swapOne.operation).toBe(0);
+    expectOk(check(swapOne, swapSummary));
+    expect(many.operation).toBe(1);
+    expectOk(check(many, manySummary));
+    expectOk(check(update(founding, { owners: [D, E, A], threshold: 3 }, CHAIN), manySummary));
+    // threshold only
+    expectOk(check(update(founding, { owners: [A, B, C], threshold: 3 }), { ...swapSummary, added: [], removed: [], threshold: 3 }));
+    // the order of the listed owners does not matter
+    expectOk(check(many, { ...manySummary, added: [entry(E), entry(D)] }));
+  });
+
+  it("refuses a summary that does not say what the calls do", () => {
+    expectNo(check(many, { ...manySummary, added: [entry(D)] }), "owner");
+    expectNo(check(many, { ...manySummary, added: [entry(D), entry(E), entry(EVE)] }), "owner");
+    expectNo(check(many, { ...manySummary, removed: [entry(C)] }), "owner");
+    expectNo(check(many, { ...manySummary, removed: [entry(B), entry(C), entry(A)] }), "owner");
+    expectNo(check(many, { ...manySummary, added: [entry(D), entry(D), entry(E)] }), "owner");
+    expectNo(check(many, { ...manySummary, threshold: 2 }), "threshold");
+    expectNo(check(many, { ...manySummary, threshold: 0 }), "threshold");
+    expectNo(check(swapOne, { ...swapSummary, threshold: 3 }), "threshold");
+    expectNo(check(swapOne, { ...swapSummary, added: [{ address: D, label: 5 }] }), "owner");
+    expectNo(check(swapOne, { ...swapSummary, added: [{ address: "0x12", label: null }] }), "owner");
+    expectNo(check(swapOne, { ...swapSummary, added: "D" }), "owner");
+    expectNo(check(swapOne, swapSummary, "ADD_OWNER"), "kind");
+  });
+
+  it("refuses tampered copies: other calls, another Safe, another nonce, chain or operation", () => {
+    // a token transfer slipped into the batch
+    const withTransfer = rawOf(
+      batchCall(CELO, [...ownerTransitionCalls({ safe: SAFE, from: founding, to: { owners: [A, B, D], threshold: 2 } }),
+        { to: FUND_TOKEN, data: erc20TransferData(EVE, BigInt(1)) }]),
+      { chainId: CELO, nonce: 0 },
+    );
+    expectNo(check(withTransfer, swapSummary), "kind");
+    // an owner call aimed at another Safe is not an owner call of this one
+    const other = rawOf(batchCall(CELO, [
+      { to: SAFE, data: swapOwnerData([A, B, C], C, D) },
+      { to: OTHER_SAFE, data: addOwnerWithThresholdData(EVE, BigInt(2)) },
+    ]), { chainId: CELO, nonce: 0 });
+    expectNo(check(other, swapSummary), "unknown_call");
+    // the Safe itself, the sentinel or zero as an owner
+    expectNo(check(rawOf({ to: SAFE, data: addOwnerWithThresholdData(SAFE, BigInt(2)) }, { chainId: CELO, nonce: 0 }),
+      { ...swapSummary, added: [entry(SAFE)], removed: [] }), "owner");
+    // not nonce 0
+    expectNo(check(rawOf({ to: swapOne.to, data: swapOne.data }, { chainId: CELO, nonce: 1 }), swapSummary), "kind");
+    // the single call as a delegatecall
+    expectNo(check({ ...swapOne, operation: 1 }, swapSummary), "operation");
+    // a stored hash for another chain or Safe
+    expectNo(check(swapOne, swapSummary, undefined, CTX, hashOf({ ...swapOne, chainId: CHAIN })), "hash");
+    expectNo(check(swapOne, swapSummary, undefined, CTX, hashOf({ ...swapOne, safeAddress: OTHER_SAFE })), "hash");
+    // removing then adding back an owner is no change, so it is not "added"
+    const back = rawOf(batchCall(CELO, [
+      { to: SAFE, data: removeOwnerData([A, B, C], B, BigInt(2)) },
+      { to: SAFE, data: addOwnerWithThresholdData(B, BigInt(2)) },
+    ]), { chainId: CELO, nonce: 0 });
+    expectNo(check(back, { ...swapSummary, added: [entry(B)], removed: [entry(B)] }), "owner");
+    expectOk(check(back, { ...swapSummary, added: [], removed: [] }));
+    // a swap to the same owner
+    expectNo(check(rawOf({ to: SAFE, data: swapOwnerData([A, B, C], B, B) }, { chainId: CELO, nonce: 0 }),
+      { ...swapSummary, added: [], removed: [] }), "owner");
+  });
+});
+
 describe("REJECTION", () => {
   const raw = rawOf({ to: SAFE });
   it("is an empty self-call at the rejected nonce", () => {
@@ -302,7 +386,8 @@ describe("REJECTION", () => {
 describe("unknown kinds and malformed input fail closed, without throwing", () => {
   const raw = rawOf({ to: SAFE });
   it("an unknown kind (e.g. one added later) has no rule", () => {
-    expectNo(check(raw, { kind: "MATCH_OWNERS", rejectsNonce: NONCE }), "kind");
+    expectNo(check(raw, { kind: "SOME_LATER_KIND", rejectsNonce: NONCE }), "kind");
+    expectNo(check(raw, { kind: "MATCH_OWNERS", rejectsNonce: NONCE }), "kind"); // known, but not this shape
     expectNo(check(raw, { kind: "toString" }), "kind");
     expectNo(check(raw, { kind: "__proto__" }), "kind");
   });

@@ -2,22 +2,21 @@
 "use server";
 
 import { getTranslations } from "next-intl/server";
-import { headers } from "next/headers";
 
 import { requireFundRole } from "@/services/auth/dal";
 
-import { errorFor, requireStepUp, revalidateSafe } from "./action-helpers";
-import type { ActionError } from "./action-types";
+import { errorFor, fundExpectedOrigin, requireStepUp, revalidateSafe } from "./action-helpers";
+import type { ActionError, PrepareSigningActionResult } from "./action-types";
 import {
   approveActivationWithPasskey,
   approveActivationWithServerKey,
   cancelActivation,
+  prepareActivationSigning,
   retryActivation,
   setPasskeyLost,
   startActivation,
 } from "./activation";
 import { ActivationSafeSchema, ApproveActivationSchema, SetPasskeyLostSchema } from "./activation-schemas";
-import { signingPasskeyRpId } from "./passkey-rp";
 
 // Server actions of the Celo activation panel. Each one: translations, role
 // (ADMIN, fund from the host), input, step-up where the plan asks for it,
@@ -28,19 +27,28 @@ import { signingPasskeyRpId } from "./passkey-rp";
 
 type Result = { ok: true } | ActionError;
 
-const isProd = process.env.NODE_ENV === "production";
+// The passkey ceremony goes through the shared signing dialog
+// (components/safe-signing): prepare returns what it decodes and checks, the
+// approval verifies the assertion with the key's own rpId and the fund's own
+// URL as the expected origin (fundExpectedOrigin), never the Origin header.
+// An approval never mints a step-up proof.
 
-async function rpID(): Promise<string> {
-  const h = await headers();
-  return signingPasskeyRpId(process.env.APP_DOMAIN ?? "localhost", h.get("host") ?? "");
-}
-
-async function expectedOrigin(): Promise<string> {
-  const h = await headers();
-  const origin = h.get("origin");
-  if (origin) return origin;
-  const proto = h.get("x-forwarded-proto") ?? (isProd ? "https" : "http");
-  return `${proto}://${h.get("host") ?? ""}`;
+/** What the signing dialog needs for one founder's passkey approval. */
+export async function prepareActivationSigningAction(input: {
+  safeId: string;
+  passkeyId: string;
+}): Promise<PrepareSigningActionResult> {
+  const t = await getTranslations();
+  const { fund, user } = await requireFundRole("ADMIN");
+  const parsed = ActivationSafeSchema.safeParse({ safeId: input?.safeId });
+  const passkeyId = typeof input?.passkeyId === "string" ? input.passkeyId : "";
+  if (!parsed.success || !passkeyId) return { error: t("fund.safes.errors.not_found" as never) };
+  try {
+    const prepared = await prepareActivationSigning({ fundId: fund.id, safeId: parsed.data.safeId, userId: user.id, passkeyId });
+    return { ok: true, ...prepared };
+  } catch (e) {
+    return { error: errorFor(t, e, "prepare Celo activation signing") };
+  }
 }
 
 /** Start the activation; for one click also deploys. Step-up. */
@@ -77,8 +85,7 @@ export async function approveActivationAction(input: {
       userId: user.id,
       passkeyId: parsed.data.passkeyId,
       response: parsed.data.response as never,
-      expectedOrigin: await expectedOrigin(),
-      rpID: await rpID(),
+      expectedOrigin: await fundExpectedOrigin(fund.domain),
     });
     revalidateSafe(parsed.data.safeId);
     return { ok: true };

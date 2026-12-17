@@ -7,19 +7,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
-vi.mock("next/headers", () => ({ headers: async () => new Map([["host", "acme.example.test"]]) }));
+// The Origin header says something else: it is never the expected origin.
+vi.mock("next/headers", () => ({
+  headers: async () => new Map([["host", "acme.example.test"], ["origin", "https://evil.example"]]),
+}));
 const recent = vi.hoisted(() => ({ ok: false }));
 vi.mock("@/services/auth/step-up", () => ({
   hasRecentAuth: async () => recent.ok,
   stepUpRequired: async () => (recent.ok ? null : { error: "auth.errors.reauthRequired", code: "reauth_required" }),
 }));
 vi.mock("@/services/auth/dal", () => ({
-  requireFundRole: vi.fn(async () => ({ user: { id: "u1" }, fund: { id: "fund-1" }, membership: { role: "ADMIN" } })),
+  requireFundRole: vi.fn(async () => ({ user: { id: "u1" }, fund: { id: "fund-1", domain: "acme.example.test" }, membership: { role: "ADMIN" } })),
 }));
 vi.mock("./proposals", () => ({ actingOwnerKind: vi.fn() }));
 const service = vi.hoisted(() => ({
   startActivation: vi.fn(async () => ({})),
   approveActivationWithPasskey: vi.fn(async () => ({})),
+  prepareActivationSigning: vi.fn(async () => ({ transactionId: "t1" })),
   approveActivationWithServerKey: vi.fn(async () => ({})),
   cancelActivation: vi.fn(async () => {}),
   retryActivation: vi.fn(async () => ({})),
@@ -32,6 +36,7 @@ import {
   approveActivationAction,
   approveActivationWithServerKeyAction,
   cancelActivationAction,
+  prepareActivationSigningAction,
   retryActivationAction,
   setPasskeyLostAction,
   startActivationAction,
@@ -61,7 +66,13 @@ describe("activation actions", () => {
     expect(service.startActivation).toHaveBeenCalledWith({ fundId: "fund-1", safeId: "g1", userId: "u1" });
   });
 
-  it("the passkey approval is its own step-up; fund, user and origin come from the request", async () => {
+  it("prepare for the signing dialog: fund and user from the session, no step-up", async () => {
+    expect(await prepareActivationSigningAction({ safeId: "g1", passkeyId: "pk1" })).toEqual({ ok: true, transactionId: "t1" });
+    expect(service.prepareActivationSigning).toHaveBeenCalledWith({ fundId: "fund-1", safeId: "g1", userId: "u1", passkeyId: "pk1" });
+    expect(await prepareActivationSigningAction({ safeId: "g1", passkeyId: "" })).toEqual({ error: "fund.safes.errors.not_found" });
+  });
+
+  it("the passkey approval is its own step-up; fund and user from the session, origin from the fund's host", async () => {
     expect(await approveActivationAction({ safeId: "g1", passkeyId: "pk1", response })).toEqual({ ok: true });
     expect(requireFundRole).toHaveBeenCalledWith("ADMIN");
     expect(service.approveActivationWithPasskey).toHaveBeenCalledWith(

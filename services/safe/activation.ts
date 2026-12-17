@@ -2,7 +2,6 @@
 import "server-only";
 
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
-import { headers } from "next/headers";
 import { getAddress } from "viem";
 
 import { prisma } from "@/services/db/prisma";
@@ -41,11 +40,14 @@ import {
   type HistoryVerdict,
   type SignerKey,
 } from "@/services/safe/activation-relayer";
+import { toRoutableFundHost } from "@/services/fund/host";
 import { CELO_CHAIN_ID, GNOSIS_CHAIN_ID } from "@/services/safe/config";
-import { signingPasskeyRpId } from "@/services/safe/passkey-rp";
+import { passkeyRowRpId } from "@/services/safe/passkey-rp";
 import { contractSignature, encodeWebAuthnSignature, parseContractSignature } from "@/services/safe/passkey-signature";
 import {
+  checkPasskeySigner,
   findPasskeySignerById,
+  passkeySignerRowMismatch,
   passkeySignerSelect,
   verifyPasskeySignerAssertion,
   type PasskeySignerRow,
@@ -70,6 +72,9 @@ import {
 } from "@/services/safe/safe-tx";
 import { findFundSigner, signSafeTxWithSigner } from "@/services/safe/signer";
 import { SafeError, isSafeError, type Address, type Hex, type SafeTx, type SafeTxSummary } from "@/services/safe/types";
+import type { SignableTx } from "@/services/safe/signing-core";
+import { checkSafeTx } from "@/services/safe/verify/check";
+import type { RawSafeTx, TxContext } from "@/services/safe/verify/types";
 
 // Activating a fund's Gnosis Safe on Celo at the same address (plan
 // docs/plans/celo-safes.md, "Piece celo-activation").
@@ -177,6 +182,7 @@ type ActivationTx = {
   nonce: number;
   status: string;
   txHash: string | null;
+  summary: unknown;
 };
 
 export type DeployOutcome =
@@ -208,7 +214,18 @@ async function loadCelo(fundId: string, primaryId: string): Promise<CeloRow | nu
 async function loadActivationTx(celoId: string): Promise<ActivationTx | null> {
   return prisma.fundSafeTransaction.findFirst({
     where: { safeId: celoId, kind: "MATCH_OWNERS", nonce: 0 },
-    select: { id: true, safeTxHash: true, to: true, value: true, data: true, operation: true, nonce: true, status: true, txHash: true },
+    select: {
+      id: true,
+      safeTxHash: true,
+      to: true,
+      value: true,
+      data: true,
+      operation: true,
+      nonce: true,
+      status: true,
+      txHash: true,
+      summary: true,
+    },
   });
 }
 
@@ -339,7 +356,34 @@ export async function assertIntendedActivationTx(a: {
   ) {
     throw new SafeError("activation_stale", "The signers changed on Gnosis since this activation started");
   }
+  // Signed = shown: the same decode and per-kind check the browser runs
+  // (components/safe-signing) against the summary the panel shows.
+  const check = checkSafeTx({
+    raw: activationRaw(a.primary, a.tx),
+    safeTxHash: a.tx.safeTxHash as Hex,
+    kind: "MATCH_OWNERS",
+    summary: a.tx.summary as SafeTxSummary, // checked by the MATCH_OWNERS rule, whatever it holds
+    ctx: NO_CONTEXT,
+  });
+  if (!check.ok) {
+    throw new SafeError("tx_mismatch", `Activation ${a.tx.id} does not match its summary (${check.reason})`);
+  }
   return { safeTx: intended.safeTx, today };
+}
+
+const NO_CONTEXT: TxContext = { tokens: [], orders: [] };
+
+/** The stored activation transaction as the browser's dialog decodes it. */
+function activationRaw(primary: Primary, tx: ActivationTx): RawSafeTx {
+  return {
+    chainId: CELO_CHAIN_ID,
+    safeAddress: getAddress(primary.address),
+    to: getAddress(tx.to),
+    value: tx.value,
+    data: tx.data.toLowerCase() as Hex,
+    operation: tx.operation === 1 ? 1 : 0,
+    nonce: tx.nonce,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -474,7 +518,10 @@ async function todayOwners(dir: OwnerDirectory, today: OwnerSet) {
   return { keys, list, locked: today.owners.length - missing < today.threshold };
 }
 
+/** A passkey owner's signer key, checked offline (verifiers pinned, address derived) for Celo. */
 function keyOf(p: PasskeySignerRow): SignerKey {
+  const mismatch = passkeySignerRowMismatch(p, CELO_CHAIN_ID);
+  if (mismatch) throw new SafeError("signer_mismatch", `Signing key ${p.id} failed validation (${mismatch})`);
   return { address: p.address, x: BigInt(p.publicKeyX), y: BigInt(p.publicKeyY), verifiers: BigInt(p.verifiers) };
 }
 
@@ -521,7 +568,23 @@ export async function findApprovingPasskey(a: {
   if (!a.founding.owners.some((o) => sameAddress(o, row.address))) {
     throw new SafeError("not_owner", "This passkey is not a founding signer");
   }
+  // lc2's signer check, for Celo: verifiers pinned, address derived offline,
+  // and code at that address (if any) is the signer contract.
+  const check = await checkPasskeySigner(row, CELO_CHAIN_ID);
+  if (!check.ok) throw new SafeError("signer_mismatch", `Signing key ${row.id} failed validation (${check.reason})`);
   return row;
+}
+
+/** The rpID of a key: its own, else what registration used then (APP_DOMAIN, or in dev the fund's host). */
+function keyRpId(row: Pick<PasskeySignerRow, "rpId">, fundDomain: string): string {
+  const app = process.env.APP_DOMAIN ?? "localhost";
+  return passkeyRowRpId(row.rpId, app, toRoutableFundHost(fundDomain, app));
+}
+
+async function fundDomainOf(fundId: string): Promise<string> {
+  const fund = await prisma.fund.findUnique({ where: { id: fundId }, select: { domain: true } });
+  if (!fund) throw new SafeError("not_found", "Fund not found");
+  return fund.domain;
 }
 
 /** (1) Verify the WebAuthn assertion over `safeTxHash`; returns the module signature (dynamic part). */
@@ -529,10 +592,10 @@ export async function verifyApprovalAssertion(a: {
   row: PasskeySignerRow;
   safeTxHash: Hex;
   response: AuthenticationResponseJSON;
-  expectedOrigin: string | string[];
+  expectedOrigin: string;
   rpID: string;
 }): Promise<Hex> {
-  const verified = await verifyPasskeySignerAssertion(a);
+  const verified = await verifyPasskeySignerAssertion({ ...a, chainId: CELO_CHAIN_ID });
   return encodeWebAuthnSignature(verified.signature);
 }
 
@@ -754,11 +817,14 @@ export async function approveActivationWithPasskey(a: {
   userId: string;
   passkeyId: string;
   response: AuthenticationResponseJSON;
-  expectedOrigin: string | string[];
-  rpID: string;
+  /** From the fund host the proxy validated (fundExpectedOrigin), never the Origin header. */
+  expectedOrigin: string;
 }): Promise<{ deploy: DeployOutcome | null }> {
   const { primary, row, tx, founding } = await loadCollecting(a.fundId, a.safeId);
   const passkey = await findApprovingPasskey({ fundId: a.fundId, userId: a.userId, passkeyId: a.passkeyId, founding });
+  if (a.response.id !== passkey.credentialId || a.response.rawId !== passkey.credentialId) {
+    throw new SafeError("invalid_signature", "The assertion was made with another key");
+  }
   const already = (await approvedOwners(tx.id)).some((s) => sameAddress(s.ownerAddress, passkey.address));
   if (!already) {
     try {
@@ -772,7 +838,7 @@ export async function approveActivationWithPasskey(a: {
       safeTxHash: tx.safeTxHash as Hex,
       response: a.response,
       expectedOrigin: a.expectedOrigin,
-      rpID: a.rpID,
+      rpID: keyRpId(passkey, await fundDomainOf(a.fundId)),
     });
     const valid = await verifyPasskeySignatureForSigner({
       chainId: CELO_CHAIN_ID,
@@ -799,6 +865,47 @@ export async function approveActivationWithPasskey(a: {
     await afterPasskeyApproval({ userId: a.userId });
   }
   return { deploy: await deployIfEnough(a.fundId, primary.id, tx.id, founding) };
+}
+
+/**
+ * What the shared signing dialog (components/safe-signing) needs to show,
+ * re-hash, check and sign the activation with one passkey: the raw stored
+ * transaction, its summary, no token context, and the key's handle. Runs the
+ * same checks as an approval except the assertion.
+ */
+export async function prepareActivationSigning(a: {
+  fundId: string;
+  safeId: string;
+  userId: string;
+  passkeyId: string;
+}): Promise<SignableTx> {
+  const { primary, row, tx, founding } = await loadCollecting(a.fundId, a.safeId);
+  const passkey = await findApprovingPasskey({ fundId: a.fundId, userId: a.userId, passkeyId: a.passkeyId, founding });
+  if ((await approvedOwners(tx.id)).some((s) => sameAddress(s.ownerAddress, passkey.address))) {
+    throw new SafeError("already_signed", "Already approved");
+  }
+  try {
+    await assertIntendedActivationTx({ primary, founding, tx });
+  } catch (e) {
+    await noteStale(row.id, e);
+    throw e;
+  }
+  const fundDomain = await fundDomainOf(a.fundId);
+  return {
+    transactionId: tx.id,
+    raw: activationRaw(primary, tx),
+    safeTxHash: tx.safeTxHash as Hex,
+    kind: "MATCH_OWNERS",
+    summary: tx.summary as SafeTxSummary, // checked just above
+    ctx: NO_CONTEXT,
+    key: {
+      credentialId: passkey.credentialId,
+      transports: passkey.transports ? passkey.transports.split(",").filter(Boolean) : [],
+      address: getAddress(passkey.address),
+      rpId: keyRpId(passkey, fundDomain),
+    },
+    fundDomain,
+  };
 }
 
 /** A founder approves with their existing server-held key (step-up is the caller's). */
@@ -1477,17 +1584,6 @@ export async function resumeStuckActivations(): Promise<{ checked: number; activ
 // The panel's view
 // ---------------------------------------------------------------------------
 
-/** The rpID the browser must use for a signing passkey (lc2 moves this onto the key row). */
-async function handleRpId(): Promise<string> {
-  let host = "";
-  try {
-    host = (await headers()).get("host") ?? "";
-  } catch {
-    // outside a request
-  }
-  return signingPasskeyRpId(process.env.APP_DOMAIN ?? "localhost", host);
-}
-
 /** Everything the activation panel shows for one Gnosis Safe, for one viewer. */
 export async function getActivationView(a: { fundId: string; safeId: string; userId: string }): Promise<ActivationView> {
   const primary = await loadPrimary(a.fundId, a.safeId);
@@ -1590,13 +1686,16 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
     if (passkey?.passkey) {
       sign = {
         mode: "passkey",
+        transactionId: tx.id,
+        raw: activationRaw(primary, tx),
         safeTxHash: tx.safeTxHash as Hex,
+        summary: (tx.summary as SafeTxSummary | null) ?? null,
         passkeyId: passkey.passkey.id,
         handle: {
           credentialId: passkey.passkey.credentialId,
           transports: passkey.passkey.transports ? passkey.passkey.transports.split(",").filter(Boolean) : [],
           address: passkey.passkey.address,
-          rpId: await handleRpId(),
+          rpId: keyRpId(passkey.passkey, await fundDomainOf(a.fundId)),
         },
         replaced: Boolean(passkey.passkey.replacedAt),
       };
