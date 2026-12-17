@@ -136,7 +136,7 @@ async function signHere(p, shotName) {
   // What the ready page shows (read once the browser's check is done).
   const text = flat(await page.locator("main").innerText());
   const celoMatch = (await page.locator('[data-testid="signing-celo-match"]').count()) > 0;
-  const explorers = await page.locator("main a[href^='https://']").evaluateAll((as) => [...new Set(as.map((a) => new URL(a.href).host))]);
+  const explorers = await page.locator("main a[href^='https://']").evaluateAll((as) => [...new Set(as.map((a) => new URL(a.href).hostname))]);
   if (!(await page.locator('[data-testid="sign-confirm"]').count())) {
     return { error: flat(await page.locator("main").innerText()).slice(0, 300) };
   }
@@ -169,7 +169,7 @@ try {
     const p = await U.person(browser, email);
     await U.login(p);
     const rpIds = await registerOnHost(p);
-    check(`1: ${email.split("@")[0]} has a key for the signing host`, rpIds.includes(SIGN_HOST.split(":")[0]), rpIds.join(","));
+    check(`1: ${email.split("@")[0]} has a key for the signing host`, rpIds.some((id) => id === new URL(SIGN).hostname), rpIds.join(","));
     await p.save();
     people[email] = p;
   }
@@ -329,7 +329,7 @@ try {
   await o.page.waitForURL((u) => u.host === SIGN_HOST && /^\/t\//.test(u.pathname), { timeout: 120_000 }).catch(() => {});
   check("5: proposing the send leads to /t/<id>", new URL(o.page.url()).host === SIGN_HOST, o.page.url());
   r = await signHere(o, "H5-celo-send");
-  check("5: the page shows Celo (42220), 1.5 CELO and celoscan", /Celo \(chain 42220\)/.test(r.text) && /1\.5 CELO/.test(r.text) && r.explorers.includes("celoscan.io") && !r.explorers.includes("gnosisscan.io"), `${r.explorers} ${r.text.slice(0, 200)}`);
+  check("5: the page shows Celo (42220), 1.5 CELO and celoscan", /Celo \(chain 42220\)/.test(r.text) && /1\.5 CELO/.test(r.text) && r.explorers.some((h) => h === "celoscan.io") && !r.explorers.some((h) => h === "gnosisscan.io"), `${r.explorers} ${r.text.slice(0, 200)}`);
   check("5: Owner signs the send", r.ok && r.ceremonies === 1);
   const send = db().rows.find((x) => x.chainId === 42220 && x.kind === "TOKEN_TRANSFER");
   await onHost(a2, `${SIGN}/t/${send.id}`);
@@ -338,7 +338,7 @@ try {
   await U.sleep(3000);
   const bal = await createPublicClient({ transport: http(process.env.E2E_CELO_RPC) }).getBalance({ address: to });
   check("5: the recipient holds 1.5 CELO on the Celo fork", bal === parseEther("1.5"), String(bal));
-  const txLinks = await a2.page.locator("main a[href*='/tx/']").evaluateAll((as) => as.map((a) => new URL(a.href).host));
+  const txLinks = await a2.page.locator("main a[href*='/tx/']").evaluateAll((as) => as.map((a) => new URL(a.href).hostname));
   check("5: the executed state links to celoscan", txLinks.length > 0 && txLinks.every((h) => h === "celoscan.io"), txLinks.join(","));
 
   for (const p of Object.values(people)) {
