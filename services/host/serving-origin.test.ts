@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { servingOrigin, servingRequestFrom, type ServingEnv } from "./serving-origin";
 
@@ -26,6 +26,17 @@ describe("servingOrigin in production", () => {
     expect(servingOrigin({ hostType: undefined, fundDomain: "acme.lacaisse.eu", host: "acme.lacaisse.eu" }, PROD)).toBeNull();
     expect(servingOrigin({ hostType: "sign", fundDomain: null, host: "sign.lacaisse.eu" }, PROD)).toBeNull();
     expect(servingOrigin({ hostType: "FUND", fundDomain: "acme.lacaisse.eu", host: "acme.lacaisse.eu" }, PROD)).toBeNull();
+  });
+
+  it("is the signing host's only while that host is on", () => {
+    const req = { hostType: "sign", fundDomain: null, host: "sign.lacaisse.eu" };
+    vi.stubEnv("APP_DOMAIN", "lacaisse.eu");
+    vi.stubEnv("SIGNING_HOST", "");
+    expect(servingOrigin(req, PROD)).toBeNull();
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    expect(servingOrigin(req, PROD)).toBe("https://sign.lacaisse.eu");
+    expect(servingOrigin({ ...req, host: "auth.lacaisse.eu" }, PROD)).toBeNull();
+    vi.unstubAllEnvs();
   });
 
   it("has no origin for a fund host without its domain", () => {

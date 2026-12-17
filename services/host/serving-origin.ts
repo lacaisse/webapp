@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { toRoutableFundHost } from "@/services/fund/host";
+import { signingHost } from "./signing";
 
 // The origin of the host that serves a request, as the browser shows it on
 // that host (and as WebAuthn records it in a credential's clientDataJSON).
@@ -10,7 +11,8 @@ import { toRoutableFundHost } from "@/services/fund/host";
 // reserved infra name such as `www.`, which proxy.ts files under the apex),
 // there is no serving origin.
 //
-// Pure: no headers object, no environment read. The passkey ceremony check
+// No headers object; the environment is read only for the signing host's name
+// (signingHost). The passkey ceremony check
 // (services/auth/better-auth.ts) and its trusted origins use it.
 
 export type ServingRequest = {
@@ -60,6 +62,9 @@ export function servingOrigin(req: ServingRequest, env: ServingEnv): string | nu
       name = domain ? toRoutableFundHost(domain, appDomain) : null;
       break;
     }
+    case "sign":
+      name = signingHost();
+      break;
     default:
       name = null;
   }
