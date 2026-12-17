@@ -371,6 +371,16 @@
       }
     },
     "safes": {
+      "signingHost": {
+        "signOn": "U ondertekent op {host}",
+        "registerOn": "U registreert uw sleutel op {host}",
+        "signLink": "Ondertekenen op {host}",
+        "moveKey": "Verplaats deze sleutel naar {host}",
+        "moveKeyHint": "Uw huidige sleutel blijft ondertekenen; verplaatsen is een aanbeveling.",
+        "moveKeyBlocked": "Uw huidige sleutel is daar niet bruikbaar: vervang hem om te kunnen blijven ondertekenen.",
+        "keyTabHint": "De sleutelpagina op {host} opent in een nieuw tabblad, zodat wat u hier typte blijft staan.",
+        "keyTabOpened": "Rond af op {host} in het andere tabblad en kom terug: uw sleutel verschijnt hier."
+      },
       "relayerMissing": "De relayer van La Caisse is niet ingesteld, dus Safes kunnen nog niet worden aangemaakt of uitgevoerd. Vraag het platformteam om hem in te stellen.",
       "balancesError": "Kon de on-chain saldi niet laden. Probeer het zo opnieuw.",
       "openInSafeWallet": "Openen in Safe'{Wallet}'",

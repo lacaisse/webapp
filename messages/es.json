@@ -366,6 +366,16 @@
       }
     },
     "safes": {
+      "signingHost": {
+        "signOn": "Firma en {host}",
+        "registerOn": "Registra su clave en {host}",
+        "signLink": "Firmar en {host}",
+        "moveKey": "Mover esta clave a {host}",
+        "moveKeyHint": "Su clave actual sigue firmando; moverla es una recomendación.",
+        "moveKeyBlocked": "Su clave actual no se puede usar allí: sustitúyala para seguir firmando.",
+        "keyTabHint": "La página de la clave en {host} se abre en una pestaña nueva, así que lo escrito aquí se conserva.",
+        "keyTabOpened": "Termine en {host} en la otra pestaña y vuelva: su clave aparecerá aquí."
+      },
       "relayerMissing": "El relayer de La Caisse no está configurado, así que aún no se pueden crear ni ejecutar Safes. Pide al equipo de la plataforma que lo configure.",
       "balancesError": "No se pudieron cargar los saldos on-chain. Inténtalo de nuevo en un momento.",
       "openInSafeWallet": "Abrir en Safe'{Wallet}'",

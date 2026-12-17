@@ -342,6 +342,7 @@ function ChangeDialogBody({
         txHash={flow.result.txHash}
         threshold={threshold}
         unsigned={flow.result.unsigned}
+        signUrl={flow.result.signUrl}
         error={flow.result.error}
       />
     );

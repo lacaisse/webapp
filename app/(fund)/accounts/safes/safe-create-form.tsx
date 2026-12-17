@@ -35,6 +35,7 @@ import {
   type CandidateProblem,
   type HolderDraft,
 } from "./owner-forms";
+import { useSigningLinks } from "./signing-host";
 import { RegisterSigningPasskeyButton } from "./signing-passkey-dialog";
 import { ThresholdStepper } from "./threshold-stepper";
 
@@ -81,6 +82,7 @@ export function SafeCreateForm({
   const t = useTranslations("fund.safes.create");
   const tSafes = useTranslations("fund.safes");
   const tPasskey = useTranslations("fund.safes.passkey");
+  const tHost = useTranslations("fund.safes.signingHost");
   const tRoot = useTranslations();
 
   // Local copy so a passkey the current user registers inline shows up
@@ -104,6 +106,8 @@ export function SafeCreateForm({
       stale = true;
     };
   }, [loadKey]);
+  const signingLinks = useSigningLinks();
+  const [keyTabOpened, setKeyTabOpened] = useState(false);
   const reloadCandidates = () => {
     setCandidates(null);
     setCandidatesError(false);
@@ -117,6 +121,39 @@ export function SafeCreateForm({
     const self = members.find((m) => m.userId === currentUserId);
     return new Set(self?.passkeyAddress && self.passkeyDeployed ? [currentUserId] : []);
   });
+  // Signing host on: the key is registered on its page, opened in a new tab
+  // so nothing typed here is lost. When this window gets focus again the keys
+  // are read once more and the new key shows up like an inline one did.
+  useEffect(() => {
+    if (!keyTabOpened) return;
+    let stale = false;
+    const onBack = () => {
+      if (document.visibilityState !== "visible") return;
+      listSafeSignerCandidatesAction()
+        .then((res) => {
+          if (stale || "error" in res) return;
+          setCandidates(res.candidates);
+          const mine = res.candidates.find((c) => c.userId === currentUserId)?.key;
+          if (!mine) return;
+          const deployed = mine.check.ok && mine.check.deployed;
+          setMembers((prev) =>
+            prev.map((x) =>
+              x.userId === currentUserId ? { ...x, passkeyAddress: mine.address, passkeyDeployed: deployed } : x,
+            ),
+          );
+          if (deployed) setSelected((prev) => new Set(prev).add(currentUserId));
+          setKeyTabOpened(false);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("focus", onBack);
+    document.addEventListener("visibilitychange", onBack);
+    return () => {
+      stale = true;
+      window.removeEventListener("focus", onBack);
+      document.removeEventListener("visibilitychange", onBack);
+    };
+  }, [keyTabOpened, currentUserId]);
   const [externals, setExternals] = useState<ExternalRow[]>([]);
   const [nextKey, setNextKey] = useState(1);
   const [threshold, setThreshold] = useState<number | null>(null); // null = auto
@@ -338,6 +375,8 @@ export function SafeCreateForm({
                         hasPasskey={hasPasskey}
                         size="xs"
                         variant="outline"
+                        newTab
+                        onOpened={() => setKeyTabOpened(true)}
                         onRegistered={(pk) => {
                           setMembers((prev) =>
                             prev.map((x) =>
@@ -355,6 +394,11 @@ export function SafeCreateForm({
                 );
               })}
             </ul>
+          )}
+          {signingLinks && members.some((m) => m.userId === currentUserId && !m.passkeyAddress) && (
+            <p className="text-xs text-muted-foreground" data-testid="key-tab-hint">
+              {tHost(keyTabOpened ? "keyTabOpened" : "keyTabHint", { host: signingLinks.host })}
+            </p>
           )}
           {candidatesError && (
             <Alert variant="destructive">
