@@ -193,7 +193,7 @@ const EVENTS: SafeAlert[] = [
   { fundId: "f1", safeId: "safe1", event: "config_drift", warning: `module(s) ${TO}` },
   {
     fundId: "f1", safeId: "safe1", event: "config_drift", topic: "address_unconfirmed", warning: "",
-    ref: "safe1.address-unconfirmed",
+    ref: `safe1.address-unconfirmed.${SAFE.toLowerCase()}`,
   },
   {
     ...base, safeId: "safe1", event: "config_drift", topic: "address_confirmed", warning: "",
@@ -339,17 +339,25 @@ describe("notifySafe", () => {
     expect(h.emails[0]!.idempotencyKey).toBe("SAFE_ALERT:key_replaced:k2:to:boss@example.org");
   });
 
-  it("asks once per Safe, calmly, to confirm an address that has no seal", async () => {
+  it("asks once per Safe and address to compare an unconfirmed address, naming it", async () => {
     const ask = EVENTS.find((e) => e.event === "config_drift" && e.topic === "address_unconfirmed")!;
     const first = await send(ask);
     expect(first.length).toBeGreaterThan(0);
-    expect(h.sent[0]!.subject).toMatch(/please confirm the address/);
-    expect(h.sent[0]!.text).not.toMatch(/differs from the expected one/);
+    const mail = h.sent[0]!;
+    expect(mail.subject).toMatch(/is not confirmed/);
+    expect(mail.text).toContain(`${SAFE}. Nobody should deposit to it until an owner has compared it.`);
+    expect(mail.text).not.toMatch(/created before|does not mean anything is wrong|differs from the expected one/);
+    // No Safe{Wallet} link built from the address being questioned.
+    expect(mail.text).not.toContain("app.safe.global");
     // Any later sync: the same ref, so no second mail.
     expect(await send(ask)).toEqual([]);
     for (const e of h.emails) {
-      expect(String(e.idempotencyKey)).toMatch(/^SAFE_ALERT:config_drift:safe1\.address-unconfirmed:to:/);
+      expect(String(e.idempotencyKey).startsWith(
+        `SAFE_ALERT:config_drift:safe1.address-unconfirmed.${SAFE.toLowerCase()}:to:`,
+      )).toBe(true);
     }
+    // Another address is another ref: a new mail.
+    expect(await send({ ...ask, ref: "safe1.address-unconfirmed.0xother" } as SafeAlert)).toEqual(first);
   });
 
   it("works without a request scope and never throws", async () => {

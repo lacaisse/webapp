@@ -14,9 +14,12 @@ sign. Nobody, including La Caisse, can undo a transaction or recover a lost key 
    page). It is separate from the passkey used to log in.
 4. For each external wallet, **check the address with its holder by phone or in person**. Do
    not trust an address received by mail or chat alone.
-5. Before the first deposit, open the Safe in Safe{Wallet} and check the address, the owners
-   and the threshold there. For a Safe created before La Caisse kept address confirmations,
-   the Safe's page asks for this check; once done, an owner presses "I compared this address".
+5. When the Safe is created, **note its address** outside La Caisse. Before the first deposit,
+   open the Safe in Safe{Wallet} directly (not through a link in La Caisse or a mail) and check
+   the address, the owners and the threshold there. When the Safe's page says the address is
+   not confirmed, nobody deposits: an owner compares it with the noted address, or with the one
+   another owner reads out from their own Safe{Wallet}, then presses "I compared this address".
+   The mail about it names the address and comes again if the address changes.
 6. Send a **small amount in**, then send a **small amount out** with real signatures. Only
    then send the rest.
 

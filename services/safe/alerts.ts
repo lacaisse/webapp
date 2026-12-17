@@ -510,7 +510,10 @@ async function compose(
   );
   about.push(t("field.when", { value: when }));
 
-  const parts = [t(`event.${texts}.intro`, { fundName, safeName }), box(about)];
+  const parts = [
+    t(`event.${texts}.intro`, { fundName, safeName, address: safe?.address ?? "" }),
+    box(about),
+  ];
 
   if (facts.tx) {
     const tx = facts.tx;
@@ -551,7 +554,10 @@ async function compose(
   const base = getFundUrl(fund.domain);
   if (safe) {
     parts.push(t("link.app"), `${base}/accounts/safes/${safe.id}`);
-    const wallet = walletUrl(safe.chainId, safe.address);
+    // An unconfirmed address is compared in a Safe{Wallet} opened directly:
+    // no link built from that very address.
+    const unconfirmed = a.event === "config_drift" && a.topic === "address_unconfirmed";
+    const wallet = unconfirmed ? null : walletUrl(safe.chainId, safe.address);
     if (wallet) parts.push(t("link.wallet"), wallet);
   } else {
     // Key events have no Safe: the signing-passkey card is on the accounts page.

@@ -170,9 +170,12 @@ confirms an older Safe's address. The key rotation re-seals it.
   account; proposing, signing and execution are refused (`address_mismatch`) and the owners
   get a mail.
 - `unproven`: no seal (Safes from before it, or a removed seal), or no key to check it. Amber
-  notice: the address is shown without copy button or deposit note and the page asks to
-  compare it in Safe{Wallet} from a hardware wallet. Nothing is blocked. Sync sends one mail per
-  Safe asking to confirm it. An owner of the Safe or a fund OWNER confirms with "I compared this
+  notice: the address is shown without copy button or deposit note; nobody should deposit until
+  an owner has compared it with the address noted at creation, or with the one another owner
+  reads out from their own Safe{Wallet} opened directly (not through the page's link, which is
+  built from the address in question). Nothing is blocked. Sync mails once per Safe and address
+  (the lowercased address is in the ref, so a changed address mails again; the mail names the
+  address and carries no Safe{Wallet} link). An owner of the Safe or a fund OWNER confirms with "I compared this
   address" (`address-confirm.ts`, step-up): the server re-reads owners, threshold and
   configuration from chain, refuses a drift (`config_drift`), writes the seal and mails the
   owners.
