@@ -87,6 +87,8 @@ import { confirmTransaction, isTxServiceEnabled, proposeTransaction } from "./tx
 import {
   SafeError,
   isSafeError,
+  PairImpossibleError,
+  type OwnerChangeScope,
   type Address,
   type Hex,
   type OwnerMigrationReason,
@@ -1567,12 +1569,21 @@ function ownerSetOf(state: { owners: string[]; threshold: number }): OwnerSet {
 /**
  * A signer change. On a Safe active on Gnosis and Celo (either row's id) it
  * is a pair: the signer sets are read on both chains right now and must be
- * equal (else chains_differ: match Celo to Gnosis first); the change is
- * judged once, by the owner rules on the Gnosis set (the Celo set is the
- * same, so it cannot pass on one chain and fail on the other); a new owner is
- * checked on each chain (passkey signer contract, external wallet); each
- * side's calldata follows its own chain's owner order; both rows are written
- * together (proposePair). Otherwise a single proposal, as before.
+ * equal; the change is judged once, by the owner rules on the Gnosis set (the
+ * Celo set is the same, so it cannot pass on one chain and fail on the
+ * other); a new owner is checked on each chain (passkey signer contract,
+ * external wallet); each side's calldata follows its own chain's owner order;
+ * both rows are written together (proposePair). Otherwise a single proposal,
+ * as before.
+ *
+ * When the pair is impossible it answers PairImpossibleError with the reason:
+ * the sets differ (`chains_differ`), Celo cannot be read (`celo_unreadable`)
+ * or the new signer's contract cannot be created on Celo (`celo_signer`).
+ * The team may then send the same input with `gnosisOnly: true`: checked
+ * again here, accepted only while one of those holds (else `pair_possible`),
+ * only from the Gnosis row, after the same owner rules and reviewed-address
+ * check; it writes one Gnosis row whose summary carries `scope:
+ * "gnosis_only"`. Celo keeps its signers until it is matched to Gnosis.
  */
 export async function proposeOwnerChange(a: {
   fund: { id: string; tokenChainId: number };
@@ -1583,14 +1594,25 @@ export async function proposeOwnerChange(a: {
   const { fund, input } = a;
   const change = input.change;
   const { primary: safe, celo } = await loadAccount(fund.id, a.safeId);
+  // "Gnosis only" is a choice made on the Gnosis Safe, never from Celo's row.
+  if (input.gnosisOnly && safe.id !== a.safeId) {
+    throw new SafeError("invalid_state", "A Gnosis-only change is proposed from the Gnosis Safe");
+  }
   const safeAddress = getAddress(safe.address);
   // Owner-list calldata (prevOwner) needs the on-chain getOwners() order.
   const state = await readSafeState({ chainId: safe.chainId, safeAddress });
   let celoState: Awaited<ReturnType<typeof readSafeState>> | null = null;
+  // Why the pair cannot be made now; decided after the change itself passed
+  // the owner rules, so the choice is only offered for a valid change.
+  let pairBlock: PairImpossibleError | null = null;
   if (celo) {
-    celoState = await readSafeState({ chainId: celo.chainId, safeAddress: getAddress(celo.address) });
-    if (!celoState.deployed || !sameOwnerSet(ownerSetOf(state), ownerSetOf(celoState))) {
-      throw new SafeError("chains_differ", "The signers differ between Gnosis and Celo");
+    try {
+      celoState = await readSafeState({ chainId: celo.chainId, safeAddress: getAddress(celo.address) });
+    } catch (e) {
+      pairBlock = new PairImpossibleError("celo_unreadable", "Celo's signers could not be read", { cause: e });
+    }
+    if (celoState && (!celoState.deployed || !sameOwnerSet(ownerSetOf(state), ownerSetOf(celoState)))) {
+      pairBlock = new PairImpossibleError("chains_differ", "The signers differ between Gnosis and Celo");
     }
   }
   const chainOwners = state.owners.map((o) => getAddress(o));
@@ -1704,7 +1726,7 @@ export async function proposeOwnerChange(a: {
     }
   }
 
-  const sideArgs = (side: LoadedSafe, owners: Address[]): ProposeArgs => {
+  const sideArgs = (side: LoadedSafe, owners: Address[], scope?: OwnerChangeScope): ProposeArgs => {
     const built = build(side, owners);
     return {
       fundId: fund.id,
@@ -1712,17 +1734,52 @@ export async function proposeOwnerChange(a: {
       userId: a.userId,
       kind: built.kind,
       call: { to: getAddress(side.address), data: built.data },
-      summary: built.summary,
+      summary: scope ? ({ ...built.summary, scope } as SafeTxSummary) : built.summary,
       note: input.note,
     };
   };
-  if (!celo || !celoState) return propose(sideArgs(safe, chainOwners));
+  // One chain: no pair to make (the flag changes nothing, and marks nothing).
+  if (!celo) return propose(sideArgs(safe, chainOwners));
 
   // The new owner must be usable on Celo too: the member's passkey signer
   // contract checked (and created when missing) there, an external wallet
-  // checked against Celo's code.
-  if (newOwner) await requireNewOwnerOn(celo, newOwner);
-  return proposePair([sideArgs(safe, chainOwners), sideArgs(celo, celoState.owners.map((o) => getAddress(o)))]);
+  // checked against Celo's code. A contract the relayer cannot create now
+  // makes the pair impossible; any other refusal stays a refusal.
+  if (!pairBlock && newOwner) {
+    try {
+      await requireNewOwnerOn(celo, newOwner);
+    } catch (e) {
+      if (!newOwner.passkey || !celoSendFailure(e)) throw e;
+      pairBlock = new PairImpossibleError("celo_signer", "The signing key's contract cannot be created on Celo now", {
+        cause: e,
+      });
+    }
+  }
+
+  if (!input.gnosisOnly) {
+    if (pairBlock || !celoState) throw pairBlock ?? new PairImpossibleError("celo_unreadable", "Celo was not read");
+    return proposePair([sideArgs(safe, chainOwners), sideArgs(celo, celoState.owners.map((o) => getAddress(o)))]);
+  }
+  // Gnosis only, chosen by the team: accepted only while the pair is
+  // impossible, checked again now (the flag alone proves nothing).
+  if (!pairBlock) {
+    throw new SafeError("pair_possible", "The change can be made on Gnosis and Celo together now");
+  }
+  console.warn("[safe] signer change on Gnosis only", safe.id, pairBlock.reason);
+  return propose(sideArgs(safe, chainOwners, GNOSIS_ONLY_SCOPE));
+}
+
+// A relayer that cannot send on Celo now (no CELO, not configured, send or
+// receipt failed, reverted): what makes a new signer's contract impossible
+// to create there for the moment. A key that fails validation is not one.
+function celoSendFailure(e: unknown): boolean {
+  return (
+    e instanceof SafeError &&
+    (e.code === "relayer_no_gas" ||
+      e.code === "relayer_failed" ||
+      e.code === "relayer_not_configured" ||
+      e.code === "tx_reverted")
+  );
 }
 
 async function requireNewOwnerOn(
@@ -2114,6 +2171,21 @@ export type WithdrawResult = {
 // Gnosis's signers (Gnosis changed since): refused at sign and execute time.
 export const MATCH_STALE_ERROR_PREFIX = "match_stale:";
 
+/** An open (pending, executing or failed) signer change marked gnosis_only on this Gnosis Safe. */
+async function gnosisOnlyChangeOpen(fundId: string, primarySafeId: string): Promise<boolean> {
+  const rows = await prisma.fundSafeTransaction.findMany({
+    where: {
+      safeId: primarySafeId,
+      safe: { fundId },
+      pairId: null,
+      kind: { in: ["ADD_OWNER", "REMOVE_OWNER", "SWAP_OWNER", "CHANGE_THRESHOLD"] },
+      status: { in: ["PENDING", "EXECUTING", "FAILED"] },
+    },
+    select: { summary: true },
+  });
+  return rows.some((r) => hasGnosisOnlyScope(r.summary));
+}
+
 /**
  * "Match Celo to Gnosis": one MATCH_OWNERS proposal on the active Celo Safe
  * of the Gnosis Safe `safeId` (either row's id), bringing Celo's signers and
@@ -2136,6 +2208,13 @@ export async function proposeMatchOwners(a: {
   });
   if (openPairs > 0 || openMatches > 0) {
     throw new SafeError("owner_change_open", "A signer change on both chains is still open");
+  }
+  // An open "Gnosis only" change too: a match built now would bring Celo to
+  // the set before it, and go stale the moment it runs (matchStaleReason
+  // would then refuse it, after Celo's signers spent their approvals). Match
+  // once it is done, withdrawn or rejected.
+  if (await gnosisOnlyChangeOpen(a.fund.id, primary.id)) {
+    throw new SafeError("owner_change_open", "A signer change on Gnosis only is still open");
   }
 
   const celoAddress = getAddress(celo.address);

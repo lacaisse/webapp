@@ -877,12 +877,29 @@
           "body": "The signers, or the number of approvals needed, are not the same on both networks. Match Celo to Gnosis before you change signers again.",
           "waiting": "A signer change is still open. Once it is done on both networks, check here that the signers are the same.",
           "match": "Match Celo to Gnosis",
-          "matchConfirm": "This proposes to give Celo the same signers and number of approvals as Gnosis. Current Celo signers must approve it. Once done, anyone not on the Gnosis list can no longer approve on Celo. Gnosis and the money in the account are not affected."
+          "matchConfirm": "This proposes to give Celo the same signers and number of approvals as Gnosis. Current Celo signers must approve it. Once done, anyone not on the Gnosis list can no longer approve on Celo. Gnosis and the money in the account are not affected.",
+          "gnosisOnlyOpen": "A signer change on Gnosis only is still open. Once it is done (or withdrawn), match Celo to Gnosis here."
         },
         "tx": {
           "matchOwners": "Update Celo signers to match Gnosis",
           "added": "Added: {names}",
           "removed": "Removed: {names}"
+        },
+        "gnosisOnly": {
+          "badge": "Gnosis only",
+          "title": "This change cannot go on Gnosis and Celo together now",
+          "reason": {
+            "chains_differ": "The signers are not the same on Gnosis and Celo.",
+            "celo_unreadable": "Celo cannot be read right now.",
+            "celo_signer": "The new signer's key cannot be set up on Celo right now (the account that pays the fees may be out of CELO)."
+          },
+          "help": {
+            "chains_differ": "Best: close this, use \"Match Celo to Gnosis\" on this page, and make the change once Celo is matched: it then goes on both networks.",
+            "celo_unreadable": "Best: try again in a few minutes: the change then goes on both networks.",
+            "celo_signer": "Best: try again later: the change then goes on both networks."
+          },
+          "consequence": "If you change on Gnosis only, Celo keeps its current signers: anyone removed can still approve on Celo until Celo is matched to Gnosis. Match Celo to Gnosis afterwards.",
+          "action": "Change on Gnosis only"
         }
       },
       "errors": {
@@ -1140,7 +1157,9 @@
           "finalThreshold": "Your signature is final and cannot be withdrawn. The transaction runs once {threshold, plural, one {# signature is} other {# signatures are}} collected.",
           "cancel": "Cancel",
           "close": "Close",
-          "sign": "Sign with passkey"
+          "sign": "Sign with passkey",
+          "gnosisOnlyTitle": "Gnosis only",
+          "gnosisOnlyBody": "This change is made on Gnosis alone. Celo keeps its current signers until it is matched to Gnosis: anyone removed here can still approve on Celo until then."
         },
         "page": {
           "title": "Before you deposit",

@@ -143,7 +143,10 @@ off. So switch Celo on **before** the keys of a Safe founded with server keys ar
 Once an account is active on both chains, a signer change goes on both as a pair
 (`proposeOwnerChange`, `proposePair` in `proposals.ts`, `paired.ts`): both halves are written in one
 transaction with one `pairId`, each is signed and executed on its own chain, and reject or withdraw
-act on both. `chains_differ` refuses a new change when the two chains' signers differ (match them first).
+act on both. When the pair cannot be made now the change is refused with `pair_impossible` and a
+reason: the two chains' signers differ (`chains_differ`), Celo cannot be read (`celo_unreadable`),
+or the new signer's contract cannot be created on Celo, e.g. the relayer has no CELO
+(`celo_signer`; a key failing validation or a refused external wallet stays a plain refusal).
 
 - **Withdraw** follows `withdraw-rule.ts` on each side: the proposer always; an owner of the Safe
   or a fund OWNER only on a side nobody but the proposer signed, each side checked after its own
@@ -156,11 +159,25 @@ act on both. `chains_differ` refuses a new change when the two chains' signers d
   is open. It proposes a `MATCH_OWNERS` update bringing Celo to Gnosis.
 - **Stale match**: a match built for an older state is refused at signing (`match_stale`) or, at
   execution, released back to `PENDING`.
+- **Gnosis only**: after `pair_impossible` the dialog (owners card, migration banner) offers
+  "Change on Gnosis only" beside what helps (match first, try later), and says Celo keeps its
+  signers, so removed people can still approve there until it is matched. It sends the same input
+  with `gnosisOnly: true`; the server checks again and accepts it only while a reason above holds
+  (else `pair_possible`, back to the pair), only from the Gnosis row, with the same role, step-up,
+  owner rules and reviewed-address check. It writes one Gnosis row whose summary carries
+  `scope: "gnosis_only"`, shown as "Gnosis only" on the card and in the signing dialog.
+  `verify/check.ts` allows the mark only on the four owner change kinds on Gnosis; all it does is
+  exempt that row from the lone-change rule (`pair-scope.ts`), so a database writer gains nothing
+  the Gnosis signers do not see labelled and sign. While it is open, `getDrift` reports
+  `gnosisOnlyOpen` (not `explainedByOpenPair`) and "Match Celo to Gnosis" is refused with
+  `owner_change_open`: a match built before it would go stale when it runs. Match once it is done.
 - **Lone change**: an owner change proposed on the Gnosis account while Celo was still activating
   is a single transaction. Once the account is active on both chains it is neither signed nor
-  executed (`pair_required`): withdraw or reject it and propose it again, as a pair. While Celo
-  is still activating, the Gnosis account changes alone and the pending activation goes stale
-  (it is started again).
+  executed (`change_one_chain`, row error `change_one_chain:`, tryExecute reason `pair_required`):
+  withdraw or reject it and propose it again; it then goes on both networks. The card knows it
+  from the rows alone (`pair-scope.ts isLoneOwnerChange`, the server's rule) and offers only
+  Withdraw / Reject. While Celo is still activating, the Gnosis account changes alone and the
+  pending activation goes stale (it is started again).
 
 ## What stays on Gnosis only
 
@@ -184,6 +201,8 @@ and `DEPLOYING` rows and their open paired changes stay; starting or sending ref
 - An older owner update replayed on Celo by a stranger makes the address count as taken (only
   the current update counts as ours).
 - External founders cannot approve (the app has no wallet connection).
+- A "Gnosis only" change leaves Celo on its old signers until someone matches it: removed people
+  can approve on Celo meanwhile. Nothing matches it automatically; the difference warning stays.
 - Tested end to end on local forks of both chains only (`scripts/celo-e2e/`). Open until the first
   real activation: what Alchemy answers on Celo (`eth_getProof`, log ranges, old state) and Celo's
   real fee market.

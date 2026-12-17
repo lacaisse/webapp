@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { PairImpossibleError, SafeError } from "./types";
+
 // The Safe, passkey and team server actions: the expected origin of a
 // ceremony comes from the fund's domain (never the Origin header), signing
 // sets no cookie, and the actions that change control answer
@@ -23,7 +25,12 @@ const ctx = vi.hoisted(() => ({
   membership: { role: "ADMIN" as string },
 }));
 vi.mock("@/services/auth/dal", () => ({
-  requireFundRole: async () => ctx,
+  // The real one refuses a lower role (it redirects); here it throws.
+  requireFundRole: vi.fn(async (min: string) => {
+    const rank: Record<string, number> = { VIEWER: 0, OPERATOR: 1, ADMIN: 2, OWNER: 3 };
+    if (rank[ctx.membership.role] < rank[min]) throw new Error("forbidden");
+    return ctx;
+  }),
   requireUser: async () => ctx.user,
   getCurrentSession: vi.fn(),
 }));
@@ -390,6 +397,39 @@ describe("Celo pairs in the actions (lc3)", () => {
     expect(res).toMatchObject({ ok: true, transactionId: "t1", pair });
     // pairId is not an input: the core gets the parsed input only.
     expect(proposals.proposeOwnerChange.mock.calls[0][0].input).not.toHaveProperty("pairId");
+  });
+
+  it("Gnosis only: same role and step-up; the core gets the flag and answers which pair problem", async () => {
+    const input = { safeId: "g", change: { kind: "CHANGE_THRESHOLD", threshold: 2 }, gnosisOnly: true } as const;
+    // Missing step-up: nothing proposed.
+    stepUp.stepUpRequired.mockResolvedValue(REAUTH);
+    expect(await proposeOwnerChangeAction(input)).toEqual(REAUTH);
+    expect(proposals.proposeOwnerChange).not.toHaveBeenCalled();
+    // A role below ADMIN: refused before anything.
+    stepUp.stepUpRequired.mockResolvedValue(null);
+    ctx.membership.role = "OPERATOR";
+    await expect(proposeOwnerChangeAction(input)).rejects.toThrow("forbidden");
+    expect(proposals.proposeOwnerChange).not.toHaveBeenCalled();
+    ctx.membership.role = "ADMIN";
+    // Only `true` is a flag.
+    expect(await proposeOwnerChangeAction({ ...input, gnosisOnly: "yes" } as never)).toHaveProperty("error");
+    expect(proposals.proposeOwnerChange).not.toHaveBeenCalled();
+    // The pair is impossible: the reason travels to the dialog.
+    for (const reason of ["chains_differ", "celo_unreadable", "celo_signer"] as const) {
+      proposals.proposeOwnerChange.mockRejectedValueOnce(new PairImpossibleError(reason, "no pair"));
+      expect(await proposeOwnerChangeAction({ safeId: "g", change: input.change })).toEqual({
+        error: "fund.safes.errors.pair_impossible",
+        code: "pair_impossible",
+        reason,
+      });
+    }
+    // The pair became possible: back to the pair.
+    proposals.proposeOwnerChange.mockRejectedValueOnce(new SafeError("pair_possible", "pair now"));
+    expect(await proposeOwnerChangeAction(input)).toEqual({ error: "fund.safes.errors.pair_possible", code: "pair_possible" });
+    expect(proposals.proposeOwnerChange.mock.calls.at(-1)![0].input).toMatchObject({ gnosisOnly: true });
+    // Any other refusal is a plain error.
+    proposals.proposeOwnerChange.mockRejectedValueOnce(new SafeError("rules_spare_owner", "rules"));
+    expect(await proposeOwnerChangeAction(input)).toEqual({ error: "fund.safes.errors.rules_spare_owner" });
   });
 
   it("withdraw reports each side with its message", async () => {

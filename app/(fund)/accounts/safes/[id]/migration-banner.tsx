@@ -14,9 +14,11 @@ import { proposeOwnerChangeAction } from "@/services/safe/admin-actions";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
 import type { SafeMigrationRow } from "@/services/safe/migration";
 
+import type { PairImpossibleReason } from "@/services/safe/types";
 import { useProposeAndSign } from "../passkey-hooks";
 import { RegisterSigningPasskeyButton } from "../signing-passkey-dialog";
 import { deploySigningPasskeyAction } from "@/services/safe/passkey-actions";
+import { PairBlockedNotice } from "./pair-blocked";
 
 // "Move to passkeys": one row per owner of this Safe that is still a
 // server-held key (or a replaced passkey), with the step it is at. Every
@@ -42,15 +44,18 @@ export function MigrationBanner({
   const [busyOwner, setBusyOwner] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // The swap cannot go on Gnosis and Celo together now: which row and why.
+  const [pairBlocked, setPairBlocked] = useState<{ row: SafeMigrationRow; reason: PairImpossibleReason } | null>(null);
   const stepUp = useStepUp(hasPasskey);
   const { finish } = useProposeAndSign(safeId, me);
 
   if (rows.length === 0) return null;
   const serverKeys = rows.filter((r) => r.reason === "server_key").length;
 
-  const proposeSwap = (row: SafeMigrationRow) => {
+  const proposeSwap = (row: SafeMigrationRow, gnosisOnly?: true) => {
     if (!row.userId) return;
     setError(null);
+    setPairBlocked(null);
     setBusyOwner(row.ownerAddress);
     startTransition(async () => {
       const res = await proposeOwnerChangeAction({
@@ -62,10 +67,12 @@ export function MigrationBanner({
           // The key this banner shows as the new owner.
           memberSignerAddress: row.targetAddress ?? undefined,
         },
+        ...(gnosisOnly ? { gnosisOnly } : {}),
       });
-      if (stepUp.check(res, () => proposeSwap(row))) return;
+      if (stepUp.check(res, () => proposeSwap(row, gnosisOnly))) return;
       if ("error" in res) {
-        setError(res.error);
+        if (res.code === "pair_impossible") setPairBlocked({ row, reason: res.reason });
+        else setError(res.error);
         setBusyOwner(null);
         router.refresh();
         return;
@@ -137,6 +144,13 @@ export function MigrationBanner({
             );
           })}
         </ul>
+        {pairBlocked && (
+          <PairBlockedNotice
+            reason={pairBlocked.reason}
+            pending={pending || stepUp.pending}
+            onGnosisOnly={() => proposeSwap(pairBlocked.row, true)}
+          />
+        )}
         {error && <p className="text-sm text-destructive">{error}</p>}
         {stepUp.dialog}
       </AlertDescription>

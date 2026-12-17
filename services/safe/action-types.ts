@@ -8,6 +8,7 @@ import type { PairSide } from "./paired";
 import type { QuorumRisk, SignerCheck } from "./passkey-signers";
 import type { SignableTx } from "./signing-core";
 import type { SafeTransfersPage } from "./transfers";
+import type { PairImpossibleReason } from "./types";
 
 // Result types of the Safe server actions (services/safe/admin-actions.ts).
 // Kept out of the "use server" file, which may only export async functions.
@@ -26,6 +27,12 @@ export type SafeOnChainResult =
   | ActionError
   | { ok: true; address: string; chainId: number; owners: string[]; threshold: number };
 export type CreateSafeActionResult = ActionError | { ok: true; safeId: string };
+// A signer change: the pair can't be made now (which reason), or "Gnosis
+// only" was asked while it can (the dialog goes back to the pair).
+export type ProposeOwnerChangeActionResult =
+  | ProposeActionResult
+  | { error: string; code: "pair_impossible"; reason: PairImpossibleReason }
+  | { error: string; code: "pair_possible" };
 export type ProposeActionResult =
   | ActionError
   | {

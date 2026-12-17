@@ -877,12 +877,29 @@
           "body": "Les signataires, ou le nombre d'approbations nécessaires, ne sont pas les mêmes sur les deux réseaux. Alignez Celo sur Gnosis avant de modifier à nouveau les signataires.",
           "waiting": "Un changement de signataires est encore ouvert. Une fois effectué sur les deux réseaux, vérifiez ici que les signataires sont les mêmes.",
           "match": "Aligner Celo sur Gnosis",
-          "matchConfirm": "Ceci propose de donner à Celo les mêmes signataires et le même nombre d'approbations que Gnosis. Les signataires actuels de Celo doivent l'approuver. Ensuite, toute personne absente de la liste de Gnosis ne pourra plus approuver sur Celo. Gnosis et l'argent du compte ne sont pas touchés."
+          "matchConfirm": "Ceci propose de donner à Celo les mêmes signataires et le même nombre d'approbations que Gnosis. Les signataires actuels de Celo doivent l'approuver. Ensuite, toute personne absente de la liste de Gnosis ne pourra plus approuver sur Celo. Gnosis et l'argent du compte ne sont pas touchés.",
+          "gnosisOnlyOpen": "Un changement de signataires sur Gnosis seulement est encore ouvert. Une fois fait (ou retiré), alignez ici Celo sur Gnosis."
         },
         "tx": {
           "matchOwners": "Mettre les signataires de Celo à jour d'après Gnosis",
           "added": "Ajoutés : {names}",
           "removed": "Retirés : {names}"
+        },
+        "gnosisOnly": {
+          "badge": "Gnosis seulement",
+          "title": "Ce changement ne peut pas aller sur Gnosis et Celo ensemble pour le moment",
+          "reason": {
+            "chains_differ": "Les signataires ne sont pas les mêmes sur Gnosis et sur Celo.",
+            "celo_unreadable": "Celo ne peut pas être lu pour le moment.",
+            "celo_signer": "La clé du nouveau signataire ne peut pas être mise en place sur Celo pour le moment (le compte qui paie les frais n'a peut-être plus de CELO)."
+          },
+          "help": {
+            "chains_differ": "Le mieux : fermez ceci, utilisez « Aligner Celo sur Gnosis » sur cette page, puis faites le changement une fois Celo aligné : il ira alors sur les deux réseaux.",
+            "celo_unreadable": "Le mieux : réessayez dans quelques minutes : le changement ira alors sur les deux réseaux.",
+            "celo_signer": "Le mieux : réessayez plus tard : le changement ira alors sur les deux réseaux."
+          },
+          "consequence": "Si vous changez sur Gnosis seulement, Celo garde ses signataires actuels : une personne retirée peut encore approuver sur Celo tant que Celo n'est pas aligné sur Gnosis. Alignez ensuite Celo sur Gnosis.",
+          "action": "Changer sur Gnosis seulement"
         }
       },
       "errors": {
@@ -1140,7 +1157,9 @@
           "finalThreshold": "Votre signature est définitive : elle ne peut pas être retirée. La transaction s’exécute dès que {threshold, plural, one {# signature est réunie} other {# signatures sont réunies}}.",
           "cancel": "Annuler",
           "close": "Fermer",
-          "sign": "Signer avec la passkey"
+          "sign": "Signer avec la passkey",
+          "gnosisOnlyTitle": "Gnosis seulement",
+          "gnosisOnlyBody": "Ce changement est fait sur Gnosis seul. Celo garde ses signataires actuels jusqu'à ce qu'il soit aligné sur Gnosis : une personne retirée ici peut encore approuver sur Celo d'ici là."
         },
         "page": {
           "title": "Avant de déposer des fonds",

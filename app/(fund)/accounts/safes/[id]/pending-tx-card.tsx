@@ -56,7 +56,7 @@ import {
 } from "../format";
 import { useStepUp } from "@/components/reauth-dialog";
 import { signTxActions, usePairReport, useProposeAndSign } from "../passkey-hooks";
-import { isLoneOwnerChange, refusesApproval, rowErrorKind, type PairSigner, type RowErrorKind } from "../pair-rules";
+import { hasGnosisOnlyScope, isLoneOwnerChange, refusesApproval, rowErrorKind, type PairSigner, type RowErrorKind } from "../pair-rules";
 import type { OwnerRow } from "./owners-card";
 
 // How the viewer owns Safes in this fund: the addresses that are theirs
@@ -246,6 +246,11 @@ export function PendingTxCard({
                 {t.has(`tx.kinds.${tx.kind}`) ? t(`tx.kinds.${tx.kind}` as never) : t("tx.kinds.UNKNOWN")}
               </span>
               {sides && <Badge variant="info">{t("celo.pair.badge")}</Badge>}
+              {hasGnosisOnlyScope(tx.summary) && (
+                <Badge variant="warning" data-testid="gnosis-only-badge">
+                  {t("celo.gnosisOnly.badge")}
+                </Badge>
+              )}
               <span className="font-mono text-xs text-muted-foreground">
                 {t("tx.nonce", { nonce: tx.nonce })}
               </span>

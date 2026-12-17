@@ -8,6 +8,7 @@ import { prisma } from "@/services/db/prisma";
 
 import { sameOwnerSet } from "./activation-rule";
 import { CELO_CHAIN_ID } from "./config";
+import { hasGnosisOnlyScope } from "./pair-scope";
 import { readSafeState } from "./relayer";
 import type { Hex, SafeErrorCode } from "./types";
 
@@ -56,6 +57,8 @@ export type Drift = {
   differs: boolean;
   // An open pair or an open "match Celo to Gnosis" accounts for the difference.
   explainedByOpenPair: boolean;
+  // An open signer change marked "Gnosis only": it widens the difference; match after it.
+  gnosisOnlyOpen: boolean;
 };
 
 /**
@@ -137,12 +140,28 @@ export async function getDrift(fundId: string, primarySafeId: string): Promise<D
     console.warn("[safe] drift read failed", primary.id, e instanceof Error ? e.message : e);
     return null;
   }
-  if (!differs) return { differs: false, explainedByOpenPair: false };
+  if (!differs) return { differs: false, explainedByOpenPair: false, gnosisOnlyOpen: false };
   const openPairs = await prisma.fundSafeTransaction.count({
     where: { safeId: { in: [primary.id, celo.id] }, safe: { fundId }, pairId: { not: null }, status: { in: [...OPEN] } },
   });
   const openMatches = await prisma.fundSafeTransaction.count({
     where: { safeId: celo.id, safe: { fundId }, kind: "MATCH_OWNERS", status: { in: [...OPEN] } },
   });
-  return { differs: true, explainedByOpenPair: openPairs > 0 || openMatches > 0 };
+  // A "Gnosis only" change explains nothing: it will never reach Celo. It
+  // is reported on its own, so the warning says to match once it is done.
+  const loneRows = await prisma.fundSafeTransaction.findMany({
+    where: {
+      safeId: primary.id,
+      safe: { fundId },
+      pairId: null,
+      kind: { in: ["ADD_OWNER", "REMOVE_OWNER", "SWAP_OWNER", "CHANGE_THRESHOLD"] },
+      status: { in: [...OPEN] },
+    },
+    select: { summary: true },
+  });
+  return {
+    differs: true,
+    explainedByOpenPair: openPairs > 0 || openMatches > 0,
+    gnosisOnlyOpen: loneRows.some((r) => hasGnosisOnlyScope(r.summary)),
+  };
 }
