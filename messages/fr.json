@@ -5583,6 +5583,7 @@
       "signing": "En attente de votre passkey…",
       "cancelled": "La fenêtre de la passkey a été fermée. Rien n'a été signé. Vous pouvez signer à nouveau.",
       "ceremonyFailed": "La passkey n'a pas signé. Réessayez.",
+      "unknownToken": "Jeton inconnu de cette page : comparez l’adresse du contrat ci-dessous avec celle que vous attendez.",
       "blocked": {
         "title": "Ne signez pas",
         "server": "Les champs bruts de cette transaction ne correspondent pas à sa proposition. Personne ne peut la signer et elle ne sera pas exécutée. Sur la page de votre caisse, elle peut être rejetée ou retirée."
@@ -5637,7 +5638,7 @@
       "titleReplace": "Remplacer votre clé de signature",
       "intro": "Votre clé de signature signe les transactions des Safes de la caisse {domain}. C'est une passkey gardée sur votre appareil ou dans votre gestionnaire de mots de passe, créée uniquement pour cela.",
       "onlyHere": "La clé ne fonctionne qu'à cette adresse, <b>{host}</b>. Les pages de votre caisse vous envoient ici chaque fois que vous signez.",
-      "loss": "Si vous la perdez, cela ne peut être réparé qu'avec les autres propriétaires : eux seuls peuvent mettre une nouvelle clé dans chaque Safe.",
+      "loss": "Si vous perdez cette clé de signature, cela ne peut être réparé qu’avec les autres propriétaires : eux seuls peuvent mettre une nouvelle clé dans chaque Safe.",
       "replaceExplain": "Remplacer crée une nouvelle clé. Votre ancienne clé continue de signer jusqu'à ce que le changement de propriétaire qui la remplace par la nouvelle soit exécuté sur chaque Safe.",
       "current": {
         "title": "Votre clé actuelle",

@@ -110,8 +110,8 @@ export function KeyView({
             b: (c) => <strong className="font-mono">{c}</strong>,
           })}
         </p>
-        {replace && <p>{tk("replaceExplain")}</p>}
         <p className="font-medium">{tk("loss")}</p>
+        {replace && <p>{tk("replaceExplain")}</p>}
       </div>
 
       {ctx.activeKey && (

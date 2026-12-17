@@ -5355,6 +5355,7 @@
       "signing": "Esperando su passkey…",
       "cancelled": "Se cerró la ventana de la passkey. No se firmó nada. Puede volver a firmar.",
       "ceremonyFailed": "La passkey no firmó. Inténtelo de nuevo.",
+      "unknownToken": "Token desconocido para esta página: compare la dirección del contrato de abajo con la que espera.",
       "blocked": {
         "title": "No firme",
         "server": "Los campos sin procesar de esta transacción no coinciden con su propuesta. Nadie puede firmarla y no se ejecutará. En la página de su fondo se puede rechazar o retirar."
@@ -5409,7 +5410,7 @@
       "titleReplace": "Sustituir su clave de firma",
       "intro": "Su clave de firma firma las transacciones de los Safes del fondo en {domain}. Es una passkey guardada en su dispositivo o en su gestor de contraseñas, creada solo para esto.",
       "onlyHere": "La clave solo funciona en esta dirección, <b>{host}</b>. Las páginas de su fondo le envían aquí cada vez que firma.",
-      "loss": "Si la pierde, solo se puede arreglar con los demás propietarios: solo ellos pueden poner una clave nueva en cada Safe.",
+      "loss": "Si pierde esta clave de firma, solo se puede arreglar con los demás propietarios: solo ellos pueden poner una clave nueva en cada Safe.",
       "replaceExplain": "Sustituir crea una clave nueva. Su clave antigua sigue firmando hasta que se ejecute en cada Safe el cambio de propietario que la cambia por la nueva.",
       "current": {
         "title": "Su clave actual",
