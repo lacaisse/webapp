@@ -69,11 +69,13 @@ const proposals = vi.hoisted(() => ({
 }));
 // The action asks withdrawNeedsStepUpFor (a pair: any open side); for a
 // single proposal that is withdraw-rule.ts on withdrawRightFor's answer.
+const pairStepUp = vi.hoisted(() => ({ value: null as boolean | null }));
 vi.mock("./proposals", async () => {
   const { withdrawNeedsStepUp } = await import("./withdraw-rule");
   return {
     ...proposals,
-    withdrawNeedsStepUpFor: async (a: unknown) => withdrawNeedsStepUp(await proposals.withdrawRightFor(a)),
+    withdrawNeedsStepUpFor: async (a: unknown) =>
+      pairStepUp.value ?? withdrawNeedsStepUp(await proposals.withdrawRightFor(a)),
   };
 });
 vi.mock("./sync", () => ({ syncSafe: vi.fn() }));
@@ -133,6 +135,7 @@ const savedEnv = { ...process.env };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  pairStepUp.value = null;
   process.env = { ...savedEnv, APP_DOMAIN: "lacaisse.eu", NODE_ENV: "production" };
   reqHeaders.value = new Headers({ host: "acme.lacaisse.eu", origin: "https://evil.example" });
   ctx.membership.role = "ADMIN";
@@ -257,6 +260,23 @@ describe("step-up before writes", () => {
     expect(proposals.withdrawProposal).not.toHaveBeenCalled();
     proposals.withdrawRightFor.mockResolvedValue("proposer");
     expect(await withdrawProposalAction({ safeId: "safe1", transactionId: "tx1" })).toEqual({ ok: true, mirrored: false });
+  });
+
+  it("a pair: step-up first when any open side needs it, before anything is withdrawn", async () => {
+    stepUp.stepUpRequired.mockResolvedValue(REAUTH);
+    pairStepUp.value = true; // e.g. proposer on Gnosis, only a Safe owner on Celo
+    expect(await withdrawProposalAction({ safeId: "safe1", transactionId: "tx1" })).toEqual(REAUTH);
+    expect(proposals.withdrawProposal).not.toHaveBeenCalled();
+    stepUp.stepUpRequired.mockResolvedValue(null);
+    proposals.withdrawProposal.mockResolvedValue({
+      mirrored: false,
+      sides: [
+        { safeId: "safe1", chainId: 100, transactionId: "tx1", withdrawn: true, code: null },
+        { safeId: "safe2", chainId: 42220, transactionId: "tx2", withdrawn: false, code: "not_owner" },
+      ],
+    });
+    const res = await withdrawProposalAction({ safeId: "safe1", transactionId: "tx1" });
+    expect(res).toMatchObject({ ok: true, sides: [{ withdrawn: true, error: null }, { withdrawn: false, error: expect.any(String) }] });
   });
 
   it("replacing below quorum returns the Safes to show", async () => {
