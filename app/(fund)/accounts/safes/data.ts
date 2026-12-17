@@ -554,6 +554,8 @@ export type SigningPasskeyStatus = {
   backupState: boolean;
   createdAt: string;
   lastUsedAt: string | null;
+  // The rpID the key was registered for (null: before it was recorded).
+  rpId: string | null;
   // Addresses of this member's replaced passkeys that still own an
   // unarchived Safe of the fund (lost-device swaps pending).
   staleOwnerSafes: { id: string; name: string }[];
@@ -574,6 +576,7 @@ export const getSigningPasskeyStatus = cache(
         backupState: true,
         createdAt: true,
         lastUsedAt: true,
+        rpId: true,
       },
     });
     if (!row) return null;
@@ -605,6 +608,7 @@ export const getSigningPasskeyStatus = cache(
       backupState: row.backupState,
       createdAt: row.createdAt.toISOString(),
       lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+      rpId: row.rpId,
       staleOwnerSafes,
     };
   },

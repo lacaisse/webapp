@@ -387,6 +387,16 @@
       }
     },
     "safes": {
+      "signingHost": {
+        "signOn": "You sign on {host}",
+        "registerOn": "You register your key on {host}",
+        "signLink": "Sign on {host}",
+        "moveKey": "Move this key to {host}",
+        "moveKeyHint": "Your current key keeps signing; moving it is a recommendation.",
+        "moveKeyBlocked": "Your current key cannot be used there, so replace it to keep signing.",
+        "keyTabHint": "The key page on {host} opens in a new tab, so what you typed here stays.",
+        "keyTabOpened": "Finish on {host} in the other tab, then come back: your key appears here."
+      },
       "relayerMissing": "The La Caisse relayer isn't configured, so Safes can't be created or executed yet. Ask the platform team to set it up.",
       "balancesError": "Couldn't load on-chain balances. Try again shortly.",
       "openInSafeWallet": "Open in Safe'{Wallet}'",

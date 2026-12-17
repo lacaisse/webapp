@@ -58,6 +58,8 @@ import {
 import { addressOfferedForDeposit } from "@/services/safe/safe-address";
 import { formatNative, isDeployedAddress, isLowGas, thresholdLabel } from "../format";
 import { SignTxHost } from "../passkey-hooks";
+import { SigningLinksProvider } from "../signing-host";
+import { signingLinksFor } from "../signing-links";
 import { RetryDeployButton } from "../retry-deploy-button";
 import { SafeAddress } from "../safe-address";
 import { SafeDetailSkeleton, SafeTxListSkeleton } from "../skeleton";
@@ -267,6 +269,7 @@ async function SafeDetailView({
   }));
 
   return (
+    <SigningLinksProvider links={signingLinksFor(fund.id)}>
     <SignTxHost labels={names}>
     <div className="space-y-6">
       <div>
@@ -630,6 +633,7 @@ async function SafeDetailView({
       )}
     </div>
     </SignTxHost>
+    </SigningLinksProvider>
   );
 }
 

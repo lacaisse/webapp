@@ -387,6 +387,16 @@
       }
     },
     "safes": {
+      "signingHost": {
+        "signOn": "Vous signez sur {host}",
+        "registerOn": "Vous enregistrez votre clé sur {host}",
+        "signLink": "Signer sur {host}",
+        "moveKey": "Déplacer cette clé vers {host}",
+        "moveKeyHint": "Votre clé actuelle continue de signer ; le déplacement est une recommandation.",
+        "moveKeyBlocked": "Votre clé actuelle n'y est pas utilisable : remplacez-la pour continuer à signer.",
+        "keyTabHint": "La page de clé sur {host} s'ouvre dans un nouvel onglet : ce que vous avez saisi ici reste.",
+        "keyTabOpened": "Terminez sur {host} dans l'autre onglet, puis revenez : votre clé apparaîtra ici."
+      },
       "relayerMissing": "Le relayeur de La Caisse n'est pas configuré : impossible de créer ou d'exécuter des Safes pour l'instant. Demandez à l'équipe de la plateforme de le mettre en place.",
       "balancesError": "Impossible de charger les soldes on-chain. Réessayez dans un instant.",
       "openInSafeWallet": "Ouvrir dans Safe'{Wallet}'",
