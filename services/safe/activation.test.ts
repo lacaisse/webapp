@@ -212,6 +212,7 @@ import {
   deployActivation,
   getActivationView,
   prepareActivationSigning,
+  requireCeloSafeOurs,
   resumeStuckActivations,
   setPasskeyLost,
   startActivation,
@@ -600,13 +601,66 @@ describe("one click (signers never changed)", () => {
     expect(celoRow()!.status).toBe("ACTIVE");
   });
 
-  it("an old proxy made by a stranger whose history cannot be read (M5): fresh by its storage root, no log scan", async () => {
+  it("finish answers what is true when the row changed under it: gone, or finished by another run (L6)", async () => {
+    strangerCreates(chain.gnosis.owners, 2);
+    for (const o of chain.gnosis.owners) chain.celoCode.add(o.toLowerCase());
+    const real = activationFake.prisma.$transaction;
+    // Right before finish's transaction (the second one; the first creates the row): the row goes.
+    const spy = vi.spyOn(activationFake.prisma, "$transaction").mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
+      const row = celoRow();
+      if (row) db.fundSafe.splice(db.fundSafe.indexOf(row), 1);
+      return real(fn);
+    });
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({
+      outcome: "failed",
+      code: "not_found",
+    });
+    expect(alerts.sent).toEqual([]);
+    spy.mockRestore();
+
+    // Another run finished it meanwhile: "active", and no second notice.
+    seed({ founding: [P1, P2, P3], foundingThreshold: 2 });
+    strangerCreates(chain.gnosis.owners, 2);
+    for (const o of chain.gnosis.owners) chain.celoCode.add(o.toLowerCase());
+    const spy2 = vi.spyOn(activationFake.prisma, "$transaction").mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
+      const row = celoRow();
+      if (row) row.status = "ACTIVE";
+      return real(fn);
+    });
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({ outcome: "active" });
+    expect(alerts.sent).toEqual([]);
+    spy2.mockRestore();
+  });
+
+  it("an old proxy made by a stranger whose history cannot be read (M5): one click stays fresh by its storage root", async () => {
+    // The logs are asked for (L1) and cannot be read: the founders are
+    // today's signers, so one click goes on (freshOrHistory).
     const { readSafeHistory } = await import("./activation-relayer");
     strangerCreates(chain.gnosis.owners, 2);
     for (const o of chain.gnosis.owners) chain.celoCode.add(o.toLowerCase());
     chain.historyFails = true;
     vi.mocked(readSafeHistory).mockClear();
     expect((await view()).blockReason).toBeNull();
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({ outcome: "active" });
+    expect(readSafeHistory).toHaveBeenCalled();
+  });
+
+  it("L1: fresh storage is not proof that nothing ran; a foreign execution undone to zero is taken (one click)", async () => {
+    // The founders gave e.g. a token allowance and wrote every slot back,
+    // the nonce included: the storage root is the founding one again.
+    strangerCreates(chain.gnosis.owners, 2);
+    foundersExecute(RIGGED, { owners: chain.gnosis.owners, threshold: 2, nonce: 0 });
+    chain.storageDirty = false;
+    for (const o of chain.gnosis.owners) chain.celoCode.add(o.toLowerCase());
+    expect((await view()).blockReason).toBe("taken");
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: TAKEN });
+    expect(celoRow()).toBeUndefined();
+    expect(chain.sends).toHaveLength(0);
+  });
+
+  it("L1: our own creation needs no log read; a stranger's proxy does", async () => {
+    const { readSafeHistory } = await import("./activation-relayer");
+    vi.mocked(readSafeHistory).mockClear();
     expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({ outcome: "active" });
     expect(readSafeHistory).not.toHaveBeenCalled();
   });
@@ -908,6 +962,24 @@ describe("collecting approvals", () => {
     // Cancel and Start again: still taken
     await cancelActivation({ fundId: FUND, safeId: "g1" });
     await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: TAKEN });
+  });
+
+  it("L1: changed signers, a stranger's proxy whose execution was undone to a fresh root: taken; unreadable logs keep today's rule", async () => {
+    strangerCreates(asc([P1, P2, S4]), 2);
+    foundersExecute(RIGGED, { owners: asc([P1, P2, S4]), threshold: 2, nonce: 0 });
+    chain.storageDirty = false;
+    for (const o of [P1, P2, S4]) chain.celoCode.add(o.toLowerCase());
+    // Logs readable: taken before any row or send.
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: TAKEN });
+    expect(celoRow()).toBeUndefined();
+
+    // Logs not readable: fresh by storage as before; approvals are collected,
+    // and once our update is mined finish() reads the logs and finds the
+    // earlier execution: taken, never ACTIVE.
+    clearCeloVerdictCache();
+    chain.historyFails = true;
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toBeNull();
+    expect(celoRow()).toMatchObject({ status: "ACTIVATING" });
   });
 
   it("rigged with the nonce written back to 0 and owners = founding: taken, the update is not sent", async () => {
@@ -1312,8 +1384,8 @@ describe("founding set", () => {
     primaryRow().setupOwners = asc([P1, P3]);
     await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "address_mismatch" });
     const view = await getActivationView({ fundId: FUND, safeId: "g1", userId: "u1" });
-    expect(view.blockReason).toBe("founding_unknown");
-    expect(view.error).toBeTruthy();
+    // Only the address problem (L9), not "the original signers could not be found".
+    expect(view).toMatchObject({ phase: "blocked", blockReason: "address_differs", error: null, sign: null });
     expect(celoRow()).toBeUndefined();
   });
 
@@ -1470,6 +1542,56 @@ describe("outside owners with code", () => {
     view = await getActivationView({ fundId: FUND, safeId: "g1", userId: "u1" });
     expect(view.today.find((o) => o.address === D)).toMatchObject({ missingOnCelo: true });
     expect(view.blockReason).toBe("owners_missing");
+  });
+});
+
+describe("the verdict before confirming an unsealed Celo row (L4)", () => {
+  it("ours passes; taken and cannot verify refuse with the activation's codes", async () => {
+    seed({ founding: [P1, P2, P3], foundingThreshold: 2 });
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    const id = String(celoRow()!.id);
+    celoRow()!.addressSeal = null;
+    await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).resolves.toBeUndefined();
+    await expect(requireCeloSafeOurs({ fundId: OTHER_FUND, celoSafeId: id })).rejects.toMatchObject({ code: "not_found" });
+    await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: "g1" })).rejects.toMatchObject({ code: "not_found" });
+
+    // Someone ran their own transaction there since (it shows in the logs): taken.
+    const { readBroadcast } = await import("./activation-relayer");
+    vi.mocked(readBroadcast).mockResolvedValue({ outcome: "unknown" as never, tx: null });
+    try {
+      clearCeloVerdictCache();
+      foundersExecute(RIGGED, { owners: chain.gnosis.owners, threshold: 2, nonce: 0 });
+      chain.storageDirty = false;
+      await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).rejects.toMatchObject({ code: TAKEN });
+      // Logs not readable and storage changed: cannot verify.
+      clearCeloVerdictCache();
+      chain.storageDirty = true;
+      chain.historyFails = true;
+      await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).rejects.toMatchObject({ code: "relayer_failed" });
+    } finally {
+      vi.mocked(readBroadcast).mockReset();
+    }
+  });
+});
+
+describe("outside owners on Celo", () => {
+  it("an outside wallet keeps its Gnosis label and holder on the Celo row (L3)", async () => {
+    const E = addr(0xe7);
+    seed({ founding: [P1, P2, S4], foundingThreshold: 2 });
+    changeGnosis([P1, P2, S4, E].map(String), 2);
+    // An older removed row first, then the row listed today (instead of the plain one changeGnosis wrote).
+    db.fundSafeOwner.splice(db.fundSafeOwner.findIndex((o) => o.address === E), 1);
+    db.fundSafeOwner.push(
+      { id: "o-e-old", safeId: "g1", address: E, kind: "EXTERNAL", passkeyId: null, signerId: null, label: "Old label",
+        holderUserId: null, holderName: "Someone else", addedAt: new Date(1), removedAt: new Date(2) },
+      { id: "o-e", safeId: "g1", address: E, kind: "EXTERNAL", passkeyId: null, signerId: null, label: "Ledger",
+        holderUserId: "u5", holderName: null, addedAt: new Date(3), removedAt: null },
+    );
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    await approve("u1", "pk1");
+    expect((await approveActivationWithServerKey({ fundId: FUND, safeId: "g1", userId: "u4" })).deploy).toEqual({ outcome: "active" });
+    const row = db.fundSafeOwner.find((o) => o.safeId === celoRow()!.id && o.address === E);
+    expect(row).toMatchObject({ kind: "EXTERNAL", label: "Ledger", holderUserId: "u5", holderName: null });
   });
 });
 

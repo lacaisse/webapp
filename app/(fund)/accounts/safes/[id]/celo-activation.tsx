@@ -92,6 +92,7 @@ const BLOCK_KEYS: Record<NonNullable<ActivationView["blockReason"]>, string> = {
   limit: "limit",
   taken: "taken",
   unconfirmed: "unconfirmed",
+  address_differs: "addressDiffers",
 };
 
 // Error codes whose text only repeats what the phase already says.

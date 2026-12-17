@@ -8,11 +8,19 @@ import "server-only";
 // chain, refuses a drifted configuration and writes the seal
 // (address-seal.ts) over the row as it is: with the recorded setup when one
 // gives the address, else over address and ids alone.
+//
+// A Celo row (lc3, docs/safe-celo.md) has the same address as its Gnosis
+// Safe. It is confirmed the same way, on its own chain, but only once the
+// Gnosis row is proven, only at that same address, and only after the
+// activation's own "whose Safe is it" verdict (activation.ts,
+// requireCeloSafeOurs); otherwise address_unconfirmed sends the person to
+// the Gnosis page first.
 
 import { getAddress } from "viem";
 
 import { prisma } from "@/services/db/prisma";
 
+import { requireCeloSafeOurs } from "./activation";
 import { safeAddressProof, sealSafeAddress } from "./address-seal";
 import { notifySafe } from "./alerts";
 import { requireSafeSteward } from "./proposals";
@@ -99,6 +107,9 @@ export async function confirmSafeAddress(a: Who & { address: string }): Promise<
   }
   const state = await readSafeState({ chainId: safe.chainId, safeAddress: address });
   if (!state.deployed) throw new SafeError("invalid_state", "No Safe at this address on chain");
+  // A Celo row: whose Safe it is, by the activation's own verdict (taken:
+  // celo_address_taken; cannot verify: relayer_failed), before any seal.
+  if (safe.primarySafeId) await requireCeloSafeOurs({ fundId: a.fundId, celoSafeId: safe.id });
   const config = await readSafeConfig({ chainId: safe.chainId, safeAddress: address });
   const drift = describeSafeConfigDrift(safe.chainId, config);
   if (drift) throw new SafeError("config_drift", drift);

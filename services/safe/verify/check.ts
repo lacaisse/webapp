@@ -23,6 +23,8 @@ import {
   type CowOrder,
   type JsonCowOrder,
 } from "@/services/convert/cow-order";
+import { GNOSIS_CHAIN_ID } from "@/services/safe/config";
+import { GNOSIS_ONLY_KINDS, GNOSIS_ONLY_SCOPE } from "@/services/safe/pair-scope";
 import type { Address, Hex, SafeTxSummary } from "@/services/safe/types";
 
 import { pinnedDecimals, verifyChain, type VerifyChain } from "./chains";
@@ -540,6 +542,18 @@ export function checkSafeTx(a: {
     const s = summary as Record<string, unknown>;
     if (typeof a.kind !== "string" || s.kind !== a.kind || !Object.hasOwn(RULES, a.kind)) {
       return { ok: false, reason: "kind", decoded };
+    }
+    // The "Gnosis only" mark (services/safe/pair-scope.ts): a signer change the
+    // team chose to make on Gnosis alone. Allowed on the four owner change
+    // kinds on Gnosis and nowhere else. It only lets proposals.ts sign and
+    // execute an unpaired change on a two-chain account; it skips no rule
+    // here. A database writer adding it to another row gets a mismatch; adding
+    // it to a lone owner change on Gnosis still needs Gnosis's own signers,
+    // who see the change labelled "Gnosis only" before they sign.
+    if (Object.hasOwn(s, "scope")) {
+      if (s.scope !== GNOSIS_ONLY_SCOPE || !GNOSIS_ONLY_KINDS.includes(a.kind) || a.raw.chainId !== GNOSIS_CHAIN_ID) {
+        return { ok: false, reason: "kind", decoded };
+      }
     }
     const ctx = a.ctx;
     if (!ctx || typeof ctx !== "object" || !Array.isArray(ctx.tokens) || !Array.isArray(ctx.orders)) {

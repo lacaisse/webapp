@@ -772,6 +772,7 @@
           "todayThreshold": "Eens actief, is voor elke transactie de goedkeuring van {threshold} van de {total} ondertekenaars nodig.",
           "unchanged": "De ondertekenaars zijn niet veranderd sinds de rekening is aangemaakt. Er zijn dus geen andere goedkeuringen nodig: je activeert ze met één klik."
         },
+        "listTaken": "Adres al gebruikt op Celo",
         "phase": {
           "ready": {
             "title": "Nog niet actief op Celo",
@@ -823,7 +824,8 @@
           "ownerChangeOpen": "Er staat op Gnosis nog een wijziging van ondertekenaars open. Rond ze af of trek ze in en activeer daarna de rekening op Celo.",
           "limit": "De limiet voor rekeningen op Celo of activeringspogingen is bereikt. Neem contact op met support.",
           "taken": "Iemand met de sleutels van de oorspronkelijke ondertekenaars heeft dit adres op Celo al gebruikt, dus La Caisse kan er niet voor instaan. Stuur er geen geld naartoe. De rekening op Gnosis blijft onaangetast. Neem contact op met support.",
-          "unconfirmed": "Het adres van deze rekening op Gnosis moet eerst bevestigd worden. Een eigenaar van de rekening of van het fonds bevestigt het één keer, op de Gnosis-pagina; daarna kan de activering op Celo verder. Er is geen geld verplaatst."
+          "unconfirmed": "Het adres van deze rekening op Gnosis moet eerst bevestigd worden. Een eigenaar van de rekening of van het fonds bevestigt het één keer, op de Gnosis-pagina; daarna kan de activering op Celo verder. Er is geen geld verplaatst.",
+          "addressDiffers": "Het adres van deze rekening op Gnosis komt niet overeen met wat La Caisse ervoor heeft vastgelegd, dus ze kan niet op Celo geactiveerd worden. Er is niets aangemaakt en er is geen geld verplaatst. Stuur geen geld naar dit adres en neem contact op met het team van La Caisse."
         },
         "missingOnCelo": "Deze ondertekenaar bestaat niet op Celo en kan daar niet goedkeuren.",
         "action": {
@@ -860,12 +862,29 @@
           "body": "De ondertekenaars, of het aantal nodige goedkeuringen, zijn niet op beide netwerken gelijk. Stem Celo af op Gnosis voordat je de ondertekenaars opnieuw wijzigt.",
           "waiting": "Er staat nog een wijziging van ondertekenaars open. Controleer hier, zodra ze op beide netwerken is uitgevoerd, of de ondertekenaars gelijk zijn.",
           "match": "Celo afstemmen op Gnosis",
-          "matchConfirm": "Hiermee stel je voor om Celo dezelfde ondertekenaars en hetzelfde aantal goedkeuringen te geven als Gnosis. De huidige ondertekenaars op Celo moeten dit goedkeuren. Daarna kan wie niet op de Gnosis-lijst staat niet meer goedkeuren op Celo. Gnosis en het geld op de rekening blijven ongemoeid."
+          "matchConfirm": "Hiermee stel je voor om Celo dezelfde ondertekenaars en hetzelfde aantal goedkeuringen te geven als Gnosis. De huidige ondertekenaars op Celo moeten dit goedkeuren. Daarna kan wie niet op de Gnosis-lijst staat niet meer goedkeuren op Celo. Gnosis en het geld op de rekening blijven ongemoeid.",
+          "gnosisOnlyOpen": "Er staat nog een wijziging van ondertekenaars op alleen Gnosis open. Zodra die klaar (of ingetrokken) is, stem je hier Celo af op Gnosis."
         },
         "tx": {
           "matchOwners": "Ondertekenaars op Celo bijwerken volgens Gnosis",
           "added": "Toegevoegd: {names}",
           "removed": "Verwijderd: {names}"
+        },
+        "gnosisOnly": {
+          "badge": "Alleen Gnosis",
+          "title": "Deze wijziging kan nu niet samen naar Gnosis en Celo",
+          "reason": {
+            "chains_differ": "De ondertekenaars op Gnosis en Celo zijn niet dezelfde.",
+            "celo_unreadable": "Celo kan nu niet worden gelezen.",
+            "celo_signer": "De sleutel van de nieuwe ondertekenaar kan nu niet op Celo worden ingesteld (de rekening die de kosten betaalt heeft misschien geen CELO meer)."
+          },
+          "help": {
+            "chains_differ": "Beste keuze: sluit dit, gebruik \"Celo afstemmen op Gnosis\" op deze pagina en doe de wijziging zodra Celo is afgestemd: dan gaat ze naar beide netwerken.",
+            "celo_unreadable": "Beste keuze: probeer het over een paar minuten opnieuw: dan gaat de wijziging naar beide netwerken.",
+            "celo_signer": "Beste keuze: probeer het later opnieuw: dan gaat de wijziging naar beide netwerken."
+          },
+          "consequence": "Als je alleen op Gnosis wijzigt, houdt Celo zijn huidige ondertekenaars: wie wordt verwijderd, kan op Celo nog goedkeuren tot Celo op Gnosis is afgestemd. Stem Celo daarna af op Gnosis.",
+          "action": "Alleen op Gnosis wijzigen"
         }
       },
       "errors": {
@@ -886,6 +905,9 @@
         "celo_off": "Celo is uitgeschakeld voor dit fonds (Instellingen → Token).",
         "celo_limit": "De limiet voor rekeningen op Celo of activeringspogingen is bereikt. Neem contact op met support.",
         "chains_differ": "De ondertekenaars op Gnosis en Celo zijn niet dezelfde. Stem Celo eerst af op Gnosis.",
+        "change_one_chain": "Deze wijziging is alleen voor Gnosis voorgesteld, voordat de rekening actief was op Celo. Trek ze in of wijs ze af en stel ze opnieuw voor: dan gaat ze naar beide netwerken.",
+        "pair_impossible": "Deze wijziging kan nu niet samen op Gnosis en Celo worden gedaan.",
+        "pair_possible": "De wijziging kan nu samen op Gnosis en Celo worden gedaan. Stel ze opnieuw voor: ze gaat naar beide netwerken.",
         "match_stale": "De ondertekenaars zijn gewijzigd sinds deze afstemming werd voorgesteld. Trek ze in en stem Celo opnieuw af op Gnosis.",
         "owner_change_open": "Er staat op Gnosis nog een wijziging van ondertekenaars open. Rond ze eerst af of trek ze in.",
         "founding_unknown": "De oorspronkelijke ondertekenaars van deze rekening zijn niet gevonden, dus ze kan niet op Celo worden geactiveerd. Neem contact op met support.",
@@ -1120,7 +1142,9 @@
           "finalThreshold": "Je handtekening is definitief en kan niet worden ingetrokken. De transactie wordt uitgevoerd zodra {threshold, plural, one {# handtekening is verzameld} other {# handtekeningen zijn verzameld}}.",
           "cancel": "Annuleren",
           "close": "Sluiten",
-          "sign": "Ondertekenen met passkey"
+          "sign": "Ondertekenen met passkey",
+          "gnosisOnlyTitle": "Alleen Gnosis",
+          "gnosisOnlyBody": "Deze wijziging gebeurt alleen op Gnosis. Celo houdt zijn huidige ondertekenaars tot het op Gnosis is afgestemd: wie hier wordt verwijderd, kan tot dan op Celo nog goedkeuren."
         },
         "page": {
           "title": "Voordat je geld stort",

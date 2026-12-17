@@ -5,9 +5,12 @@
 // that side offers. No React here, so they are unit-tested.
 
 import type { FundSafeTxStatus } from "@/services/db/generated/enums";
+import { LONE_CHANGE_ERROR_PREFIX } from "@/services/safe/pair-scope";
+
+export { hasGnosisOnlyScope, isLoneOwnerChange } from "@/services/safe/pair-scope";
 
 /** Errors the service stores on a row (errorMessage) that have a text of their own. */
-export type RowErrorKind = "match_stale" | "chains_differ" | "relayer_no_gas";
+export type RowErrorKind = "match_stale" | "chains_differ" | "change_one_chain" | "relayer_no_gas";
 
 /**
  * Which of those a row's errorMessage is: the service writes the code as a
@@ -17,6 +20,8 @@ export function rowErrorKind(message: string | null | undefined): RowErrorKind |
   const m = message?.trim();
   if (!m) return null;
   if (m.startsWith("match_stale:")) return "match_stale";
+  if (m.startsWith(LONE_CHANGE_ERROR_PREFIX)) return "change_one_chain";
+  // Rows marked before the lone change had its own code.
   if (m.startsWith("chains_differ:")) return "chains_differ";
   if (m.startsWith("relayer_no_gas:")) return "relayer_no_gas";
   return null;
@@ -24,7 +29,7 @@ export function rowErrorKind(message: string | null | undefined): RowErrorKind |
 
 /** A stale match or a lone change can only be withdrawn or rejected, never approved. */
 export function refusesApproval(kind: RowErrorKind | null): boolean {
-  return kind === "match_stale" || kind === "chains_differ";
+  return kind === "match_stale" || kind === "chains_differ" || kind === "change_one_chain";
 }
 
 /** How the viewer approves; null when they can't. */

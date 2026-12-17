@@ -464,7 +464,16 @@ type FounderInfo = {
 type OwnerDirectory = {
   passkeys: PasskeyWithLost[];
   signers: { id: string; userId: string; address: string; privateKeyEnc: string | null }[];
-  ownerRows: { address: string; kind: string; label: string | null; signerId: string | null; passkeyId: string | null; removedAt: Date | null }[];
+  ownerRows: {
+    address: string;
+    kind: string;
+    label: string | null;
+    holderUserId: string | null;
+    holderName: string | null;
+    signerId: string | null;
+    passkeyId: string | null;
+    removedAt: Date | null;
+  }[];
   admins: Set<string>;
   users: Map<string, { name: string | null; email: string | null }>;
 };
@@ -481,7 +490,16 @@ async function ownerDirectory(fundId: string, primaryId: string, addresses: stri
     }),
     prisma.fundSafeOwner.findMany({
       where: { safeId: primaryId },
-      select: { address: true, kind: true, label: true, signerId: true, passkeyId: true, removedAt: true },
+      select: {
+        address: true,
+        kind: true,
+        label: true,
+        holderUserId: true,
+        holderName: true,
+        signerId: true,
+        passkeyId: true,
+        removedAt: true,
+      },
     }),
   ]);
   const passkeys = passkeyRows.map((r) => ({
@@ -511,6 +529,16 @@ async function ownerDirectory(fundId: string, primaryId: string, addresses: stri
 }
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+/** The Gnosis owner row of an address: the one still listed, else the latest removed one. */
+function gnosisOwnerRow(dir: OwnerDirectory, address: string): OwnerDirectory["ownerRows"][number] | null {
+  const rows = dir.ownerRows.filter((o) => sameAddress(o.address, address));
+  return (
+    rows.find((o) => !o.removedAt) ??
+    [...rows].sort((x, y) => (y.removedAt?.getTime() ?? 0) - (x.removedAt?.getTime() ?? 0))[0] ??
+    null
+  );
+}
 
 function labelFor(dir: OwnerDirectory, address: string, userId: string | null): string {
   if (userId) {
@@ -1078,8 +1106,12 @@ function isCode(code: string): code is SafeError["code"] {
 //      our batch with createProxyWithNonce of the founding setup (and our
 //      update when signers changed);
 //   fresh: first and above all by storage root (eth_getProof: the founding
-//      setup's exact storage, so nothing ran there); checked again right
-//      before our update is sent to an existing proxy;
+//      setup's exact storage today); checked again right before our update
+//      is sent to an existing proxy. The root shows the storage NOW, not
+//      that nothing ever ran: a delegatecall can write every slot it touched
+//      back to zero (the nonce included), and a zero slot is not in the
+//      trie. So on a proxy we did not create ourselves the logs are read
+//      too when the node has them (freshOrHistory);
 //   P2 the address's complete log history: no execution at all (fresh, only
 //      on a node without eth_getProof), or
 //      the first execution is exactly our update at nonce 0 (ours, sent by
@@ -1132,8 +1164,9 @@ async function usedAddressHistory(safeAddress: Address, intended: SafeTx | null,
  * Whose Safe is at the Celo address. All reads refer to one block, the head
  * when it starts:
  *  1. eth_getProof (activation-relayer proveFoundingStorage): no code =
- *     absent; SafeProxy code with exactly the founding setup's storage root =
- *     fresh, whatever its age, no log scan. Any other root is never fresh.
+ *     absent; SafeProxy code with exactly the founding setup's storage root
+ *     is fresh by storage, then freshOrHistory (the logs, when the proxy is
+ *     not our own creation). Any other root is never fresh.
  *  2. Used: P1 (our own broadcast `ourHash`, its calldata read back), then P2
  *     (the logs up to that block: ours or taken; "no execution" with a
  *     changed root cannot be explained: cannot verify).
@@ -1153,7 +1186,7 @@ async function celoVerdict(a: {
   const blockNumber = await headBlock(CELO_CHAIN_ID);
   const storage = await proveFoundingStorage({ chainId: CELO_CHAIN_ID, address: safeAddress, founding: a.founding, blockNumber });
   if (storage === "absent") return { kind: "absent" };
-  if (storage === "fresh") return { kind: "fresh" };
+  if (storage === "fresh") return freshOrHistory(a, safeAddress, blockNumber);
   if (storage === "unavailable" && (await ownerCodeKind(CELO_CHAIN_ID, safeAddress, blockNumber)) === "none") {
     return { kind: "absent" };
   }
@@ -1199,6 +1232,108 @@ async function celoVerdict(a: {
     state.owners.every((o, i) => sameAddress(o, a.founding.owners[i]));
   if (!asFounded) throw new SafeError("relayer_failed", "Celo history and state disagree");
   return { kind: "fresh" };
+}
+
+/**
+ * A Safe whose storage root is exactly the founding setup's. The root rules
+ * out what is still in its storage: a module, a guard, other owners or
+ * threshold, a signed message, and an approved hash (approvedHashes is a
+ * mapping in the Safe's storage, slot 8, so a hash still approved is a
+ * trie entry and gives another root). It does not show that nothing ever
+ * ran: an execution whose writes were all put back to zero, the nonce
+ * included, leaves the same root, and what it did elsewhere stays, e.g. an
+ * ERC-20 allowance given by the Safe to a spender (held in the token's
+ * storage, not the Safe's).
+ *
+ * So, unless the proxy is our own creation (our broadcast, read back by
+ * hash, created it: nothing ran before our batch), the logs are read too,
+ * in the one-click case as well: an execution that is not our update is
+ * "taken"; ours is "ours"; none is "fresh".
+ *
+ * Logs that cannot be read (node without the history, or incomplete):
+ *  - changed signers: "fresh" as before. Our update then still has to be
+ *    sent; finish() decides again from the logs once it is mined, where an
+ *    earlier foreign execution is "taken" (classifyCeloHistory);
+ *  - one click: "fresh" too, on purpose. The founders ARE today's signers:
+ *    an allowance or anything else they could have arranged before, they
+ *    can arrange as well once the account is active, so refusing would only
+ *    lock out the people who already control the Safe.
+ */
+async function freshOrHistory(
+  a: { primary: Primary; founding: OwnerSet; intended: SafeTx | null; ourHash: string | null; updateHash: string | null },
+  safeAddress: Address,
+  blockNumber: bigint,
+): Promise<Verdict> {
+  const relayer = relayerAddress();
+  if (a.ourHash && HASH_RE.test(a.ourHash) && relayer) {
+    const b = await readBroadcast(CELO_CHAIN_ID, a.ourHash as Hex);
+    if (
+      b.outcome === "success" &&
+      b.tx &&
+      isOurActivationCalldata({
+        chainId: CELO_CHAIN_ID,
+        tx: b.tx,
+        relayer,
+        safeAddress,
+        founding: a.founding,
+        saltNonce: BigInt(a.primary.saltNonce),
+        intended: a.intended,
+      })
+    ) {
+      // Our batch created it (isOurActivationCalldata requires the creation):
+      // nothing ran there before it.
+      return { kind: "fresh" };
+    }
+  }
+  let verdict: HistoryVerdict;
+  try {
+    verdict = await usedAddressHistory(safeAddress, a.intended, blockNumber);
+  } catch (e) {
+    verdict = { kind: "incomplete", reason: messageOf(e) };
+  }
+  if (verdict.kind === "taken") {
+    console.warn("[safe-celo] fresh storage, but the logs show a foreign execution", a.primary.id, verdict.reason);
+    return { kind: "taken" };
+  }
+  if (verdict.kind === "ours") {
+    const mine = [a.ourHash, a.updateHash].some((h) => h && h.toLowerCase() === verdict.txHash.toLowerCase());
+    return { kind: "ours", txHash: verdict.txHash, by: mine ? "relayer" : "external" };
+  }
+  if (verdict.kind === "incomplete") {
+    console.info("[safe-celo] fresh by storage; logs not readable, kept fresh", a.primary.id, verdict.reason);
+  }
+  return { kind: "fresh" };
+}
+
+/**
+ * "Whose Safe is it" for an ACTIVE Celo row that has no seal (it could not
+ * be written at activation, or was removed), before its address is
+ * confirmed (address-confirm.ts): the same verdict as the activation. Ours,
+ * or fresh without an owner update, passes; taken throws celo_address_taken;
+ * anything that cannot be decided now throws relayer_failed (cannot
+ * verify), as the activation does.
+ */
+export async function requireCeloSafeOurs(a: { fundId: string; celoSafeId: string }): Promise<void> {
+  const row = await prisma.fundSafe.findFirst({
+    where: { id: a.celoSafeId, fundId: a.fundId, chainId: CELO_CHAIN_ID },
+    select: { ...celoSelect, primarySafeId: true },
+  });
+  if (!row?.primarySafeId) throw new SafeError("not_found", "Safe not found");
+  const primary = await loadPrimary(a.fundId, row.primarySafeId);
+  const founding = await resolveFounding(primary);
+  if (!founding) throw new SafeError("founding_unknown", "The founding signers cannot be found");
+  await assertSameCeloAddress(primary, founding);
+  const tx = await loadActivationTx(row.id);
+  const verdict = await celoVerdict({
+    primary,
+    founding,
+    intended: storedUpdate(primary, tx),
+    ourHash: row.deployTxHash,
+    updateHash: tx?.txHash ?? null,
+  });
+  if (verdict.kind === "taken") throw new SafeError(TAKEN, "Address taken on Celo");
+  if (verdict.kind === "ours" || (verdict.kind === "fresh" && !tx)) return;
+  throw new SafeError("relayer_failed", `The Celo Safe cannot be verified (${verdict.kind})`);
 }
 
 /** Taken for good: the row stays ACTIVATING with that code, the update back to PENDING. */
@@ -1475,8 +1610,10 @@ async function send(
       throw new SafeError("activation_stale", "The signers changed on Gnosis");
     }
     if (!batch.createProxy && batch.exec) {
-      // Our update goes to an existing proxy: it must still be untouched
-      // (a hidden module or a nonce written back changes its storage root).
+      // Our update goes to an existing proxy: its storage must still be the
+      // founding setup's (a hidden module, a guard or an approved hash still
+      // set changes the root; an execution undone to zero does not, which
+      // the logs answer in celoVerdict and again in finish()).
       const storage = await proveFoundingStorage({
         chainId: CELO_CHAIN_ID,
         address: batch.safeAddress,
@@ -1624,9 +1761,10 @@ async function finish(primary: Primary, row: CeloRow, founding: OwnerSet, tx: Ac
     }
     for (const owner of state.owners) {
       const d = describeOwner(dir, owner);
-      const label = d.kind === "EXTERNAL"
-        ? (dir.ownerRows.find((o) => sameAddress(o.address, owner) && o.label)?.label ?? null)
-        : null;
+      // An outside wallet keeps what the Gnosis row says of it: its label and
+      // its holder (a team member or a typed name), so that person gets the
+      // Celo Safe's mails too. The row still listed on Gnosis first.
+      const gnosis = d.kind === "EXTERNAL" ? gnosisOwnerRow(dir, owner) : null;
       await db.fundSafeOwner.create({
         data: {
           safeId: row.id,
@@ -1634,7 +1772,9 @@ async function finish(primary: Primary, row: CeloRow, founding: OwnerSet, tx: Ac
           kind: d.kind,
           signerId: d.signer?.id ?? null,
           passkeyId: d.passkey?.id ?? null,
-          label,
+          label: gnosis?.label ?? null,
+          holderUserId: gnosis?.holderUserId ?? null,
+          holderName: gnosis?.holderName ?? null,
         },
       });
     }
@@ -1647,8 +1787,15 @@ async function finish(primary: Primary, row: CeloRow, founding: OwnerSet, tx: Ac
     // owner update is not announced as an executed transaction or an owner
     // change: it only makes Celo match Gnosis.
     notifySafe({ fundId: primary.fundId, safeId: row.id, event: "safe_created" });
+    return { outcome: "active" };
   }
-  return { outcome: "active" };
+  // The guarded update changed nothing: the row left ACTIVATING / DEPLOYING
+  // meanwhile. Answer what it is now: finished by another run, or gone
+  // (cancelled, or deleted with Celo switched off).
+  const after = await prisma.fundSafe.findFirst({ where: { id: row.id }, select: { status: true } });
+  if (after?.status === "ACTIVE") return { outcome: "active" };
+  console.warn("[safe-celo] finish found the row changed", row.id, after?.status ?? "gone");
+  return { outcome: "failed", code: after ? "invalid_state" : "not_found" };
 }
 
 /**
@@ -1779,10 +1926,16 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
   }
   // Not proven on Gnosis (no seal): nothing is started, approved or sent
   // (requireGnosisAddressProven); a batch already sent is still finished.
-  const unconfirmed = safeAddressProof({ ...primary, chainId: GNOSIS_CHAIN_ID }) === "unproven";
+  const gnosisProof = safeAddressProof({ ...primary, chainId: GNOSIS_CHAIN_ID });
+  const unconfirmed = gnosisProof === "unproven";
+  // The Gnosis address differs from its seal or setup: that is the one
+  // problem to show (resolveFounding refused, so "founders unknown" would
+  // only repeat it in other words).
+  const differs = gnosisProof === "differs";
   if (!settled) {
     const able = founders.filter((f) => ABLE.includes(f.state)).length;
-    if (taken) blockReason = "taken";
+    if (differs) blockReason = "address_differs";
+    else if (taken) blockReason = "taken";
     else if (unconfirmed) blockReason = "unconfirmed";
     else if (!founding) blockReason = "founding_unknown";
     else if (primary.status !== "ACTIVE" || primary.archivedAt || primary.configWarning) blockReason = "config";
@@ -1806,7 +1959,7 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
   });
 
   let sign: ActivationView["sign"] = null;
-  if (row?.status === "ACTIVATING" && tx?.status === "PENDING" && !stale && !unconfirmed) {
+  if (row?.status === "ACTIVATING" && tx?.status === "PENDING" && !stale && !unconfirmed && !differs) {
     const mine = founders.filter((f) => f.userId === a.userId && (f.state === "ready" || f.state === "check" || f.state === "lost"));
     const passkey = mine.find((f) => f.passkey && f.state === "ready") ?? mine.find((f) => f.passkey);
     const server = mine.find((f) => f.kind === "MEMBER");
@@ -1843,7 +1996,7 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
     threshold: today.threshold,
     blockReason,
     sign,
-    error: phase === "active" || blockReason === "unconfirmed" ? null : error,
+    error: phase === "active" || blockReason === "unconfirmed" || blockReason === "address_differs" ? null : error,
   };
 }
 

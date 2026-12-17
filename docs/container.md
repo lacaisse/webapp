@@ -117,8 +117,11 @@ Safe accounts can also exist on Celo ([safe-celo.md](./safe-celo.md)). Release s
    UPDATE "FundDisplayToken" AS t
    SET "chainId" = f."tokenChainId"
    FROM "Fund" AS f
-   WHERE f."id" = t."fundId" AND t."chainId" <> f."tokenChainId";
+   WHERE f."id" = t."fundId" AND t."chainId" = 100 AND t."chainId" <> f."tokenChainId";
    ```
+   The `chainId = 100` line matters: after the deploy a Celo token (chain 42220) also differs from the
+   fund's token chain, and without it the statement would move it to Gnosis, or abort on the unique index
+   when the same address is listed on both chains (run on a scratch database with all migrations).
 4. **Server-held founding keys**: for a Safe founded with server keys, switch Celo on for the fund
    (Settings, token tab) *before* those keys are replaced, or they are erased and the founders
    cannot approve.
@@ -129,6 +132,17 @@ Safe accounts can also exist on Celo ([safe-celo.md](./safe-celo.md)). Release s
 6. **First activation** on a Safe that holds little. Compare owners and threshold on celoscan.io
    and in Safe{Wallet} (chain Celo), then send a small amount each way with real signatures.
    Only then the rest. Send nothing to the address on Celo before it is ACTIVE there.
+
+**Rolling back the app** (checked in the code of `origin/main`, not run): that version knows neither
+the status `ACTIVATING` nor Celo. Its Safe list reads every row of the fund with its status, so
+**one `ACTIVATING` row (or a `MATCH_OWNERS` transaction) is enough to make the accounts page fail**; an
+`ACTIVE` Celo row is listed as an account and its Safe{Wallet} link throws `unsupported_chain`
+(no short name for chain 42220); Celo tokens show as Gnosis tokens. So **do not roll back past this
+release once a Celo row exists**. If you must: switch Celo off for every fund, hide the rows with
+`UPDATE "FundSafe" SET "archivedAt" = now() WHERE "chainId" = 42220 AND "archivedAt" IS NULL;` (the old list
+skips archived rows) and delete the Celo tokens with `DELETE FROM "FundDisplayToken" WHERE "chainId" = 42220;`
+(they can be added again). Roll forward again with `archivedAt = NULL` for those same rows (note which
+ones the funds had archived themselves first).
 
 **Switching Celo off** (Settings): it deletes accounts still activating; active ones and their
 open changes stay, and held server keys are released at the next sync.

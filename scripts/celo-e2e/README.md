@@ -17,6 +17,11 @@ E2E_FOUNDRY=/path/to/foundry scripts/celo-e2e/up.sh     # forks, database, seed,
 source /tmp/lc3-e2e/env.sh && node scripts/celo-e2e/walk.mjs   # scenarios A and B, checks on both chains
 node scripts/celo-e2e/pairs.mjs                          # paired signer changes on B (after walk.mjs)
 scripts/celo-e2e/down.sh                                 # stops everything, deletes /tmp/lc3-e2e
+# down.sh stops only the processes in $E2E_DIR/pids and deletes $E2E_DIR only if it is under
+# /tmp and holds the rig's marker file (.celo-e2e-rig, written by up.sh). The tsx scripts
+# (create-safe, legacy-safe, activate, frontrun, drift-match) import lib/rig-guard.mjs first and
+# stop unless E2E_DIR has the marker, DATABASE_URL is 127.0.0.1/localhost on E2E_PG_PORT and the
+# preload is active.
 ```
 
 `walk.mjs` covers these scenarios, each through the browser:

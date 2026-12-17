@@ -7,6 +7,7 @@ import { getAddress } from "viem";
 import type { z } from "zod";
 
 import { requireFundRole } from "@/services/auth/dal";
+import { stepUpRequired } from "@/services/auth/step-up";
 import { prisma } from "@/services/db/prisma";
 import { CELO_CHAIN_ID, CELO_TOKEN_ADDRESS } from "@/services/safe/config";
 import { Erc20MetadataError, readErc20Metadata } from "@/services/token/erc20-metadata";
@@ -35,7 +36,8 @@ function revalidate(): void {
 /**
  * Turns Celo on or off for the host fund. Off also drops the activations
  * still collecting approvals; an account already active on Celo, or being
- * deployed there, stays.
+ * deployed there, stays. Turning it off needs a recent sign-in (it ends the
+ * hold on old server keys, which the next sync erases); turning it on does not.
  */
 export async function setCeloEnabledAction(
   input: z.infer<typeof CeloEnabledSchema>,
@@ -52,6 +54,8 @@ export async function setCeloEnabledAction(
       data: { celoEnabledAt: new Date() },
     });
   } else {
+    const stepUp = await stepUpRequired(t);
+    if (stepUp) return stepUp;
     await prisma.$transaction([
       prisma.fund.updateMany({ where: { id: fund.id }, data: { celoEnabledAt: null } }),
       prisma.fundSafe.deleteMany({
@@ -109,6 +113,10 @@ export async function addCeloTokenAction(
     };
   }
 
+  // The token list feeds the Safe checks: a change needs a recent sign-in.
+  const stepUp = await stepUpRequired(t);
+  if (stepUp) return stepUp;
+
   try {
     const token = await prisma.fundDisplayToken.create({
       data: {
@@ -141,6 +149,8 @@ export async function removeCeloTokenAction(
   if (!parsed.success) {
     return { error: t("fund.settings.token.customTokens.errors.notFound") };
   }
+  const stepUp = await stepUpRequired(t);
+  if (stepUp) return stepUp;
   // Scoped by the host fund and the chain: any other id deletes nothing.
   const res = await prisma.fundDisplayToken.deleteMany({
     where: { id: parsed.data.tokenId, fundId: fund.id, chainId: CELO_CHAIN_ID },

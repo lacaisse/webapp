@@ -9,6 +9,8 @@ vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 const { requireFundRole } = vi.hoisted(() => ({ requireFundRole: vi.fn() }));
 vi.mock("@/services/auth/dal", () => ({ requireFundRole }));
+const step = vi.hoisted(() => ({ stepUpRequired: vi.fn() }));
+vi.mock("@/services/auth/step-up", () => step);
 
 type Row = Record<string, unknown>;
 const store = vi.hoisted(() => ({
@@ -78,6 +80,7 @@ const safe = (id: string, over: Row) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  step.stepUpRequired.mockResolvedValue(null);
   store.funds.splice(0, Infinity, { id: "fund-1", celoEnabledAt: null });
   store.safes.length = 0;
   store.tokens.length = 0;
@@ -116,6 +119,23 @@ describe("setCeloEnabledAction", () => {
     expect(fundRow().celoEnabledAt).toBeNull();
     expect(store.safes.map((s) => s.id)).toEqual(["active", "deploying", "gnosis", "other-fund"]);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("off asks for a recent sign-in first and changes nothing without it", async () => {
+    const reauth = { error: "auth.errors.reauthRequired", code: "reauth_required" };
+    fundRow().celoEnabledAt = new Date();
+    store.safes.push(safe("collecting", {}));
+    step.stepUpRequired.mockResolvedValue(reauth);
+    expect(await setCeloEnabledAction({ enabled: false })).toEqual(reauth);
+    expect(fundRow().celoEnabledAt).toBeInstanceOf(Date);
+    expect(store.safes).toHaveLength(1);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("on needs no recent sign-in", async () => {
+    step.stepUpRequired.mockResolvedValue({ error: "x", code: "reauth_required" });
+    expect(await setCeloEnabledAction({ enabled: true })).toEqual({ ok: true });
+    expect(step.stepUpRequired).not.toHaveBeenCalled();
   });
 
   it("refuses a value that is not a boolean", async () => {
@@ -195,5 +215,51 @@ describe("Celo tokens", () => {
     }
     expect(await removeCeloTokenAction({ tokenId: "mine" })).toEqual({ ok: true });
     expect(store.tokens.map((t) => t.id)).toEqual(["gnosis", "theirs"]);
+  });
+});
+
+describe("the Celo settings actions ask for the ADMIN role", () => {
+  it("each one, so a lowered role fails here", async () => {
+    fundRow().celoEnabledAt = new Date();
+    const calls: Array<() => Promise<unknown>> = [
+      () => setCeloEnabledAction({ enabled: true }),
+      () => setCeloEnabledAction({ enabled: false }),
+      () => addCeloTokenAction({ address: USDC }),
+      () => removeCeloTokenAction({ tokenId: "dt-1" }),
+    ];
+    for (const call of calls) {
+      requireFundRole.mockClear();
+      await call();
+      expect(requireFundRole).toHaveBeenCalledTimes(1);
+      expect(requireFundRole).toHaveBeenCalledWith("ADMIN");
+    }
+  });
+});
+
+describe("Celo token step-up", () => {
+  const reauth = { error: "auth.errors.reauthRequired", code: "reauth_required" };
+
+  beforeEach(() => {
+    fundRow().celoEnabledAt = new Date();
+    step.stepUpRequired.mockResolvedValue(reauth);
+  });
+
+  it("adding asks for a recent sign-in after the checks, before writing", async () => {
+    expect(await addCeloTokenAction({ address: USDC })).toEqual(reauth);
+    expect(meta.readErc20Metadata).toHaveBeenCalled();
+    expect(store.tokens).toHaveLength(0);
+    // A refused input never gets as far as the step-up.
+    step.stepUpRequired.mockClear();
+    await addCeloTokenAction({ address: "0x1234" });
+    expect(step.stepUpRequired).not.toHaveBeenCalled();
+  });
+
+  it("removing asks for a recent sign-in before deleting", async () => {
+    store.tokens.push({ id: "dt-1", fundId: "fund-1", chainId: 42220, address: USDC });
+    expect(await removeCeloTokenAction({ tokenId: "dt-1" })).toEqual(reauth);
+    expect(store.tokens).toHaveLength(1);
+    step.stepUpRequired.mockResolvedValue(null);
+    expect(await removeCeloTokenAction({ tokenId: "dt-1" })).toEqual({ ok: true });
+    expect(store.tokens).toHaveLength(0);
   });
 });

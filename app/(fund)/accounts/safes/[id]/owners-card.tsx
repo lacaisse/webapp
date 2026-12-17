@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import type { FundSafeOwnerKind } from "@/services/db/generated/enums";
 import type { SafeOwnerHolderView, SigningPasskeyHandle } from "@/services/safe/action-types";
+import type { PairImpossibleReason } from "@/services/safe/types";
 import { listSafeOwnerHoldersAction, proposeOwnerChangeAction } from "@/services/safe/admin-actions";
 import {
   checkOwnerChange,
@@ -65,6 +66,7 @@ import {
   newOwnerRule,
   type NewOwner,
 } from "./new-owner-fields";
+import { PairBlockedNotice } from "./pair-blocked";
 import { ProposalResult } from "./proposal-result";
 
 export type OwnerRow = {
@@ -295,9 +297,17 @@ function useOwnerChange(
   const stepUp = useStepUp(hasPasskey);
   const { finish } = useProposeAndSign(safeId, me);
 
-  function submit(change: OwnerChangeInput) {
+  // The pair is impossible now: why, and the change that was refused (what
+  // "Change on Gnosis only" sends again, flagged).
+  const [pairBlocked, setPairBlocked] = useState<{ reason: PairImpossibleReason; change: OwnerChangeInput } | null>(
+    null,
+  );
+  const [notice, setNotice] = useState<string | null>(null);
+
+  function submit(change: OwnerChangeInput, gnosisOnly?: true) {
     setError(null);
-    const parsed = ProposeOwnerChangeSchema.safeParse({ safeId, change });
+    setNotice(null);
+    const parsed = ProposeOwnerChangeSchema.safeParse({ safeId, change, ...(gnosisOnly ? { gnosisOnly } : {}) });
     if (!parsed.success) {
       setError(tRoot(parsed.error.issues[0]!.message as never));
       return;
@@ -305,13 +315,21 @@ function useOwnerChange(
     startTransition(async () => {
       const res = await proposeOwnerChangeAction(parsed.data);
       // Not fresh enough: confirm identity, then the same change again.
-      if (stepUp.check(res, () => submit(change))) return;
+      if (stepUp.check(res, () => submit(change, gnosisOnly))) return;
       // Refresh on errors too: the proposal may exist and be marked FAILED.
       router.refresh();
       if ("error" in res) {
-        setError(res.error);
+        if (res.code === "pair_impossible") {
+          setPairBlocked({ reason: res.reason, change });
+          return;
+        }
+        setPairBlocked(null);
+        // Celo can follow again: back to the pair, said as a notice.
+        if (res.code === "pair_possible") setNotice(res.error);
+        else setError(res.error);
         return;
       }
+      setPairBlocked(null);
       const outcome = await finish(res);
       router.refresh();
       if (outcome.paired) onPaired();
@@ -319,12 +337,28 @@ function useOwnerChange(
     });
   }
 
-  function reset() {
-    setError(null);
-    setResult(null);
+  function submitGnosisOnly() {
+    if (pairBlocked) submit(pairBlocked.change, true);
   }
 
-  return { pending: pending || stepUp.pending, error, result, submit, reset, stepUp };
+  function reset() {
+    setError(null);
+    setNotice(null);
+    setResult(null);
+    setPairBlocked(null);
+  }
+
+  return {
+    pending: pending || stepUp.pending,
+    error,
+    notice,
+    result,
+    pairBlocked: pairBlocked?.reason ?? null,
+    submit,
+    submitGnosisOnly,
+    reset,
+    stepUp,
+  };
 }
 
 // Footer + body pieces every owner dialog shares.
@@ -354,11 +388,23 @@ function ChangeDialogBody({
   }
   return (
     <div className="space-y-4">
-      {children}
+      {/* The warning is about the change as it was sent: frozen while it shows. */}
+      <fieldset disabled={flow.pairBlocked !== null} className="min-w-0 space-y-4">
+        {children}
+      </fieldset>
       <p className="flex items-start gap-2 text-xs text-muted-foreground">
         <Info className="mt-0.5 size-3.5 shrink-0" />
         {t("needsSignatures", { threshold })}
       </p>
+      {flow.pairBlocked && (
+        <PairBlockedNotice reason={flow.pairBlocked} pending={flow.pending} onGnosisOnly={flow.submitGnosisOnly} />
+      )}
+      {flow.notice && (
+        <Alert>
+          <Info className="size-4" />
+          <AlertDescription>{flow.notice}</AlertDescription>
+        </Alert>
+      )}
       {flow.error && (
         <Alert variant="destructive">
           <AlertDescription>{flow.error}</AlertDescription>

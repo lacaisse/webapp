@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 
-import { refusesApproval, rowErrorKind, sideAction, sideState } from "./pair-rules";
+import { isLoneOwnerChange, refusesApproval, rowErrorKind, sideAction, sideState } from "./pair-rules";
 
 describe("rowErrorKind", () => {
   it("knows the service's prefixes ", () => {
     expect(rowErrorKind("match_stale: Gnosis's signers changed since")).toBe("match_stale");
     expect(rowErrorKind("chains_differ: signer changes now go on Gnosis and Celo together")).toBe("chains_differ");
     expect(rowErrorKind("relayer_no_gas: low")).toBe("relayer_no_gas");
+    expect(rowErrorKind("change_one_chain: proposed for Gnosis only")).toBe("change_one_chain");
   });
   it("leaves everything else to the existing mechanisms", () => {
     expect(rowErrorKind(null)).toBeNull();
@@ -19,6 +20,7 @@ describe("rowErrorKind", () => {
   it("refuses approval only for a stale match and a lone change", () => {
     expect(refusesApproval("match_stale")).toBe(true);
     expect(refusesApproval("chains_differ")).toBe(true);
+    expect(refusesApproval("change_one_chain")).toBe(true);
     expect(refusesApproval("relayer_no_gas")).toBe(false);
     expect(refusesApproval(null)).toBe(false);
   });
@@ -68,5 +70,28 @@ describe("sideAction", () => {
     expect(sideAction({ ...base, own: true, ownBlocked: true, state: "failed" })).toBeNull();
     // the other side's block is unknown here: its own card decides
     expect(sideAction({ ...base, ownBlocked: true, state: "open" })).toBe("approve");
+  });
+});
+
+describe("isLoneOwnerChange (shared with proposals.ts)", () => {
+  const base = { kind: "ADD_OWNER", pairId: null, summary: { kind: "ADD_OWNER" }, onGnosisRow: true, accountOnBothChains: true };
+  it("an unpaired owner change on a two-chain account is lone", () => {
+    for (const kind of ["ADD_OWNER", "REMOVE_OWNER", "SWAP_OWNER", "CHANGE_THRESHOLD"]) {
+      expect(isLoneOwnerChange({ ...base, kind, summary: { kind } })).toBe(true);
+    }
+    expect(isLoneOwnerChange({ ...base, onGnosisRow: false })).toBe(true);
+  });
+  it("a pair side, a match, a transfer or a one-chain account is not", () => {
+    expect(isLoneOwnerChange({ ...base, pairId: "p1" })).toBe(false);
+    expect(isLoneOwnerChange({ ...base, kind: "MATCH_OWNERS" })).toBe(false);
+    expect(isLoneOwnerChange({ ...base, kind: "TOKEN_TRANSFER" })).toBe(false);
+    expect(isLoneOwnerChange({ ...base, accountOnBothChains: false })).toBe(false);
+  });
+  it("the gnosis_only mark counts on the Gnosis row only", () => {
+    const summary = { kind: "ADD_OWNER", scope: "gnosis_only" };
+    expect(isLoneOwnerChange({ ...base, summary })).toBe(false);
+    expect(isLoneOwnerChange({ ...base, summary, onGnosisRow: false })).toBe(true);
+    expect(isLoneOwnerChange({ ...base, summary: { kind: "ADD_OWNER", scope: "both" } })).toBe(true);
+    expect(isLoneOwnerChange({ ...base, summary: null })).toBe(true);
   });
 });

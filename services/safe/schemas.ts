@@ -248,5 +248,8 @@ export const ProposeOwnerChangeSchema = z.object({
   safeId: z.string().min(1),
   change: OwnerChangeSchema,
   note: cleanText(200, "fund.safes.errors.noteTooLong").optional(),
+  // "Change on Gnosis only", chosen after the pair was refused as impossible.
+  // The server checks again that it is (proposals.ts proposeOwnerChange).
+  gnosisOnly: z.literal(true).optional(),
 });
 export type ProposeOwnerChangeInput = z.infer<typeof ProposeOwnerChangeSchema>;

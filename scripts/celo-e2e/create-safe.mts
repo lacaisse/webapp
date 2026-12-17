@@ -3,6 +3,8 @@
 // does). Usage: tsx create-safe.mts <name> <threshold> <emails,comma> [externalAddress,...]
 // The fund's earlier Safe rows are dated back a day first: the rig makes more
 // than the 5 a day the app allows (Celo rows count too).
+import "./lib/rig-guard.mjs";
+
 import { getAddress } from "viem";
 
 import { prisma } from "@/services/db/prisma";

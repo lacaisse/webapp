@@ -11,7 +11,9 @@ import { setupGivesAddress } from "@/services/safe/safe-address";
 // a founding key of a Gnosis Safe is still needed to approve that Safe's
 // activation on Celo at the same address, so it is held back while:
 //   - the fund has Celo switched on,
-//   - the key's address founded an ACTIVE, unarchived Gnosis Safe of the fund,
+//   - the key's address founded an ACTIVE Gnosis Safe of the fund (archived
+//     ones included: an archived Safe can be unarchived and then activated,
+//     and an erased founding key could never sign its activation again),
 //   - and that Safe is not ACTIVE on Celo yet.
 // Once one of these stops holding, the next sync erases it as before. The
 // founding set narrows the hold only when it is certain: the address proven
@@ -26,7 +28,7 @@ import { setupGivesAddress } from "@/services/safe/safe-address";
 export async function serverKeysHeldForCelo(fundId: string): Promise<Set<string>> {
   const held = new Set<string>();
   const primaries = await prisma.fundSafe.findMany({
-    where: { fundId, chainId: GNOSIS_CHAIN_ID, primarySafeId: null, status: "ACTIVE", archivedAt: null },
+    where: { fundId, chainId: GNOSIS_CHAIN_ID, primarySafeId: null, status: "ACTIVE" },
     select: {
       id: true,
       fundId: true,

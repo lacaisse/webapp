@@ -33,6 +33,7 @@ export function DriftWarning({
   celoSafeId,
   onCelo,
   explained,
+  gnosisOnlyOpen = false,
   hasPasskey,
   me,
 }: {
@@ -40,6 +41,8 @@ export function DriftWarning({
   celoSafeId: string;
   onCelo: boolean;
   explained: boolean;
+  // An open "Gnosis only" change: it will not reach Celo; match once it is done.
+  gnosisOnlyOpen?: boolean;
   hasPasskey: boolean;
   me: SigningPasskeyHandle | null;
 }) {
@@ -93,7 +96,13 @@ export function DriftWarning({
       <AlertTitle>{t("drift.title")}</AlertTitle>
       <AlertDescription className="space-y-2">
         {/* An open change explains the difference: no "match" to ask for. */}
-        {!explained && <p>{t("drift.body")}</p>}
+        {!explained && !gnosisOnlyOpen && <p>{t("drift.body")}</p>}
+        {!explained && gnosisOnlyOpen && (
+          <p className="flex items-start gap-1.5" role="status">
+            <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span>{t("drift.gnosisOnlyOpen")}</span>
+          </p>
+        )}
         {explained && (
           <p className="flex items-start gap-1.5" role="status">
             <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
@@ -101,7 +110,7 @@ export function DriftWarning({
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          {!explained && (
+          {!explained && !gnosisOnlyOpen && (
             <Button type="button" size="sm" onClick={() => setOpen(true)}>
               <Users />
               {t("drift.match")}
