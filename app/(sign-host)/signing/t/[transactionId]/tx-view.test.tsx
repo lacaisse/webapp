@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import en from "@/messages/en.json";
 
 import { decide, type KeyEmails, type Problem } from "./model";
-import { addOwnerTx, BOB, KEY_ADDR, SAFE, TOKEN, transferTx, TYPED } from "./test-fixtures";
+import { addOwnerTx, BOB, hashOf, KEY_ADDR, SAFE, TOKEN, transferTx, TYPED } from "./test-fixtures";
 import { TxView, type TxState } from "./tx-view";
 
 const noop = () => {};
@@ -225,5 +225,55 @@ describe("done: the other side of a Gnosis + Celo pair", () => {
     for (const url of ["javascript:alert(1)", "https://sign.example.org/key/f1", "https://sign.example.org/t/tx2?x=1", "/t/tx2", "https://u:p@sign.example.org/t/tx2"]) {
       expect(render(done({ next: { url, chainId: 42220 } })), url).not.toContain("signing-next-side");
     }
+  });
+});
+
+describe("Celo on the signing page", () => {
+  const celoRaw = { ...transferTx.raw, chainId: 42220, to: BOB, value: "1500000000000000000", data: "0x" as const };
+  const celoSend = {
+    ...transferTx,
+    raw: celoRaw,
+    safeTxHash: hashOf(celoRaw),
+    summary: { kind: "TOKEN_TRANSFER" as const, amount: "1.5", recipient: BOB, recipientLabel: TYPED.label, token: "native" as const, symbol: "CELO", contract: null },
+    ctx: { tokens: [{ key: "native", address: null, symbol: TYPED.symbol, decimals: 18 }], orders: [] },
+  };
+
+  it("a CELO send: the network named Celo (42220), CELO as the coin, the Celo explorer", () => {
+    const state = decide("tx1", celoSend);
+    expect(state.kind).toBe("ready");
+    const html = render(state);
+    expect(html).toContain("Celo");
+    expect(html).toContain("42220");
+    expect(html).toContain("1.5 CELO");
+    expect(html).toContain("celoscan.io/address/");
+    expect(html).not.toContain("gnosisscan.io");
+    expect(html).not.toContain("xDAI");
+    expectNoTypedText(html);
+  });
+
+  it("an executed Celo transaction links to the Celo explorer", () => {
+    const txHash = `0x${"cd".repeat(32)}`;
+    const html = render({ kind: "done", executed: true, txHash, backUrl: transferTx.backUrl, fundDomain: "fund.example.org", chainId: 42220 });
+    expect(html).toContain(`celoscan.io/tx/${txHash}`);
+  });
+
+  it("a Gnosis-only owner change carries the fixed warning, never typed text", () => {
+    const tx = { ...addOwnerTx, summary: { ...addOwnerTx.summary, scope: "gnosis_only" } as never };
+    const state = decide("tx2", tx);
+    expect(state.kind).toBe("ready");
+    const html = render(state);
+    expect(html).toContain('data-testid="signing-gnosis-only"');
+    expect(html).toContain(en.fund.safes.verify.dialog.gnosisOnlyTitle);
+    expect(html).toContain(en.fund.safes.verify.dialog.gnosisOnlyBody);
+    expect(render(decide("tx2", addOwnerTx))).not.toContain("signing-gnosis-only");
+    expectNoTypedText(html);
+  });
+
+  it("a Celo match or activation names itself with a fixed sentence", () => {
+    const ready = decide("tx2", addOwnerTx);
+    if (ready.kind !== "ready") throw new Error("fixture");
+    const match = { ...ready, tx: { ...ready.tx, kind: "MATCH_OWNERS" as const, raw: { ...ready.tx.raw, chainId: 42220 } } };
+    expect(render(match)).toContain(en.fund.safes.celo.tx.matchOwners);
+    expect(render(ready)).not.toContain(en.fund.safes.celo.tx.matchOwners);
   });
 });

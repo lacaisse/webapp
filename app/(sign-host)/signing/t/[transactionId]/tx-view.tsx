@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import { ExternalLink, Fingerprint, Loader2, RotateCcw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ExternalLink, Fingerprint, Loader2, RotateCcw, ShieldCheck } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { SigningDecision } from "@/components/safe-signing/decide";
 import { TxFacts } from "@/components/safe-signing/tx-facts";
 import { CELO_CHAIN_ID, explorerTxUrl } from "@/services/safe/config";
+import { hasGnosisOnlyScope } from "@/services/safe/pair-scope";
 
 import { BackLink, STATE_HEADING_ID, StatePanel } from "../../_components/state-panel";
 import { canRetry, displayContext, emailLabels, type HostTx, type KeyEmails, type Problem } from "./model";
@@ -55,6 +56,7 @@ export function TxView({
 }) {
   const t = useTranslations("signing");
   const tv = useTranslations("fund.safes.verify");
+  const tc = useTranslations("fund.safes.celo");
   const memberLabel = (e: { email: string; replaced: boolean }) =>
     e.replaced ? t("tx.memberLabelReplaced", { email: e.email }) : t("tx.memberLabel", { email: e.email });
   const ownerCheck = { compareHint: t("tx.compareOwner"), labelText: (label: string) => label };
@@ -95,6 +97,19 @@ export function TxView({
             </p>
           </header>
           <p className="text-sm text-muted-foreground">{t("tx.intro")}</p>
+          {/* Fixed sentences only (no typed text on this host). */}
+          {tx.kind === "MATCH_OWNERS" && tx.raw.chainId === CELO_CHAIN_ID && (
+            <p className="text-sm font-medium" data-testid="signing-celo-match">
+              {tc("tx.matchOwners")}
+            </p>
+          )}
+          {hasGnosisOnlyScope(tx.summary) && (
+            <Alert variant="warning" data-testid="signing-gnosis-only">
+              <AlertTriangle className="size-4" aria-hidden="true" />
+              <AlertTitle>{tv("dialog.gnosisOnlyTitle")}</AlertTitle>
+              <AlertDescription>{tv("dialog.gnosisOnlyBody")}</AlertDescription>
+            </Alert>
+          )}
           <TxFacts
             raw={tx.raw}
             safeTxHash={decision.hash}
