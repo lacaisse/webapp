@@ -2278,7 +2278,7 @@ export async function requireNotLoneOwnerChange(
   tx: { kind: FundSafeTxKind; pairId?: string | null; safe: { id: string; primarySafeId: string | null } },
 ): Promise<void> {
   const reason = await loneOwnerChangeReason(fundId, tx.safe, tx);
-  if (reason) throw new SafeError("chains_differ", `This signer change is on one chain only (${reason})`);
+  if (reason) throw new SafeError("pair_required", `This signer change is on one chain only (${reason})`);
 }
 
 // ---------------------------------------------------------------------------

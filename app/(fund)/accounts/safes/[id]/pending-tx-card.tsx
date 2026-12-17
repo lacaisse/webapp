@@ -512,13 +512,14 @@ function CheckBlock({ tx }: { tx: SafeTxView }) {
 }
 
 // What the service stored on the row (stale match, lone change, empty relayer),
-// in words: never the raw prefix.
+// in words: never the raw prefix. The service stores a lone change as
+// `chains_differ:`; its words are pair_required's (the signers may be equal).
 function RowErrorBlock({ kind }: { kind: RowErrorKind }) {
   const t = useTranslations("fund.safes.errors");
   return (
     <Alert variant="warning" data-testid={`row-error-${kind}`}>
       <AlertTriangle className="size-4" />
-      <AlertDescription>{t(kind)}</AlertDescription>
+      <AlertDescription>{t(kind === "chains_differ" ? "pair_required" : kind)}</AlertDescription>
     </Alert>
   );
 }
