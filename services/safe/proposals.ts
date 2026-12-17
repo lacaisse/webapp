@@ -31,6 +31,7 @@ import {
   verifyContractSignature,
 } from "./relayer";
 import { notifySafe } from "./alerts";
+import type { PairSide, PairSideFailure } from "./paired";
 import { safeHoldsValue } from "./holdings";
 import { checkOwnerChange, externalPersonId, ownerRuleViolation, type RuleOwner } from "./owner-rules";
 import { contractSignature } from "./passkey-signature";
@@ -79,6 +80,7 @@ import {
   type Address,
   type Hex,
   type OwnerMigrationReason,
+  type SafeErrorCode,
   type SafeTxSummary,
 } from "./types";
 
@@ -120,6 +122,12 @@ export type ProposeResult = {
   // True when the proposer is a passkey owner: the proposal carries no
   // signature yet and the browser must run the signing ceremony next.
   awaitingSignature: boolean;
+  // A paired change (a Safe active on Gnosis and Celo): every side, Gnosis
+  // first. The top-level fields are the first side's. Absent for a single
+  // proposal.
+  pair?: PairSide[];
+  // Reject on a pair: the sides that could not be rejected (the others were).
+  pairFailures?: PairSideFailure[];
 };
 
 export type TryExecuteReason =
@@ -1500,7 +1508,7 @@ export async function withdrawProposal(a: {
   transactionId: string;
   userId: string;
   isFundOwner: boolean;
-}): Promise<{ mirrored: boolean }> {
+}): Promise<WithdrawResult> {
   const safe = await loadActiveSafe(a.fundId, a.safeId);
   const tx = await prisma.fundSafeTransaction.findFirst({
     where: { id: a.transactionId, safeId: safe.id, safe: { fundId: a.fundId } },
@@ -1531,6 +1539,32 @@ export async function withdrawProposal(a: {
     }
   }
   return { mirrored: shouldMirror(safe.chainId, safe.owners) };
+}
+
+export type WithdrawResult = {
+  mirrored: boolean;
+  // A paired change: each side, Gnosis first (code null = withdrawn, or an
+  // executed side left alone: withdrawn false).
+  sides?: { safeId: string; chainId: number; transactionId: string; withdrawn: boolean; code: SafeErrorCode | null }[];
+};
+
+// errorMessage of a "match Celo to Gnosis" that no longer brings Celo to
+// Gnosis's signers (Gnosis changed since): refused at sign and execute time.
+export const MATCH_STALE_ERROR_PREFIX = "match_stale:";
+
+/**
+ * "Match Celo to Gnosis": one MATCH_OWNERS proposal on the active Celo Safe
+ * of the Gnosis Safe `safeId` (either row's id), bringing Celo's signers and
+ * threshold to Gnosis's as read on chain now. Signed by Celo's current
+ * signers. Refused when the sets are already equal or a pair / match is open.
+ */
+export async function proposeMatchOwners(a: {
+  fund: { id: string; tokenChainId: number };
+  safeId: string;
+  userId: string;
+}): Promise<ProposeResult> {
+  void a;
+  throw new SafeError("invalid_state", "not implemented");
 }
 
 // ---------------------------------------------------------------------------
