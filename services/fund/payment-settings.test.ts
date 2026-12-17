@@ -67,6 +67,27 @@ describe("loadFeeAccountOptions — own accounts only", () => {
   });
 });
 
+describe("loadFeeAccountOptions — Safe address", () => {
+  it("leaves out a Safe whose address differs; one not confirmed yet stays eligible", async () => {
+    vi.stubEnv("APP_CRED_KEY", "ab".repeat(32));
+    // A recorded setup that gives another address than the stored one: red.
+    store.db.fundSafe.push({
+      id: "s-red", fundId: "fund-1", name: "Red", address: addr(10), status: "ACTIVE", chainId: 100, archivedAt: null,
+      saltNonce: "1", setupOwners: [addr(1)], setupThreshold: 1, addressSeal: null,
+    });
+    // A seal that does not match the row: red too.
+    store.db.fundSafe.push({
+      id: "s-forged", fundId: "fund-1", name: "Forged", address: addr(11), status: "ACTIVE", chainId: 100,
+      archivedAt: null, saltNonce: "1", setupOwners: [], setupThreshold: null, addressSeal: "v1:AAAA",
+    });
+    const names = (await loadFeeAccountOptions(FUND, "Main account")).map((o) => o.name);
+    expect(names).toContain("Board"); // no seal: amber, eligible
+    expect(names).not.toContain("Red");
+    expect(names).not.toContain("Forged");
+    vi.unstubAllEnvs();
+  });
+});
+
 describe("recordPaymentSettingOutcome", () => {
   it("records who applied a change, conditioned on the stored value", async () => {
     await recordPaymentSettingOutcome("fund-1", "platformPayoutFeeBps", 150, { kind: "applied", changed: true }, "user-1");
