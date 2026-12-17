@@ -2933,7 +2933,7 @@
           "empty": "No custom tokens yet.",
           "decimals": "{decimals} decimals",
           "errors": {
-            "notErc20": "This address is not an ERC-20 token on the fund's chain.",
+            "notErc20": "This address is not an ERC-20 token on this network.",
             "alreadyShown": "This token is already offered above (fund token, xDAI or EURe).",
             "duplicate": "This token is already in the list.",
             "addressInvalid": "Enter a valid contract address (0x followed by 40 hex characters).",

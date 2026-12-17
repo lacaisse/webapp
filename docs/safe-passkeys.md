@@ -8,7 +8,7 @@ small on-chain contract — a `SafeWebAuthnSignerProxy` from the Safe passkey mo
 (`safe-global/safe-modules`, `modules/passkey`) — that verifies the passkey's signatures
 through EIP-1271.
 
-The guide for the people who run a fund is [safe-operations.md](./safe-operations.md). This
+The guide for the people who run a fund is [safe-operations.md](./safe-operations.md). The same accounts on Celo (activation, paired changes) are in [safe-celo.md](./safe-celo.md). This
 document also covers what every Safe transaction goes through, passkey-signed or not.
 
 The previous model (one secp256k1 key per fund × member, AES-GCM encrypted in
