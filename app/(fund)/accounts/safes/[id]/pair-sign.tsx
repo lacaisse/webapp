@@ -354,19 +354,13 @@ export function PairDialog({
               const chain = chainLabel(w.chainId);
               return (
                 <li key={w.transactionId} className="flex items-start gap-2 text-sm">
-                  {w.error ? (
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
-                  ) : w.withdrawn ? (
+                  {w.withdrawn ? (
                     <Undo2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   ) : (
                     <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
                   )}
                   <span className="min-w-0 break-words">
-                    {w.error
-                      ? t("celo.pair.notDoneOn", { chain, error: w.error })
-                      : w.withdrawn
-                        ? t("celo.pair.withdrawnOn", { chain })
-                        : t("celo.pair.doneOn", { chain })}
+                    {w.withdrawn ? t("celo.pair.withdrawnOn", { chain }) : t("celo.pair.doneOn", { chain })}
                   </span>
                 </li>
               );

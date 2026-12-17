@@ -157,11 +157,16 @@ reason: the two chains' signers differ (`chains_differ`), Celo cannot be read (`
 or the new signer's contract cannot be created on Celo, e.g. the relayer has no CELO
 (`celo_signer`; a key failing validation or a refused external wallet stays a plain refusal).
 
-- **Withdraw** follows `withdraw-rule.ts` on each side: the proposer always; an owner of the Safe
-  or a fund OWNER only on a side nobody but the proposer signed, each side checked after its own
-  row lock and again in the delete. Step-up is asked once, before anything goes, when any open
-  side needs it. A side that cannot go is reported (`sides`), an executed side is never touched,
-  and the card offers the button when any open side allows it.
+- **Withdraw** takes a pair whole or not at all, so it never sets the chains apart by itself.
+  Every side still open (`PENDING` / `FAILED`) must allow it under `withdraw-rule.ts` (the proposer
+  always; an owner of the Safe or a fund OWNER only while nobody but the proposer signed), else
+  nothing changes and the refusal is that side's code (`withdraw_signed`, `not_owner`). Sides that
+  ran or were replaced do not count and are never touched; a side being sent (`EXECUTING`) refuses
+  the whole. `withdrawPair` reads who owns each Safe first, then in one database transaction locks
+  every row of the pair in id order, checks each side after the locks and deletes them all, each
+  delete carrying its condition again: a signature arriving meanwhile rolls the whole back. Step-up
+  is asked once, before anything goes, when any open side needs it. The card offers Withdraw only
+  when every open side allows it (`wholePairWithdrawRight`); otherwise Reject is the way.
 
 - **Match**: if the signers differ (for example one half of a pair executed), the page shows the
   difference with "Match Celo to Gnosis" (`matchOwnersAction`, step-up), or "waiting" while a pair

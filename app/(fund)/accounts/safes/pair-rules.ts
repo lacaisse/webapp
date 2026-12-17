@@ -6,6 +6,7 @@
 
 import type { FundSafeTxStatus } from "@/services/db/generated/enums";
 import { LONE_CHANGE_ERROR_PREFIX } from "@/services/safe/pair-scope";
+import type { WithdrawRight } from "@/services/safe/withdraw-rule";
 
 export { hasGnosisOnlyScope, isLoneOwnerChange } from "@/services/safe/pair-scope";
 
@@ -74,4 +75,25 @@ export function sideAction(a: {
   if (a.signer === "passkey") return "approve";
   if (a.signer === "server_key") return a.own ? "approve_server_key" : "approve_link";
   return null;
+}
+
+/**
+ * A pair is withdrawn whole or not at all (proposals.ts withdrawPair): the
+ * viewer's right when every side still open (PENDING / FAILED) allows it,
+ * else null. Sides that ran or were replaced do not count; a side being sent
+ * (EXECUTING) refuses the whole. The server decides again.
+ */
+export function wholePairWithdrawRight(
+  sides: { status: FundSafeTxStatus | string; right: WithdrawRight | null }[],
+): WithdrawRight | null {
+  let first: WithdrawRight | null = null;
+  let open = 0;
+  for (const s of sides) {
+    if (s.status === "EXECUTED" || s.status === "SUPERSEDED") continue;
+    if (s.status !== "PENDING" && s.status !== "FAILED") return null;
+    if (!s.right) return null;
+    open++;
+    first ??= s.right;
+  }
+  return open > 0 ? first : null;
 }
