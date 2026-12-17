@@ -8,6 +8,7 @@ import { prisma } from "@/services/db/prisma";
 
 import { notifySafe } from "./alerts";
 import { retireServerKeys } from "./migration";
+import { expectedPasskeyOrigin, passkeySignatureOrigin } from "./passkey-origin";
 import { parseContractSignature } from "./passkey-signature";
 import {
   MISMATCH_ERROR_PREFIX,
@@ -203,9 +204,20 @@ export async function syncSafe(a: {
   // don't spend the API quota on it.
   const ownerRows = await prisma.fundSafeOwner.findMany({
     where: { safeId: safe.id, removedAt: null, safe: { fundId: a.fundId } },
-    select: { kind: true },
+    select: { kind: true, address: true },
   });
   const hasExternal = ownerRows.some((o) => o.kind === "EXTERNAL");
+  const passkeyOwners = new Set(ownerRows.filter((o) => o.kind === "PASSKEY").map((o) => lc(o.address)));
+  // The origin our members' passkey signatures must carry now (see 2a below);
+  // read once, only if a passkey confirmation shows up.
+  let passkeyOrigin: string | null | undefined;
+  const expectedOrigin = async (): Promise<string | null> => {
+    if (passkeyOrigin === undefined) {
+      const fund = await prisma.fund.findUnique({ where: { id: a.fundId }, select: { domain: true } });
+      passkeyOrigin = typeof fund?.domain === "string" && fund.domain ? expectedPasskeyOrigin(fund.domain) : null;
+    }
+    return passkeyOrigin;
+  };
   const serviceOn = hasExternal && isTxServiceEnabled(safe.chainId);
   let errors = 0;
   let executed = 0;
@@ -433,6 +445,31 @@ export async function syncSafe(a: {
             if (lc(contract.owner) !== lc(owner)) {
               console.warn("[safe-sync] contract confirmation names another owner, skipped", tx.id, owner);
               continue;
+            }
+            // A member's passkey (PASSKEY owner): our own signatures are
+            // stored here before they are mirrored, so one we do not have came
+            // from elsewhere. Take it only if it was made on the origin this
+            // fund signs on now (the signing host while SIGNING_HOST is set,
+            // else the fund's own host); otherwise skip it and let the person
+            // sign in the app. Signatures we stored ourselves, before or after
+            // a switch of SIGNING_HOST, are kept as they are: the app checked
+            // their origin when they were made, and they are never imported.
+            // This only keeps such a confirmation out of La Caisse's table and
+            // its executions: it does not stop anyone from submitting enough
+            // signatures to the Safe on chain directly, since the signer
+            // contract checks neither origin nor RP ID. External owners (EOA
+            // or contract) are judged as before.
+            if (passkeyOwners.has(lc(owner))) {
+              const want = await expectedOrigin();
+              const got = passkeySignatureOrigin(contract.dynamicPart);
+              if (!want || got !== want) {
+                console.warn(
+                  "[safe-sync] passkey confirmation not made on the expected origin, skipped",
+                  tx.id,
+                  owner,
+                );
+                continue;
+              }
             }
             let accepted = false;
             try {

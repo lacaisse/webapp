@@ -297,6 +297,21 @@ describe("submitSignature", () => {
     expect(proposals.signTransactionWithPasskey).toHaveBeenCalledTimes(1);
   });
 
+  it("compares the credential id and rawId with the key's, even when the signature verifies", async () => {
+    // The right key signed: only the ids say another credential.
+    expect(await refusal(submitSignature({ ...base, response: assertion(key, { credentialId: "b3RoZXI" }) }))).toBe(
+      "invalid_signature",
+    );
+    expect(
+      await refusal(submitSignature({ ...base, response: { ...assertion(key), rawId: "b3RoZXI" } })),
+    ).toBe("invalid_signature");
+    expect(await refusal(submitSignature({ ...base, response: { ...assertion(key), id: "b3RoZXI" } }))).toBe(
+      "invalid_signature",
+    );
+    expect(db.prisma.fundPasskeySigner.updateMany).not.toHaveBeenCalled();
+    expect(proposals.signTransactionWithPasskey).not.toHaveBeenCalled();
+  });
+
   it("refuses an assertion made with another credential", async () => {
     const other = newKey();
     expect(await refusal(submitSignature({ ...base, response: assertion(other, { credentialId: "b3RoZXI" }) }))).toBe(
