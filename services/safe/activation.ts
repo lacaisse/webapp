@@ -1305,6 +1305,37 @@ async function freshOrHistory(
   return { kind: "fresh" };
 }
 
+/**
+ * "Whose Safe is it" for an ACTIVE Celo row that has no seal (it could not
+ * be written at activation, or was removed), before its address is
+ * confirmed (address-confirm.ts): the same verdict as the activation. Ours,
+ * or fresh without an owner update, passes; taken throws celo_address_taken;
+ * anything that cannot be decided now throws relayer_failed (cannot
+ * verify), as the activation does.
+ */
+export async function requireCeloSafeOurs(a: { fundId: string; celoSafeId: string }): Promise<void> {
+  const row = await prisma.fundSafe.findFirst({
+    where: { id: a.celoSafeId, fundId: a.fundId, chainId: CELO_CHAIN_ID },
+    select: { ...celoSelect, primarySafeId: true },
+  });
+  if (!row?.primarySafeId) throw new SafeError("not_found", "Safe not found");
+  const primary = await loadPrimary(a.fundId, row.primarySafeId);
+  const founding = await resolveFounding(primary);
+  if (!founding) throw new SafeError("founding_unknown", "The founding signers cannot be found");
+  await assertSameCeloAddress(primary, founding);
+  const tx = await loadActivationTx(row.id);
+  const verdict = await celoVerdict({
+    primary,
+    founding,
+    intended: storedUpdate(primary, tx),
+    ourHash: row.deployTxHash,
+    updateHash: tx?.txHash ?? null,
+  });
+  if (verdict.kind === "taken") throw new SafeError(TAKEN, "Address taken on Celo");
+  if (verdict.kind === "ours" || (verdict.kind === "fresh" && !tx)) return;
+  throw new SafeError("relayer_failed", `The Celo Safe cannot be verified (${verdict.kind})`);
+}
+
 /** Taken for good: the row stays ACTIVATING with that code, the update back to PENDING. */
 async function markTaken(rowId: string): Promise<SafeError> {
   await prisma.$transaction(async (db) => {

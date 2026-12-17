@@ -212,6 +212,7 @@ import {
   deployActivation,
   getActivationView,
   prepareActivationSigning,
+  requireCeloSafeOurs,
   resumeStuckActivations,
   setPasskeyLost,
   startActivation,
@@ -1541,6 +1542,35 @@ describe("outside owners with code", () => {
     view = await getActivationView({ fundId: FUND, safeId: "g1", userId: "u1" });
     expect(view.today.find((o) => o.address === D)).toMatchObject({ missingOnCelo: true });
     expect(view.blockReason).toBe("owners_missing");
+  });
+});
+
+describe("the verdict before confirming an unsealed Celo row (L4)", () => {
+  it("ours passes; taken and cannot verify refuse with the activation's codes", async () => {
+    seed({ founding: [P1, P2, P3], foundingThreshold: 2 });
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    const id = String(celoRow()!.id);
+    celoRow()!.addressSeal = null;
+    await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).resolves.toBeUndefined();
+    await expect(requireCeloSafeOurs({ fundId: OTHER_FUND, celoSafeId: id })).rejects.toMatchObject({ code: "not_found" });
+    await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: "g1" })).rejects.toMatchObject({ code: "not_found" });
+
+    // Someone ran their own transaction there since (it shows in the logs): taken.
+    const { readBroadcast } = await import("./activation-relayer");
+    vi.mocked(readBroadcast).mockResolvedValue({ outcome: "unknown" as never, tx: null });
+    try {
+      clearCeloVerdictCache();
+      foundersExecute(RIGGED, { owners: chain.gnosis.owners, threshold: 2, nonce: 0 });
+      chain.storageDirty = false;
+      await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).rejects.toMatchObject({ code: TAKEN });
+      // Logs not readable and storage changed: cannot verify.
+      clearCeloVerdictCache();
+      chain.storageDirty = true;
+      chain.historyFails = true;
+      await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).rejects.toMatchObject({ code: "relayer_failed" });
+    } finally {
+      vi.mocked(readBroadcast).mockReset();
+    }
   });
 });
 
