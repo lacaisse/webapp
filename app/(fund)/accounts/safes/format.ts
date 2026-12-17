@@ -13,6 +13,16 @@ export type SafesT = (
 ) => string;
 
 /** "0x1234…abcd" — keeps the checksum casing of the input. */
+// Prefixes of FundSafeTransaction.errorMessage written by the server: a
+// refused row (red, only Reject / Withdraw) and a check that could not run
+// (temporary, tried again; not a verdict).
+export const TX_MISMATCH_PREFIX = "tx_mismatch:";
+export const CHECK_UNAVAILABLE_PREFIX = "check_unavailable:";
+export const TX_SERVICE_PREFIX = "tx_service:";
+// The message sync stores on a row displaced by a transaction La Caisse did
+// not record (made in Safe{Wallet} or elsewhere): services/safe/sync.ts.
+export const SUPERSEDED_EXTERNAL_MESSAGE = "nonce consumed by a transaction La Caisse did not record";
+
 export function shortAddress(address: string): string {
   if (address.length <= 12) return address;
   return `${address.slice(0, 6)}…${address.slice(-4)}`;

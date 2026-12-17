@@ -29,6 +29,27 @@
     "masked": "Hidden in privacy mode"
   },
   "auth": {
+    "confirm": {
+      "continueTitle": "Continue to {fundName}",
+      "continueDescription": "{fundName} uses its own web address, {host}. Continuing signs you in there.",
+      "signedInAs": "Signed in as {email}.",
+      "continueButton": "Continue",
+      "stayButton": "Stay on La Caisse",
+      "destination": "After signing in you will go to {fundName}, at {host}.",
+      "verifyTitle": "Confirm your email address",
+      "verifyDescription": "Press the button to confirm that this email address is yours.",
+      "verifyButton": "Confirm my email address",
+      "verifying": "Confirming…",
+      "resendIntro": "Enter your email address to get a new link.",
+      "resendEmail": "Email",
+      "resendButton": "Send a new link",
+      "resending": "Sending…",
+      "resendSent": "If this address still needs to be confirmed, a new link is on its way. Check your inbox.",
+      "backToLogin": "Back to sign in",
+      "resetPasskeys": "Setting a new password also removes the passkeys you use to sign in. You can add them again from your account page. Your signing keys are not affected.",
+      "resetPasskeysMember": "Setting a new password also removes the passkeys you use to sign in. You can add them again from your account page.",
+      "resetLinkInvalid": "This reset link is invalid or has expired. Ask for a new one."
+    },
     "login": {
       "title": "Sign in",
       "description": "Enter your email and password to access your fund.",
@@ -137,6 +158,28 @@
         "subject": "Starting a fund with your La Caisse account",
         "text": "Hi,\n\nSomeone — probably you — started creating a fund on La Caisse with this address, which already has an account. To create your fund on that account, sign in here:\n\n{url}\n\nIf this wasn't you, ignore this message: nothing was created or changed.\n\nThe La Caisse team"
       }
+    },
+    "security": {
+      "emails": {
+        "passkeyAdded": {
+          "subject": "A passkey was added to your La Caisse account",
+          "text": "Hi,\n\nA new passkey can now sign in to the La Caisse account {email}.\n\nIf this wasn't you, reset your password at once: a reset removes every passkey and signs out every device.\n\nThe La Caisse team"
+        },
+        "passkeyRemoved": {
+          "subject": "A passkey was removed from your La Caisse account",
+          "text": "Hi,\n\nA passkey was removed from the La Caisse account {email}.\n\nIf this wasn't you, reset your password at once: a reset removes every passkey and signs out every device.\n\nThe La Caisse team"
+        },
+        "passwordReset": {
+          "subject": "Your La Caisse password was changed",
+          "text": "Hi,\n\nThe password of the La Caisse account {email} was just reset. Every device was signed out and connected apps must sign in again.{passkeys, plural, =0 {} one { The passkey of this account was removed: add it again from your account's security page if you use it.} other { The # passkeys of this account were removed: add them again from your account's security page if you use them.}}\n\nIf this wasn't you, reset your password again and contact us.\n\nThe La Caisse team"
+        }
+      },
+      "errors": {
+        "rateLimited": "Too many attempts. Wait a few minutes and try again.",
+        "stepUpRequired": "Confirm it's you before changing your passkeys.",
+        "emailNotVerified": "Confirm your email address before adding or changing passkeys.",
+        "verifyInvalid": "This confirmation link is invalid or has expired. Ask for a new one."
+      }
     }
   },
   "funds": {
@@ -234,7 +277,7 @@
     },
     "accounts": {
       "title": "Accounts",
-      "description": "Accounts that hold the fund's tokens. Each one is controlled either by the fund's key or by several signatures (a Safe). See each one's balance and transaction history.",
+      "description": "Accounts that hold the fund's tokens. Each one is held by the La Caisse server (1 key) or controlled by several signatures (a Safe). See each one's balance and transaction history.",
       "notConnected": "Connect this fund to Citizen Pay first to create accounts.",
       "balancesError": "Couldn't load on-chain balances. Try again shortly.",
       "empty": "No accounts yet. Create one to get started.",
@@ -248,8 +291,9 @@
         "balance": "Balance"
       },
       "security": {
-        "fundKey": "Fund key",
-        "safe": "{threshold} {m, plural, one {signature} other {signatures}}"
+        "fundKey": "Held by the La Caisse server (1 key)",
+        "safe": "{threshold} {m, plural, one {signature} other {signatures}}",
+        "fundKeyUse": "For day-to-day use, not for reserves."
       },
       "detail": {
         "back": "All accounts",
@@ -259,10 +303,10 @@
       "create": {
         "trigger": "New account",
         "title": "Create account",
-        "description": "A new on-chain account derived from the fund's key.",
+        "description": "A new on-chain account held by the La Caisse server.",
         "securityLabel": "Security",
-        "securityFundKey": "Fund key",
-        "securityFundKeyHint": "Controlled by the fund's key, like the main account. Quick for day-to-day use.",
+        "securityFundKey": "La Caisse server (1 key)",
+        "securityFundKeyHint": "Held by the La Caisse server, like the main account. For day-to-day use, not for reserves.",
         "securitySafe": "Several signatures (Safe)",
         "securitySafeHint": "Money only moves when enough owners sign, e.g. 2 of 3. For reserves and larger sums.",
         "name": "Name",
@@ -334,6 +378,12 @@
         "transferFailed": "On-chain transfer failed. Try again shortly.",
         "cannotTransferSource": "Card-source accounts can't transfer out.",
         "transfersFailed": "Couldn't load transactions. Try again shortly."
+      },
+      "reservesHint": "The fund's own token can be created and burned by the fund's minter, so reserves belong in EURe or xDAI in a Safe.",
+      "relayer": {
+        "summary": "Network fees: {balance} xDAI left",
+        "notDeposit": "This address pays network fees only. It is not a deposit address.",
+        "explorer": "View on the explorer"
       }
     },
     "safes": {
@@ -384,7 +434,18 @@
         "externalHint": "Signs in Safe'{Wallet}'.",
         "formerMember": "No longer a team member — consider removing or replacing this owner.",
         "serverKeyHint": "Signs with a key held by La Caisse's server. Move it to a passkey.",
-        "replacedPasskeyHint": "This passkey was replaced (lost device). Swap it for the new one."
+        "replacedPasskeyHint": "This passkey was replaced. It keeps working until the swap to the new one is executed.",
+        "externalTitle": "External wallet",
+        "heldBy": "Held by {name}",
+        "holderUnknown": "Holder not recorded",
+        "labelIs": "Label: {label}",
+        "swap": {
+          "trigger": "Replace",
+          "title": "Replace {owner}?",
+          "description": "The current owner is swapped for a new one, in one transaction.",
+          "current": "Current owner",
+          "confirm": "Propose replacement"
+        }
       },
       "create": {
         "description": "Choose who owns the Safe and how many of them must sign each transaction.",
@@ -401,7 +462,38 @@
         "addExternal": "Add an external owner",
         "removeExternal": "Remove this owner",
         "deployHint": "The Safe is deployed on Gnosis by La Caisse; it costs the fund nothing.",
-        "confirm": "Create Safe"
+        "confirm": "Create Safe",
+        "review": {
+          "open": "Review",
+          "title": "Check “{name}” before creating it",
+          "intro": "These addresses will control the Safe. Check each one.",
+          "team": "Team passkey",
+          "external": "External wallet",
+          "registeredOn": "Signing key registered {date}",
+          "heldBy": "Held by {name}",
+          "heldByLabel": "Held by {name} · {label}",
+          "thresholdPeople": "{threshold} of {total} people must sign every transaction.",
+          "thresholdKeys": "{threshold} of {total} owners must sign every transaction. Some owners are held by the same person.",
+          "chainCheck": "After creation, La Caisse checks on chain that the Safe has exactly these owners and this threshold.",
+          "back": "Back"
+        },
+        "candidatesLoading": "Checking the signing key…",
+        "candidatesFailed": "The team's signing keys could not be checked.",
+        "retry": "Try again",
+        "check": {
+          "address": "Cannot be chosen: the stored address does not match the signing key. They need to replace their signing passkey.",
+          "verifiers": "Cannot be chosen: the signing key has unexpected verification settings. They need to replace their signing passkey.",
+          "code": "Cannot be chosen: the contract at this address does not match the signing key. They need to replace their signing passkey."
+        },
+        "externalError": "External owner {index}: {error}",
+        "holder": {
+          "label": "Who holds this wallet?",
+          "pick": "Choose a person…",
+          "other": "Someone else (type a name)",
+          "name": "Holder's name",
+          "acknowledge": "I checked this address with {name} by phone or in person.",
+          "acknowledgeNoName": "I checked this address with its holder by phone or in person."
+        }
       },
       "rename": {
         "trigger": "Rename",
@@ -430,7 +522,8 @@
         "note": "Note (optional)",
         "notePlaceholder": "What is it for?",
         "confirm": "Propose",
-        "cardLabel": "{name}'s card"
+        "cardLabel": "{name}'s card",
+        "sendsTo": "Sends to"
       },
       "proposal": {
         "executed": "Signed and executed.",
@@ -585,7 +678,11 @@
           "roundsTwo": "Two Safe transactions: the conversion now, then the mint once it has filled.",
           "cost": "Conversion cost: about {percent} %, included in the price",
           "costTiny": "Conversion cost: under 0.01 %, included in the price",
-          "costAmount": " ({amount} {symbol})"
+          "costAmount": " ({amount} {symbol})",
+          "market": "Market value",
+          "ofMarket": "Minimum as % of market",
+          "priceAsOf": "Market rate: 1 EUR = {rate} USD ({date})",
+          "belowFloor": "The minimum is under {floor} % of the market value, so this conversion would be refused. Try another amount, or quote again later."
         },
         "confirm": "Propose",
         "steps": {
@@ -809,9 +906,21 @@
         "rules_spare_owner": "Keep at least one owner more than the threshold (lost-device recovery).",
         "rules_one_person": "One person's keys alone must not meet the threshold.",
         "server_key_retired": "This server-held key was retired. Sign with your passkey instead.",
-        "passkey_replaced": "Your passkey on this Safe was replaced. Finish the owner swap to the new one first.",
+        "passkey_replaced": "An owner's signing key changed since this Safe was set up. Create a new Safe.",
         "passkey_replace_pending": "A previous passkey of yours still owns a Safe. Finish its swap before replacing again.",
-        "passkey_rate_limited": "Too many signing passkeys registered today. Try again tomorrow."
+        "passkey_rate_limited": "Too many signing passkeys registered today. Try again tomorrow.",
+        "tx_mismatch": "This transaction does not match what was proposed. It cannot be signed or executed; reject it instead.",
+        "signer_mismatch": "This signing key does not match its signer address. Signing with it is blocked.",
+        "owner_refused": "This owner cannot be added to the Safe.",
+        "recipient_refused": "Payments to this address are not allowed from this Safe.",
+        "replace_below_quorum": "After this replacement some Safes would have fewer usable keys than their threshold. Confirm to continue.",
+        "price_refused": "The quoted price is too far from the market rate. Try again later.",
+        "conversion_open": "A conversion is still in progress on this Safe. Finish it first.",
+        "signing_moved": "Transactions are now signed on the signing page. Open it from the transaction.",
+        "rate_limited": "Limit reached. Try again later (new Safes are limited per day).",
+        "holderRequired": "Enter who holds this key.",
+        "holderNameTooLong": "The name is too long (80 characters max).",
+        "acknowledgeRequired": "Confirm that you checked the address with the person who holds it."
       },
       "archived": {
         "title": "Archived Safes",
@@ -826,7 +935,7 @@
       "rules": {
         "rules_spare_owner": "Keep at least one owner more than the threshold: if a member loses their device, the others must still reach the threshold and be able to replace their key.",
         "rules_one_person": "One person's keys alone must not meet the threshold: raise the threshold or add another owner.",
-        "why": "A passkey lives on one person's device. To recover from a lost device, the Safe keeps one owner more than its threshold, and no single person can meet the threshold alone."
+        "why": "A passkey lives on one person's device, so the Safe keeps one owner more than its threshold, and the threshold is higher than what one person holds. La Caisse counts people from what is entered here: it cannot check who really holds an external wallet."
       },
       "passkey": {
         "noHandle": "You have no signing passkey for this fund.",
@@ -834,7 +943,7 @@
         "registerTitle": "Create your signing passkey",
         "replaceTitle": "Replace your signing passkey",
         "registerDescription": "Your key to sign this fund's Safe transactions. It is created on this device and never leaves it.",
-        "replaceDescription": "Lost or compromised device? Create a new signing passkey. Every Safe you own with the old one then needs an owner swap, signed by the other owners.",
+        "replaceDescription": "Lost or compromised device? Create a new signing passkey. The old key keeps working on each Safe that lists it until an owner swap is executed there.",
         "registeredTitle": "Signing passkey ready",
         "registeredBody": "Your Safe owner address (a small contract that checks your passkey's signatures):",
         "backedUpHint": "This passkey is synced to your password manager or account backup: a new device gets it back.",
@@ -844,7 +953,7 @@
         "explainOwnKey": "The private key is created and kept by your device (Touch ID, Face ID, Windows Hello, a security key…). La Caisse never holds it.",
         "explainPerFund": "It is a dedicated signing key for this fund — not your login passkey. Your authenticator shows it as “Signing key · fund · email”.",
         "explainBackup": "Prefer a passkey that syncs (iCloud Keychain, Google Password Manager…): a device-only passkey is lost with the device.",
-        "explainReplace": "Your previous passkey stops being offered here; the Safes it owns show a “move to passkey” step until the swap is executed.",
+        "explainReplace": "Your old passkey keeps working on the Safes that still list it until the swap is executed. Those Safes show a “move to passkey” step.",
         "waiting": "Waiting for your device…",
         "registerConfirm": "Create passkey",
         "replaceConfirm": "Create a new passkey",
@@ -858,12 +967,19 @@
         "registeredOn": "Registered {date}",
         "lastUsed": "last used {date}",
         "notDeployedHint": "The owner contract is not on chain yet; it is needed before a Safe can list you.",
-        "staleOwners": "{count, plural, one {# Safe still lists} other {# Safes still list}} an old key of yours as owner. Open each one to propose the swap:",
+        "staleOwners": "{count, plural, one {# Safe still lists} other {# Safes still list}} an old key of yours as owner. It keeps working until the swap. Open each Safe to propose it:",
         "none": "You have no signing passkey for this fund yet. You need one to own a Safe.",
         "memberReady": "Signing passkey ready",
         "memberNotDeployed": "Passkey registered, owner contract not deployed yet",
         "memberMissing": "No signing passkey yet",
-        "deviceOnlyOwnerHint": "Device-only passkey: ask them to add a backup, or the others will have to swap them in after a lost device."
+        "deviceOnlyOwnerHint": "Device-only passkey: ask them to add a backup, or the others will have to swap them in after a lost device.",
+        "explainWebsite": "The key belongs to this fund's website. If the device is lost, the other owners have to swap in a new key.",
+        "quorumTitle": "Check this before replacing",
+        "quorumBody": "Without your old key, these Safes have fewer working keys than their threshold:",
+        "quorumSafe": "{name}: {usable} left, {threshold} needed",
+        "quorumConsequence": "If the old device is lost, they can no longer sign anything, not even the swap.",
+        "quorumConfirm": "I understand and want to replace my key.",
+        "quorumLoading": "Checking your Safes…"
       },
       "migration": {
         "title": "Move to passkeys",
@@ -892,6 +1008,112 @@
           "signing": "See the pending swap",
           "executing": "See the pending swap",
           "failed": "See the failed swap"
+        }
+      },
+      "verify": {
+        "viewOnExplorer": "View on explorer",
+        "label": "Name in La Caisse: {name}",
+        "unknownAddress": "Unknown address",
+        "weakens": "Weakens the Safe",
+        "batch": "{count, plural, one {# call} other {# calls}} in one transaction, run together:",
+        "notDecoded": "The raw fields cannot be read.",
+        "safe": "Safe",
+        "chain": "Network",
+        "chainValue": "{name} (chain {id})",
+        "nonce": "Number",
+        "technical": "Hashes and raw fields",
+        "safeTxHash": "Safe transaction hash",
+        "domainHash": "Domain hash",
+        "messageHash": "Message hash",
+        "operationCall": "0 (call)",
+        "operationBatch": "1 (batch)",
+        "unknownTokenUnits": "{units} units of a token La Caisse does not know (check the contract below)",
+        "rawUnits": "{units} units",
+        "labelHint": "Names and descriptions were typed by people in La Caisse and prove nothing. Your signature covers the addresses and amounts.",
+        "described": "Described in La Caisse as:",
+        "calls": {
+          "send": "Send",
+          "approve": "Allow an address to spend tokens of the Safe",
+          "addOwner": "Add an owner",
+          "removeOwner": "Remove an owner",
+          "swapOwner": "Replace an owner",
+          "changeThreshold": "Change the number of signatures required",
+          "reject": "Do nothing. This empty transaction takes number #{nonce}, so the other proposal with that number can never run.",
+          "cowPresign": "Approve a CoW Protocol order",
+          "unwrap": "Unwrap WXDAI into xDAI",
+          "wrap": "Wrap xDAI into WXDAI",
+          "mintBread": "Mint BREAD with xDAI",
+          "burnBread": "Burn BREAD and get xDAI back",
+          "unknown": "Unknown call: La Caisse cannot read what it does"
+        },
+        "fields": {
+          "amount": "Amount",
+          "recipient": "Recipient",
+          "token": "Token contract",
+          "contract": "Contract",
+          "spender": "Allowed address",
+          "newOwner": "New owner",
+          "removedOwner": "Removed owner",
+          "threshold": "Signatures required",
+          "order": "Order id",
+          "settlement": "Settlement contract",
+          "receiver": "Receiver",
+          "to": "To",
+          "value": "Value (wei)",
+          "data": "Data",
+          "operation": "Operation"
+        },
+        "mismatchTitle": "This transaction does not match its proposal",
+        "mismatchBody": "Its raw fields do something other than what the proposal says ({reason}). Nobody can sign it and it will not run. Reject it or withdraw it.",
+        "unavailableTitle": "Could not be checked now",
+        "unavailableBody": "The data needed to check this transaction could not be loaded. It will be tried again. The signing window checks it again before you sign.",
+        "retryLater": "The last check before running it could not be done. It will be tried again.",
+        "closedUnsigned": "You did not sign. The proposal stays pending: you can sign it later from the list of pending transactions.",
+        "superseded": "Replaced by another transaction with the same number.",
+        "supersededExternal": "Replaced by a transaction made outside La Caisse, for example in Safe'{Wallet}'.",
+        "reasons": {
+          "hash": "the hash does not match the fields",
+          "operation": "the type of call is not allowed",
+          "unknown_call": "it contains a call La Caisse cannot read",
+          "kind": "it is not the kind of transaction proposed",
+          "recipient": "the recipient differs",
+          "amount": "the amount differs",
+          "token": "the token differs",
+          "owner": "the owner differs",
+          "threshold": "the number of signatures differs",
+          "order": "the order differs"
+        },
+        "dialog": {
+          "title": "Sign transaction #{nonce}",
+          "titleLoading": "Sign transaction",
+          "description": "Your browser has decoded the raw fields of this transaction. Read what it does before you sign.",
+          "loading": "Loading and checking the transaction…",
+          "loadFailed": "The transaction could not be loaded. Close this window and try again.",
+          "ceremonyFailed": "The passkey did not sign. Try again.",
+          "submitFailed": "The signature could not be sent. Reload the page to see where things stand.",
+          "blockedTitle": "Do not sign",
+          "blocked": {
+            "changed": "This is not the transaction shown on the page: it changed since. Close this window and reload the page.",
+            "invalid": "The raw fields of this transaction cannot be read.",
+            "hash": "The hash computed in your browser differs from the one sent by the server.",
+            "check": "The raw fields do not match the proposal: {reason}."
+          },
+          "checkedHere": "Your browser computed the hash itself from these fields. Your passkey signs this hash and nothing else.",
+          "final": "Your signature is final and cannot be withdrawn.",
+          "finalThreshold": "Your signature is final and cannot be withdrawn. The transaction runs once {threshold, plural, one {# signature is} other {# signatures are}} collected.",
+          "cancel": "Cancel",
+          "close": "Close",
+          "sign": "Sign with passkey"
+        },
+        "page": {
+          "title": "Before you deposit",
+          "body": "Check the address, the owners and the threshold of this Safe in Safe'{Wallet}', outside La Caisse.",
+          "openSafeWallet": "Open this Safe in Safe'{Wallet}'",
+          "ownersSummary": "{count, plural, one {# owner} other {# owners}}, {threshold} to sign",
+          "ownerName": "Name in La Caisse: {name}",
+          "hashExternal": "The hash of each transaction can also be compared in Safe'{Wallet}'.",
+          "hashNoExternal": "This Safe's proposals are not published in Safe'{Wallet}'. To check a hash, enter the raw fields in any Safe hash tool.",
+          "externalOnly": "Transactions created only in Safe'{Wallet}' do not appear here."
         }
       }
     },
@@ -2497,6 +2719,90 @@
         "viewText": "Text",
         "viewHtml": "HTML",
         "noBody": "Body was cleared or never populated."
+      },
+      "safeAlert": {
+        "event": {
+          "safe_created": {
+            "subject": "{fundName}: new Safe {safeName}",
+            "intro": "A Safe was created for {fundName}.",
+            "notYou": "If you did not expect this Safe, tell the other fund owners now and do not send money to it."
+          },
+          "proposed": {
+            "subject": "{fundName}: transaction proposed on {safeName}",
+            "intro": "A transaction was proposed on a Safe of {fundName} and is waiting for signatures.",
+            "notYou": "If you did not expect this transaction, do not sign it. Open the Safe, reject the transaction and tell the other fund owners."
+          },
+          "signed": {
+            "subject": "{fundName}: transaction signed on {safeName}",
+            "intro": "A signature was added to a transaction on a Safe of {fundName}.",
+            "notYou": "If a signature was given in your name without you, or you did not expect this transaction, reject the transaction and tell the other fund owners now."
+          },
+          "executed": {
+            "subject": "{fundName}: transaction executed on {safeName}",
+            "intro": "A transaction was executed on a Safe of {fundName}. It cannot be undone.",
+            "notYou": "If you did not expect this, contact the other fund owners now and check every pending transaction on this Safe."
+          },
+          "owners_changed": {
+            "subject": "{fundName}: owners changed on {safeName}",
+            "intro": "The owners or the required number of signatures of a Safe of {fundName} changed. The current setup is listed below.",
+            "notYou": "If you did not expect this change, contact the other fund owners now and do not send money to this Safe until it is checked."
+          },
+          "key_registered": {
+            "subject": "{fundName}: new signing passkey",
+            "intro": "A signing passkey was registered for {fundName}.",
+            "notYou": "If this was not you or someone you know, change the password of the account concerned, tell a fund owner and do not approve adding this key to a Safe."
+          },
+          "key_replaced": {
+            "subject": "{fundName}: signing passkey replaced",
+            "intro": "A signing passkey of {fundName} was replaced.",
+            "notYou": "If this was not you or someone you know, change the password of the account concerned, tell a fund owner and reject any proposal that adds the new key to a Safe."
+          },
+          "config_drift": {
+            "subject": "{fundName}: check the configuration of {safeName}",
+            "intro": "The configuration of a Safe of {fundName} differs from the expected one.",
+            "notYou": "If nobody in your team made this change, do not sign or execute anything on this Safe and contact the other fund owners now."
+          }
+        },
+        "confirmed": "What the transaction does, read from the transaction itself:",
+        "unconfirmed": "The description of this transaction could not be confirmed. Do not rely on what it is said to do, and check these raw values before anyone signs:",
+        "field": {
+          "safe": "Safe: {value}",
+          "address": "Address: {value}",
+          "network": "Network: {value}",
+          "keyHolder": "Key holder: {value}",
+          "by": "By: {value}",
+          "byUnknown": "By: not recorded (found by an automatic check or made outside La Caisse)",
+          "when": "When: {value}",
+          "hash": "safeTxHash: {value}",
+          "rawTo": "Sent to (raw address, can be a contract): {value}",
+          "rawValue": "Raw value (wei): {value}",
+          "threshold": "Signatures required: {value}",
+          "owner": "Owner: {value}",
+          "ownerNamed": "Owner: {value} ({name})"
+        },
+        "call": {
+          "transfer": "Send {amount} {symbol} to {to}",
+          "transferNative": "Send {amount} of the native coin to {to}",
+          "transferUnknown": "Send {units} units of token {token} to {to}",
+          "approve": "Allow {spender} to spend {amount} {symbol}",
+          "approveUnknown": "Allow {spender} to spend {units} units of token {token}",
+          "addOwner": "Add owner {owner}; signatures required afterwards: {threshold}",
+          "removeOwner": "Remove owner {owner}; signatures required afterwards: {threshold}",
+          "swapOwner": "Replace owner {oldOwner} with {newOwner}",
+          "changeThreshold": "Change the signatures required to {threshold}",
+          "reject": "Cancel the transaction at position {nonce} (moves nothing)",
+          "cowPresign": "Approve CoW swap order {uid}",
+          "unwrap": "Unwrap {amount} of the wrapped native coin",
+          "wrap": "Wrap {amount} of the native coin",
+          "breadMint": "Mint BREAD to {receiver} with {amount} of the native coin",
+          "breadBurn": "Burn {amount} BREAD; the coin goes to {receiver}",
+          "unknown": "Unknown call to {to}"
+        },
+        "link": {
+          "app": "Open in La Caisse:",
+          "wallet": "Safe page in Safe'{'Wallet'}' (a signing passkey cannot sign there):",
+          "explorer": "Block explorer:"
+        }
       }
     },
     "settings": {
@@ -3360,7 +3666,8 @@
       "emailMismatch": "This invitation was sent to a different email address.",
       "unverifiedPreexisting": "This account existed before the invitation and its email address was never confirmed. Reset your password from the sign-in page to confirm it, then accept the invitation again.",
       "memberIsSigner": "This person signs for {safes}, and without them the signature threshold could no longer be reached. Remove them from the Safe's owners first."
-    }
+    },
+    "adminRoleHint": "An admin can propose Safe transactions and, as an owner of the Safe, sign them."
   },
   "joinTeam": {
     "title": "Join {fundName}",
@@ -4174,6 +4481,7 @@
         "nameRequired": "Business name is required.",
         "contactNameRequired": "Contact name is required.",
         "emailInvalid": "Enter a valid email address.",
+        "urlInvalid": "Enter a valid web address starting with http:// or https://.",
         "addressRequired": "Address is required.",
         "postalCodeRequired": "Postal code is required.",
         "cityRequired": "City is required.",
@@ -4417,6 +4725,12 @@
       "dismiss": "Maybe later"
     },
     "passkeys": {
+      "confirmEmailTitle": "Confirm your email address first",
+      "confirmEmailDescription": "Before adding a passkey, we need to know that your email address is yours. Open the link in the email we sent you, then add your passkey from your account page.",
+      "confirmEmailResend": "Send the link again",
+      "confirmEmailResending": "Sending…",
+      "confirmEmailSent": "Link sent. Check your inbox.",
+      "confirmEmailLater": "Got it",
       "title": "Passkeys",
       "description": "Sign in without a password using a fingerprint, face scan, or security key. Passkeys you register here work on every fund subdomain.",
       "empty": "You don't have any passkeys yet.",
@@ -5233,7 +5547,7 @@
       "description": "One login for your membership: with it, your {fundName} cards become private and you can take part in votes from the Citizen Pay wallet. Already a member? Use the email the fund knows you by and we'll link your login to your membership once you confirm it.",
       "password": "Password",
       "confirmPassword": "Confirm password",
-      "passwordHint": "At least 8 characters. You can add a passkey later.",
+      "passwordHint": "At least {min} characters. You can add a passkey later.",
       "submit": "Create my login",
       "submitting": "Creating your login…",
       "haveLogin": "Already have a login?",

@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 
 import { auth } from "@/services/auth/better-auth";
+import { MIN_PASSWORD_LENGTH, newPasswordLongEnough } from "@/services/auth/password-policy";
 import { buildPostAuthRedirect } from "@/services/auth/redirects";
 import { prisma } from "@/services/db/prisma";
 import { isUniqueViolationOn } from "@/services/db/unique-violation";
@@ -59,7 +60,7 @@ class WaiverCodeUnusable extends Error {}
 const FIELD_PARAMS: Record<JoinField, Record<string, number>> = {
   code: {},
   email: {},
-  password: { min: PASSWORD_MIN_LENGTH },
+  password: { min: Math.max(PASSWORD_MIN_LENGTH, MIN_PASSWORD_LENGTH) },
   name: { min: NAME_MIN_LENGTH },
   subdomain: { min: SUBDOMAIN_MIN_LENGTH, max: SUBDOMAIN_MAX_LENGTH },
 };
@@ -86,6 +87,14 @@ export async function joinAction(input: JoinInput): Promise<JoinResult> {
     };
   }
   const { code: normalisedCode, email, password, name, subdomain } = parsed.data;
+  // New passwords are at least MIN_PASSWORD_LENGTH long whatever the form
+  // allowed (services/auth/password-policy.ts).
+  if (!newPasswordLongEnough(password)) {
+    return {
+      error: t("auth.errors.passwordMin" as never, { min: MIN_PASSWORD_LENGTH } as never),
+      field: "password",
+    };
+  }
 
   if (!(await allowJoinSubmit(normalisedCode ?? null))) return { error: t("join.errors.tooMany") };
 

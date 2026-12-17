@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import "server-only";
 
+import { getAddress, isAddress } from "viem";
+
 import { COW_CONTRACTS_BY_CHAIN, assetAddress, assetChainId } from "../assets";
 import { ORDER_INVALIDATED, blockOfTransaction, findSettledTrade, orderFilledAmount } from "../chain";
 import { postPreSignOrder, preparedOrderRequest, preparedQuoteRequest, requestQuote } from "../cow-api";
@@ -20,6 +22,7 @@ import {
 } from "../cow-order";
 import {
   ConvertError,
+  type Address,
   type Erc20AssetId,
   type Hex,
   type Leg,
@@ -42,7 +45,7 @@ import {
 // map: services/convert/assets.ts.
 
 // Seconds past an order's validTo before an unfilled order is given up on.
-const EXPIRY_GRACE_S = 10 * 60;
+export const ORDER_EXPIRY_GRACE_S = 10 * 60;
 
 type QuoteData = { sellAmount: string; feeAmount: string; buyAmount: string; quoteId: number | null };
 type ApiData = { order: JsonCowOrder };
@@ -70,6 +73,46 @@ function postedOrder(c: LegContext): { uid: Hex; order: JsonCowOrder } {
   const order = (api.data as Partial<ApiData> | undefined)?.order;
   if (!order) throw new ConvertError("invalid_state", "CoW order data missing");
   return { uid: api.ref as Hex, order };
+}
+
+// The posted order as it is about to be pre-signed, read back from the row
+// rather than trusted: hashed again to the uid the presign carries, owned by
+// and paying out to the holder, selling exactly the step's input for this
+// leg's pair, fee-less, fill-or-kill, our app data, at least the quote's
+// minimum, valid no longer than the quote.
+function presignableOrder(
+  c: LegContext,
+  pair: { sellToken: Address; buyToken: Address },
+): { uid: Hex; order: JsonCowOrder } {
+  const { uid, order: json } = postedOrder(c);
+  const refuse = (why: string): never => {
+    throw new ConvertError("contract_refused", `Stored CoW order refused: ${why}`);
+  };
+  let order: ReturnType<typeof orderFromJson>;
+  try {
+    order = orderFromJson(json);
+  } catch (e) {
+    throw new ConvertError("contract_refused", "Stored CoW order is malformed", { cause: e });
+  }
+  if (typeof uid !== "string" || !/^0x[0-9a-fA-F]{112}$/.test(uid)) refuse("uid");
+  if (!isAddress(order.receiver, { strict: false }) || getAddress(order.receiver) !== getAddress(c.holder)) {
+    refuse("receiver");
+  }
+  if (getAddress(order.sellToken) !== pair.sellToken || getAddress(order.buyToken) !== pair.buyToken) refuse("pair");
+  if (order.sellAmount !== c.amountIn || order.feeAmount !== BigInt(0)) refuse("amount");
+  if (order.buyAmount <= BigInt(0) || order.buyAmount < c.quote.minAmountOut) refuse("minimum");
+  if (order.kind !== "sell" || order.partiallyFillable !== false) refuse("kind");
+  if (order.sellTokenBalance !== "erc20" || order.buyTokenBalance !== "erc20") refuse("balance");
+  if (typeof order.appData !== "string" || order.appData.toLowerCase() !== APP_DATA_HASH.toLowerCase()) {
+    refuse("app data");
+  }
+  if (!Number.isInteger(order.validTo) || order.validTo > Math.floor(c.quote.validUntil.getTime() / 1000)) {
+    refuse("validity");
+  }
+  if (orderUid(c.chainId, cowFor(c.chainId).settlement, order, c.holder).toLowerCase() !== uid.toLowerCase()) {
+    refuse("uid");
+  }
+  return { uid, order: json };
 }
 
 export function cowLeg(from: Erc20AssetId, to: Erc20AssetId): Leg {
@@ -167,7 +210,7 @@ export function cowLeg(from: Erc20AssetId, to: Erc20AssetId): Leg {
     next: (c) => {
       if (!c.results.some((r) => r.kind === "api")) return { kind: "api", label: "post-order" };
       if (!c.results.some((r) => r.kind === "calls")) {
-        const { uid } = postedOrder(c);
+        const { uid } = presignableOrder(c, { sellToken, buyToken });
         const { vaultRelayer, settlement } = cowFor(c.chainId);
         return {
           kind: "calls",
@@ -211,7 +254,7 @@ export function cowLeg(from: Erc20AssetId, to: Erc20AssetId): Leg {
       if (filled === BigInt(0)) {
         // Nothing yet. The contract refuses to settle past validTo; a short
         // grace covers a settlement mined right at it.
-        if (c.now.getTime() / 1000 > o.validTo + EXPIRY_GRACE_S) return { status: "expired" };
+        if (c.now.getTime() / 1000 > o.validTo + ORDER_EXPIRY_GRACE_S) return { status: "expired" };
         return { status: "pending" };
       }
       // Filled (fill-or-kill: in one go). Its Trade event sits at or after

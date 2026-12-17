@@ -8,6 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { parseHttpUrl } from "@/lib/http-url";
 import { requireCurrentFund } from "@/services/fund/server";
 import { loadMemberSignupForm } from "@/services/member/signup-form-data";
 import { SignupForm } from "./signup-form";
@@ -35,7 +36,9 @@ export default async function MemberSignupPage({
   // that redirects wherever the query string points is an open redirect.
   // Without an explicit URL we fall back to the fund's own website, and with
   // neither the form hides the button rather than dead-ending the visitor.
-  const cancelUrl = fund.memberSignupCancelUrl ?? fund.websiteUrl;
+  // Only http(s) links are followed; anything else counts as not set.
+  const cancelUrl =
+    parseHttpUrl(fund.memberSignupCancelUrl) ?? parseHttpUrl(fund.websiteUrl);
 
   return (
     <div className="w-full max-w-md">

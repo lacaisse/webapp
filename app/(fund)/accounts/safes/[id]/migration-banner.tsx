@@ -14,7 +14,6 @@ import { proposeOwnerChangeAction } from "@/services/safe/admin-actions";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
 import type { SafeMigrationRow } from "@/services/safe/migration";
 
-import { shortAddress } from "../format";
 import { useProposeAndSign } from "../passkey-hooks";
 import { RegisterSigningPasskeyButton } from "../signing-passkey-dialog";
 import { deploySigningPasskeyAction } from "@/services/safe/passkey-actions";
@@ -77,6 +76,8 @@ export function MigrationBanner({
     setBusyOwner(row.ownerAddress);
     startTransition(async () => {
       const res = await deploySigningPasskeyAction();
+      // Not fresh enough: confirm identity, then deploy again.
+      if (stepUp.check(res, () => deploy(row))) return;
       if ("error" in res) setError(res.error);
       setBusyOwner(null);
       router.refresh();
@@ -102,13 +103,13 @@ export function MigrationBanner({
                       {t(`reason.${row.reason}`)}
                     </Badge>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1 font-mono text-xs text-muted-foreground">
-                    <span>{shortAddress(row.ownerAddress)}</span>
+                  <div className="space-y-0.5 font-mono text-xs break-all text-muted-foreground">
+                    <p>{row.ownerAddress}</p>
                     {row.targetAddress && (
-                      <>
-                        <ArrowRight className="size-3" />
-                        <span>{shortAddress(row.targetAddress)}</span>
-                      </>
+                      <p className="flex items-start gap-1">
+                        <ArrowRight className="mt-0.5 size-3 shrink-0" />
+                        <span className="min-w-0">{row.targetAddress}</span>
+                      </p>
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground">

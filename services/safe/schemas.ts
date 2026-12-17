@@ -54,9 +54,31 @@ const THRESHOLD = z
   .int()
   .min(1, "fund.safes.errors.thresholdInvalid");
 
+// Who holds an external owner's key: a team member (counted as that person
+// by the owner rules) or a typed name. Required for every external owner.
+const HOLDER_NAME = z
+  .string()
+  .transform(stripInvisible)
+  .pipe(
+    z
+      .string()
+      .min(1, "fund.safes.errors.holderRequired")
+      .max(80, "fund.safes.errors.holderNameTooLong"),
+  );
+export const ExternalOwnerHolderSchema = z.union(
+  [z.object({ userId: z.string().min(1) }).strict(), z.object({ name: HOLDER_NAME }).strict()],
+  { error: "fund.safes.errors.holderRequired" },
+);
+export type ExternalOwnerHolder = z.infer<typeof ExternalOwnerHolderSchema>;
+
+// The creator confirmed the address with its holder over another channel.
+const ACKNOWLEDGED = z.literal(true, { error: "fund.safes.errors.acknowledgeRequired" });
+
 export const ExternalOwnerSchema = z.object({
   address: ADDRESS,
   label: cleanText(60, "fund.safes.errors.labelTooLong"),
+  holder: ExternalOwnerHolderSchema,
+  acknowledged: ACKNOWLEDGED,
 });
 
 export const CreateSafeSchema = z
@@ -171,23 +193,33 @@ export type ProposeTransferInput = Omit<z.input<typeof ProposeTransferSchema>, "
 };
 
 // Owner / threshold changes. A new owner is either a fund member (their
-// signing passkey's signer contract) or an external address with a label.
+// signing passkey's signer contract) or an external address with its holder
+// and the proposer's acknowledgement.
 const NewOwnerFields = {
   memberUserId: z.string().min(1).optional(),
   address: ADDRESS.optional(),
   label: cleanText(60, "fund.safes.errors.labelTooLong").optional(),
+  holder: ExternalOwnerHolderSchema.optional(),
+  acknowledged: ACKNOWLEDGED.optional(),
 };
-const hasOneNewOwner = (v: { memberUserId?: string; address?: string }) =>
-  Boolean(v.memberUserId) !== Boolean(v.address);
+const checkNewOwner = (
+  v: { memberUserId?: string; address?: string; holder?: ExternalOwnerHolder; acknowledged?: true },
+  ctx: z.RefinementCtx,
+) => {
+  const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+  if (Boolean(v.memberUserId) === Boolean(v.address)) {
+    issue("address", "fund.safes.errors.ownerRequired");
+    return;
+  }
+  if (!v.address) return;
+  if (!v.holder) issue("holder", "fund.safes.errors.holderRequired");
+  if (!v.acknowledged) issue("acknowledged", "fund.safes.errors.acknowledgeRequired");
+};
 
 export const OwnerChangeSchema = z.discriminatedUnion("kind", [
-  z
-    .object({ kind: z.literal("ADD_OWNER"), threshold: THRESHOLD, ...NewOwnerFields })
-    .refine(hasOneNewOwner, { message: "fund.safes.errors.ownerRequired", path: ["address"] }),
+  z.object({ kind: z.literal("ADD_OWNER"), threshold: THRESHOLD, ...NewOwnerFields }).superRefine(checkNewOwner),
   z.object({ kind: z.literal("REMOVE_OWNER"), address: ADDRESS, threshold: THRESHOLD }),
-  z
-    .object({ kind: z.literal("SWAP_OWNER"), oldOwner: ADDRESS, ...NewOwnerFields })
-    .refine(hasOneNewOwner, { message: "fund.safes.errors.ownerRequired", path: ["address"] }),
+  z.object({ kind: z.literal("SWAP_OWNER"), oldOwner: ADDRESS, ...NewOwnerFields }).superRefine(checkNewOwner),
   z.object({ kind: z.literal("CHANGE_THRESHOLD"), threshold: THRESHOLD }),
 ]);
 export type OwnerChangeInput = z.infer<typeof OwnerChangeSchema>;

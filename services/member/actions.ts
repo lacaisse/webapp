@@ -19,6 +19,7 @@ import {
   type ExtraValue,
 } from "./schema";
 import { isUniqueViolationOn, resolveMemberSignup } from "./signup-core";
+import { parseHttpUrl } from "@/lib/http-url";
 
 // `redirectTo` on the error variant is set only for TERMINAL failures — the
 // ones the visitor can do nothing about. Errors they can fix (a taken email, a
@@ -38,9 +39,10 @@ const MAX_REFERENCE_RETRIES = 5;
 // query string it already carries. A malformed stored URL yields null so the
 // caller falls back to showing the error inline.
 function errorRedirect(errorUrl: string | null, code: string): string | undefined {
-  if (!errorUrl) return undefined;
+  const safe = parseHttpUrl(errorUrl);
+  if (!safe) return undefined;
   try {
-    const url = new URL(errorUrl);
+    const url = new URL(safe);
     url.searchParams.set("error", code);
     return url.toString();
   } catch {
@@ -248,9 +250,8 @@ export async function signupMemberAction(input: {
     // verify-email landing instead.
     const inAppThanks = `/join/thanks?id=${txResult.member.id}`;
     const redirectTo =
-      !requireVerify && fund.memberSignupSuccessUrl
-        ? fund.memberSignupSuccessUrl
-        : inAppThanks;
+      (!requireVerify && parseHttpUrl(fund.memberSignupSuccessUrl)) ||
+      inAppThanks;
     return { ok: true, redirectTo };
   }
 

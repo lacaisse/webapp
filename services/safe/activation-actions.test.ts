@@ -9,7 +9,10 @@ vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) 
 vi.mock("next/cache", () => ({ refresh: vi.fn(), revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Map([["host", "acme.example.test"]]) }));
 const recent = vi.hoisted(() => ({ ok: false }));
-vi.mock("@/services/auth/step-up", () => ({ hasRecentAuth: async () => recent.ok }));
+vi.mock("@/services/auth/step-up", () => ({
+  hasRecentAuth: async () => recent.ok,
+  stepUpRequired: async () => (recent.ok ? null : { error: "auth.errors.reauthRequired", code: "reauth_required" }),
+}));
 vi.mock("@/services/auth/dal", () => ({
   requireFundRole: vi.fn(async () => ({ user: { id: "u1" }, fund: { id: "fund-1" }, membership: { role: "ADMIN" } })),
 }));

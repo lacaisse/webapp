@@ -8,6 +8,7 @@ import {
   Wallet2,
 } from "lucide-react";
 
+import { parseHttpUrl } from "@/lib/http-url";
 import { Sensitive } from "@/components/privacy/sensitive";
 import { Badge } from "@/components/ui/badge";
 import { isZeroAddress, shortAddress } from "@/services/alchemy/format";
@@ -183,7 +184,7 @@ export function AddressLabel({
   if (profile) {
     return (
       <span className="inline-flex items-center gap-1.5 text-sm">
-        {profile.imageSmall ? (
+        {parseHttpUrl(profile.imageSmall) ? (
           // The avatar sits on top of the fallback icon; in privacy mode
           // <Sensitive> drops the image (empty mask) and the icon shows.
           <span className="relative inline-flex size-3.5 shrink-0">
@@ -191,7 +192,7 @@ export function AddressLabel({
             <Sensitive kind="name" mask="">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={profile.imageSmall}
+                src={parseHttpUrl(profile.imageSmall) ?? undefined}
                 alt=""
                 className="absolute inset-0 size-3.5 rounded-full bg-background object-cover"
               />

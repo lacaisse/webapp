@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import "server-only";
 
+import { httpUrlOrNull } from "@/lib/http-url";
 import { Prisma } from "@/services/db/generated/client";
 
 import {
@@ -1523,9 +1524,10 @@ function wireToProfile(wire: {
     name: wire.name,
     username: wire.username,
     description: wire.description,
-    image: wire.image || null,
-    imageMedium: wire.image_medium || null,
-    imageSmall: wire.image_small || null,
+    // Rendered as image sources: keep http(s) URLs only.
+    image: httpUrlOrNull(wire.image),
+    imageMedium: httpUrlOrNull(wire.image_medium),
+    imageSmall: httpUrlOrNull(wire.image_small),
     parent: wire.parent ?? null,
   };
 }

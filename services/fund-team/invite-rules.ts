@@ -18,11 +18,15 @@ export type InviteAcceptReason = "ok" | "unverified_preexisting";
  * auth.ts), or by flipping `requireEmailVerification` on, which makes every
  * signed-in account verified by construction.
  *
- * Accounts created after the invite was sent can only have come through the
- * invite's own sign-up (sign-up is otherwise closed), which verifies them;
- * the time check is kept so an older, unverified account can never slip in
- * on a re-sent invite (`createdAt` is the first send — re-inviting updates
- * the row in place).
+ * An unverified account created after the invite was sent may come from the
+ * open apex /join as well as from the invite's own sign-up (which verifies).
+ * Whoever opened it can still not bring a way in along: adding a login
+ * passkey needs a verified email and a recent re-authentication, and the
+ * password reset that verifies the account drops every passkey, OAuth grant
+ * and session (services/auth/better-auth.ts). Accepting needs the token from
+ * the invited inbox, so it is the invitee who accepts. The time check is
+ * kept so an older, unverified account can never slip in on a re-sent invite
+ * (`createdAt` is the first send — re-inviting updates the row in place).
  */
 export function inviteAcceptCheck(args: {
   user: { emailVerified: boolean; createdAt: Date };

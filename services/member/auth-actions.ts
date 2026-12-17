@@ -7,7 +7,9 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { AttemptLimiter } from "@/services/auth/attempt-limiter";
 import { clientIp } from "@/services/http/client-ip";
+import { RATE_LIMITED_CODE } from "@/services/auth/auth-guards";
 import { auth } from "@/services/auth/better-auth";
+import { MIN_PASSWORD_LENGTH, newPasswordLongEnough } from "@/services/auth/password-policy";
 import { getCurrentMember } from "@/services/auth/dal";
 import { scheduleMemberCardHolderSync } from "@/services/card/holder-sync";
 import { prisma } from "@/services/db/prisma";
@@ -78,12 +80,16 @@ export async function signUpMemberAction(input: unknown): Promise<SignupMemberRe
     const issue = parsed.error.issues[0];
     const field = issue.path[issue.path.length - 1];
     return {
-      error: t(issue.message as never, { min: 8 } as never),
+      error: t(issue.message as never, { min: MIN_PASSWORD_LENGTH } as never),
       field:
         field === "firstName" || field === "lastName" || field === "email"
           ? field
           : undefined,
     };
+  }
+
+  if (!newPasswordLongEnough(parsed.data.password)) {
+    return { error: t("auth.errors.passwordMin" as never, { min: MIN_PASSWORD_LENGTH } as never) };
   }
 
   const ip = await clientIp();
@@ -137,6 +143,8 @@ export async function memberLoginAction(
   } catch (e) {
     if (!isAPIError(e)) throw e;
     loginLimiter.fail(key);
+    // The shared attempt limits (services/auth/auth-guards.ts).
+    if (isRateLimited(e)) return { error: t("errors.tooMany") };
     return { error: t("errors.invalidCredentials") };
   }
   loginLimiter.reset(key);
@@ -169,8 +177,9 @@ export async function memberForgotPasswordAction(
     });
   } catch (e) {
     // Same answer whether or not the address exists; log for ops.
-    if (isAPIError(e)) console.error("[member-login] requestPasswordReset error:", e.body);
-    else throw e;
+    if (!isAPIError(e)) throw e;
+    if (isRateLimited(e)) return { error: t("errors.tooMany") };
+    console.error("[member-login] requestPasswordReset error:", e.body);
   }
   return { ok: true, message: t("forgot.checkEmail") };
 }
@@ -186,9 +195,12 @@ export async function memberResetPasswordAction(
   const parsed = MemberResetSchema.safeParse(input);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return { error: t(issue.message as never, { min: 8 } as never) };
+    return { error: t(issue.message as never, { min: MIN_PASSWORD_LENGTH } as never) };
   }
   if (!token) return { error: t("memberLogin.errors.resetExpired") };
+  if (!newPasswordLongEnough(parsed.data.password)) {
+    return { error: t("auth.errors.passwordMin" as never, { min: MIN_PASSWORD_LENGTH } as never) };
+  }
 
   try {
     await auth.api.resetPassword({
@@ -303,4 +315,8 @@ export async function removeMemberLoginAction(): Promise<MemberAuthResult> {
     ok: true,
     redirectTo: userDeleted ? "/login?notice=login_removed" : "/login?notice=unlinked",
   };
+}
+
+function isRateLimited(e: { body?: unknown; statusCode?: number }): boolean {
+  return e.statusCode === 429 || (e.body as { code?: string } | undefined)?.code === RATE_LIMITED_CODE;
 }

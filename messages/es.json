@@ -29,6 +29,27 @@
     "masked": "Oculto en modo privacidad"
   },
   "auth": {
+    "confirm": {
+      "continueTitle": "Continuar a {fundName}",
+      "continueDescription": "{fundName} tiene su propia dirección web, {host}. Al continuar, iniciará sesión allí.",
+      "signedInAs": "Sesión iniciada como {email}.",
+      "continueButton": "Continuar",
+      "stayButton": "Quedarse en La Caisse",
+      "destination": "Después de iniciar sesión irá a {fundName}, en {host}.",
+      "verifyTitle": "Confirme su dirección de correo",
+      "verifyDescription": "Pulse el botón para confirmar que esta dirección de correo es suya.",
+      "verifyButton": "Confirmar mi dirección de correo",
+      "verifying": "Confirmando…",
+      "resendIntro": "Introduzca su dirección de correo para recibir un nuevo enlace.",
+      "resendEmail": "Correo electrónico",
+      "resendButton": "Enviar un nuevo enlace",
+      "resending": "Enviando…",
+      "resendSent": "Si esta dirección aún debe confirmarse, va en camino un nuevo enlace. Revise su bandeja de entrada.",
+      "backToLogin": "Volver al inicio de sesión",
+      "resetPasskeys": "Al definir una nueva contraseña también se eliminan las passkeys con las que inicia sesión. Podrá añadirlas de nuevo desde la página de su cuenta. Sus claves de firma no cambian.",
+      "resetPasskeysMember": "Al definir una nueva contraseña también se eliminan las passkeys con las que inicia sesión. Podrá añadirlas de nuevo desde la página de su cuenta.",
+      "resetLinkInvalid": "Este enlace de restablecimiento no es válido o ha caducado. Solicite uno nuevo."
+    },
     "login": {
       "title": "Iniciar sesión",
       "description": "Introduzca su correo electrónico y contraseña para acceder a su fondo.",
@@ -115,6 +136,28 @@
       "joinExistingAccount": {
         "subject": "Crear una caja con su cuenta de La Caisse",
         "text": "Hola:\n\nAlguien — probablemente usted — ha empezado a crear una caja en La Caisse con esta dirección, que ya tiene una cuenta. Para crear su caja en esa cuenta, inicie sesión aquí:\n\n{url}\n\nSi no fue usted, ignore este mensaje: no se ha creado ni cambiado nada.\n\nEl equipo de La Caisse"
+      }
+    },
+    "security": {
+      "emails": {
+        "passkeyAdded": {
+          "subject": "Se ha añadido una llave de acceso a tu cuenta de La Caisse",
+          "text": "Hola:\n\nUna nueva llave de acceso ya puede iniciar sesión en la cuenta de La Caisse {email}.\n\nSi no has sido tú, restablece tu contraseña ahora mismo: al hacerlo se eliminan todas las llaves de acceso y se cierra la sesión en todos los dispositivos.\n\nEl equipo de La Caisse"
+        },
+        "passkeyRemoved": {
+          "subject": "Se ha eliminado una llave de acceso de tu cuenta de La Caisse",
+          "text": "Hola:\n\nSe ha eliminado una llave de acceso de la cuenta de La Caisse {email}.\n\nSi no has sido tú, restablece tu contraseña ahora mismo: al hacerlo se eliminan todas las llaves de acceso y se cierra la sesión en todos los dispositivos.\n\nEl equipo de La Caisse"
+        },
+        "passwordReset": {
+          "subject": "Se ha cambiado la contraseña de tu cuenta de La Caisse",
+          "text": "Hola:\n\nSe acaba de restablecer la contraseña de la cuenta de La Caisse {email}. Se ha cerrado la sesión en todos los dispositivos y las aplicaciones conectadas deberán volver a iniciar sesión.{passkeys, plural, =0 {} one { Se ha eliminado la llave de acceso de esta cuenta: vuelve a añadirla desde la página de seguridad de tu cuenta si la usas.} other { Se han eliminado las # llaves de acceso de esta cuenta: vuelve a añadirlas desde la página de seguridad de tu cuenta si las usas.}}\n\nSi no has sido tú, vuelve a restablecer tu contraseña y contacta con nosotros.\n\nEl equipo de La Caisse"
+        }
+      },
+      "errors": {
+        "rateLimited": "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
+        "stepUpRequired": "Confirma que eres tú antes de cambiar tus llaves de acceso.",
+        "emailNotVerified": "Confirma tu dirección de correo antes de añadir o cambiar llaves de acceso.",
+        "verifyInvalid": "Este enlace de confirmación no es válido o ha caducado. Pide uno nuevo."
       }
     }
   },
@@ -213,7 +256,7 @@
     },
     "accounts": {
       "title": "Cuentas",
-      "description": "Las cuentas que guardan los tokens del fondo. Cada una se controla con la clave del fondo o con varias firmas (un Safe). Consulta el saldo y el historial de transacciones de cada una.",
+      "description": "Las cuentas que guardan los tokens del fondo. Cada una está en manos del servidor de La Caisse (1 clave) o se controla con varias firmas (un Safe). Consulta el saldo y el historial de transacciones de cada una.",
       "notConnected": "Conecta primero este fondo a Citizen Pay para crear cuentas.",
       "balancesError": "No se pudieron cargar los saldos en cadena. Vuelve a intentarlo en breve.",
       "empty": "Aún no hay cuentas. Crea una para empezar.",
@@ -227,8 +270,9 @@
         "balance": "Saldo"
       },
       "security": {
-        "fundKey": "Clave del fondo",
-        "safe": "{threshold} {m, plural, one {firma} other {firmas}}"
+        "fundKey": "En manos del servidor de La Caisse (1 clave)",
+        "safe": "{threshold} {m, plural, one {firma} other {firmas}}",
+        "fundKeyUse": "Para el día a día, no para reservas."
       },
       "detail": {
         "back": "Todas las cuentas",
@@ -238,10 +282,10 @@
       "create": {
         "trigger": "Nueva cuenta",
         "title": "Crear cuenta",
-        "description": "Una nueva cuenta en cadena derivada de la clave del fondo.",
+        "description": "Una nueva cuenta en cadena en manos del servidor de La Caisse.",
         "securityLabel": "Seguridad",
-        "securityFundKey": "Clave del fondo",
-        "securityFundKeyHint": "Controlada por la clave del fondo, como la cuenta principal. Práctica para el día a día.",
+        "securityFundKey": "Servidor de La Caisse (1 clave)",
+        "securityFundKeyHint": "En manos del servidor de La Caisse, como la cuenta principal. Para el día a día, no para reservas.",
         "securitySafe": "Varias firmas (Safe)",
         "securitySafeHint": "El dinero solo se mueve cuando firman suficientes firmantes, p. ej. 2 de 3. Para reservas y sumas importantes.",
         "name": "Nombre",
@@ -313,6 +357,12 @@
         "transferFailed": "La transferencia en cadena falló. Vuelve a intentarlo en breve.",
         "cannotTransferSource": "Las cuentas fuente de tarjetas no pueden transferir hacia fuera.",
         "transfersFailed": "No se pudieron cargar las transacciones. Vuelve a intentarlo en breve."
+      },
+      "reservesHint": "El token propio del fondo puede ser creado y quemado por el emisor del fondo: las reservas deben estar en EURe o xDAI en un Safe.",
+      "relayer": {
+        "summary": "Comisiones de red: quedan {balance} xDAI",
+        "notDeposit": "Esta dirección solo paga las comisiones de red. No es una dirección de depósito.",
+        "explorer": "Ver en el explorador"
       }
     },
     "safes": {
@@ -362,7 +412,18 @@
         "externalHint": "Firma en Safe'{Wallet}'.",
         "formerMember": "Ya no forma parte del equipo — considera quitar o sustituir a este firmante.",
         "serverKeyHint": "Firma con una clave guardada en el servidor de La Caisse. Pásala a una passkey.",
-        "replacedPasskeyHint": "Esta passkey fue reemplazada (dispositivo perdido). Cámbiala por la nueva."
+        "replacedPasskeyHint": "Esta passkey fue reemplazada. Sigue funcionando hasta que se ejecute el cambio a la nueva.",
+        "externalTitle": "Wallet externa",
+        "heldBy": "En manos de {name}",
+        "holderUnknown": "Sin titular registrado",
+        "labelIs": "Etiqueta: {label}",
+        "swap": {
+          "trigger": "Sustituir",
+          "title": "¿Sustituir a {owner}?",
+          "description": "El firmante actual se cambia por uno nuevo en una sola transacción.",
+          "current": "Firmante actual",
+          "confirm": "Proponer sustitución"
+        }
       },
       "create": {
         "description": "Elige quién es propietario del Safe y cuántos deben firmar cada transacción.",
@@ -379,7 +440,38 @@
         "addExternal": "Añadir un firmante externo",
         "removeExternal": "Quitar este firmante",
         "deployHint": "La Caisse despliega el Safe en Gnosis sin coste para el fondo.",
-        "confirm": "Crear Safe"
+        "confirm": "Crear Safe",
+        "review": {
+          "open": "Revisar",
+          "title": "Revisa «{name}» antes de crearlo",
+          "intro": "Estas direcciones controlarán el Safe. Comprueba cada una.",
+          "team": "Passkey del equipo",
+          "external": "Wallet externa",
+          "registeredOn": "Clave de firma registrada el {date}",
+          "heldBy": "En manos de {name}",
+          "heldByLabel": "En manos de {name} · {label}",
+          "thresholdPeople": "{threshold} de {total} personas deben firmar cada transacción.",
+          "thresholdKeys": "{threshold} de {total} firmantes deben firmar cada transacción. Una misma persona tiene varios de ellos.",
+          "chainCheck": "Tras la creación, La Caisse comprueba en la blockchain que el Safe tiene exactamente estos firmantes y este umbral.",
+          "back": "Atrás"
+        },
+        "candidatesLoading": "Comprobando la clave de firma…",
+        "candidatesFailed": "No se pudieron comprobar las claves de firma del equipo.",
+        "retry": "Reintentar",
+        "check": {
+          "address": "No se puede elegir: la dirección guardada no coincide con la clave de firma. Esa persona debe reemplazar su passkey de firma.",
+          "verifiers": "No se puede elegir: la clave de firma tiene ajustes de verificación inesperados. Esa persona debe reemplazar su passkey de firma.",
+          "code": "No se puede elegir: el contrato en esta dirección no coincide con la clave de firma. Esa persona debe reemplazar su passkey de firma."
+        },
+        "externalError": "Firmante externo {index}: {error}",
+        "holder": {
+          "label": "¿Quién tiene esta wallet?",
+          "pick": "Elige una persona…",
+          "other": "Otra persona (escribir un nombre)",
+          "name": "Nombre de la persona",
+          "acknowledge": "He comprobado esta dirección con {name}, por teléfono o en persona.",
+          "acknowledgeNoName": "He comprobado esta dirección con quien la tiene, por teléfono o en persona."
+        }
       },
       "rename": {
         "trigger": "Renombrar",
@@ -408,7 +500,8 @@
         "note": "Nota (opcional)",
         "notePlaceholder": "¿Para qué es?",
         "confirm": "Proponer",
-        "cardLabel": "Tarjeta de {name}"
+        "cardLabel": "Tarjeta de {name}",
+        "sendsTo": "Se envía a"
       },
       "proposal": {
         "executed": "Firmada y ejecutada.",
@@ -563,7 +656,11 @@
           "roundsTwo": "Dos transacciones del Safe: la conversión ahora y el mint cuando se ejecute.",
           "cost": "Coste de la conversión: alrededor del {percent} %, incluido en el precio",
           "costTiny": "Coste de la conversión: menos del 0,01 %, incluido en el precio",
-          "costAmount": " ({amount} {symbol})"
+          "costAmount": " ({amount} {symbol})",
+          "market": "Valor de mercado",
+          "ofMarket": "Mínimo en % del mercado",
+          "priceAsOf": "Tipo de mercado: 1 EUR = {rate} USD ({date})",
+          "belowFloor": "El mínimo está por debajo del {floor} % del valor de mercado, así que esta conversión se rechazaría. Prueba otro importe o cotiza más tarde."
         },
         "confirm": "Proponer",
         "steps": {
@@ -787,9 +884,21 @@
         "rules_spare_owner": "Mantén al menos un propietario más que el umbral (recuperación tras perder un dispositivo).",
         "rules_one_person": "Las claves de una sola persona no deben bastar para alcanzar el umbral.",
         "server_key_retired": "Esta clave del servidor fue retirada. Firma con tu passkey.",
-        "passkey_replaced": "Tu passkey en este Safe fue reemplazada. Termina primero el cambio de propietario a la nueva.",
+        "passkey_replaced": "La clave de firma de un firmante cambió desde que se preparó este Safe. Crea un Safe nuevo.",
         "passkey_replace_pending": "Una passkey anterior tuya todavía posee un Safe. Termina su reemplazo antes de crear otra.",
-        "passkey_rate_limited": "Demasiadas passkeys de firma creadas hoy. Inténtalo de nuevo mañana."
+        "passkey_rate_limited": "Demasiadas passkeys de firma creadas hoy. Inténtalo de nuevo mañana.",
+        "tx_mismatch": "Esta transacción no coincide con lo propuesto. No se puede firmar ni ejecutar; recházala.",
+        "signer_mismatch": "Esta clave de firma no coincide con su dirección de firmante. La firma con ella está bloqueada.",
+        "owner_refused": "Este propietario no se puede añadir al Safe.",
+        "recipient_refused": "Los pagos a esta dirección no están permitidos desde este Safe.",
+        "replace_below_quorum": "Tras este reemplazo, algunos Safes tendrían menos claves utilizables que su umbral. Confirma para continuar.",
+        "price_refused": "El precio ofrecido se aleja demasiado del tipo de mercado. Inténtalo más tarde.",
+        "conversion_open": "Hay una conversión en curso en este Safe. Termínala primero.",
+        "signing_moved": "Las transacciones ahora se firman en la página de firma. Ábrela desde la transacción.",
+        "rate_limited": "Límite alcanzado. Inténtalo más tarde (hay un máximo diario de Safes nuevos).",
+        "holderRequired": "Indica quién tiene esta clave.",
+        "holderNameTooLong": "El nombre es demasiado largo (máx. 80 caracteres).",
+        "acknowledgeRequired": "Confirma que has comprobado la dirección con quien la tiene."
       },
       "archived": {
         "title": "Safes archivados",
@@ -803,8 +912,8 @@
       },
       "rules": {
         "rules_spare_owner": "Mantén al menos un propietario más que el umbral: si un miembro pierde su dispositivo, los demás deben seguir alcanzando el umbral y poder reemplazar su clave.",
-        "rules_one_person": "Las claves de una sola persona no deben bastar para alcanzar el umbral: sube el umbral o añade otro propietario.",
-        "why": "Una passkey vive en el dispositivo de una persona. Para recuperarse de un dispositivo perdido, el Safe conserva un propietario más que su umbral y nadie puede alcanzar el umbral por sí solo."
+        "rules_one_person": "Las claves de una sola persona no deben bastar para alcanzar el umbral: sube el umbral o añade otro firmante.",
+        "why": "Una passkey vive en el dispositivo de una persona: por eso el Safe conserva un firmante más que su umbral, y el umbral supera lo que tiene una sola persona. La Caisse cuenta las personas según lo que se escribe aquí: no puede comprobar quién tiene realmente una wallet externa."
       },
       "passkey": {
         "noHandle": "No tienes una passkey de firma para este fondo.",
@@ -812,7 +921,7 @@
         "registerTitle": "Crear tu passkey de firma",
         "replaceTitle": "Reemplazar tu passkey de firma",
         "registerDescription": "Tu clave para firmar las transacciones de los Safes de este fondo. Se crea en este dispositivo y nunca sale de él.",
-        "replaceDescription": "¿Dispositivo perdido o comprometido? Crea una nueva passkey de firma. Cada Safe que poseas con la antigua necesitará luego un cambio de propietario, firmado por los demás propietarios.",
+        "replaceDescription": "¿Dispositivo perdido o comprometido? Crea una nueva passkey de firma. La clave antigua sigue funcionando en cada Safe que la incluye hasta que se ejecute allí el cambio de firmante.",
         "registeredTitle": "Passkey de firma lista",
         "registeredBody": "Tu dirección de propietario del Safe (un pequeño contrato que verifica las firmas de tu passkey):",
         "backedUpHint": "Esta passkey está sincronizada con tu gestor de contraseñas o la copia de seguridad de tu cuenta: un dispositivo nuevo la recupera.",
@@ -822,7 +931,7 @@
         "explainOwnKey": "La clave privada la crea y guarda tu dispositivo (Touch ID, Face ID, Windows Hello, una llave de seguridad…). La Caisse nunca la tiene.",
         "explainPerFund": "Es una clave de firma dedicada a este fondo, no tu passkey de inicio de sesión. Tu dispositivo la muestra como «Signing key · fondo · correo».",
         "explainBackup": "Prefiere una passkey que se sincronice (llavero de iCloud, gestor de Google…): una passkey de un solo dispositivo se pierde con él.",
-        "explainReplace": "Tu passkey anterior deja de ofrecerse aquí; los Safes que posee muestran un paso «pasar a passkey» hasta que se ejecute el reemplazo.",
+        "explainReplace": "Tu passkey antigua sigue funcionando en los Safes que aún la incluyen hasta que se ejecute el cambio. Esos Safes muestran un paso «pasar a passkey».",
         "waiting": "Esperando tu dispositivo…",
         "registerConfirm": "Crear passkey",
         "replaceConfirm": "Crear una nueva passkey",
@@ -836,12 +945,19 @@
         "registeredOn": "Registrada el {date}",
         "lastUsed": "último uso {date}",
         "notDeployedHint": "El contrato de propietario aún no está en la cadena; hace falta antes de que un Safe pueda incluirte.",
-        "staleOwners": "{count, plural, one {# Safe todavía incluye} other {# Safes todavía incluyen}} una clave antigua tuya como propietario. Abre cada uno para proponer el reemplazo:",
+        "staleOwners": "{count, plural, one {# Safe todavía incluye} other {# Safes todavía incluyen}} una clave antigua tuya. Sigue funcionando hasta el cambio. Abre cada Safe para proponerlo:",
         "none": "Aún no tienes una passkey de firma para este fondo. Necesitas una para poseer un Safe.",
         "memberReady": "Passkey de firma lista",
         "memberNotDeployed": "Passkey registrada, contrato de propietario aún no desplegado",
         "memberMissing": "Aún sin passkey de firma",
-        "deviceOnlyOwnerHint": "Passkey de un solo dispositivo: pídele que añada una copia, o los demás tendrán que reincorporarlo tras perder el dispositivo."
+        "deviceOnlyOwnerHint": "Passkey de un solo dispositivo: pídele que añada una copia, o los demás tendrán que reincorporarlo tras perder el dispositivo.",
+        "explainWebsite": "La clave pertenece al sitio web de este fondo. Si se pierde el dispositivo, los demás firmantes tendrán que sustituirla por una nueva.",
+        "quorumTitle": "Comprueba esto antes de reemplazar",
+        "quorumBody": "Sin tu clave antigua, estos Safes tienen menos claves utilizables que su umbral:",
+        "quorumSafe": "{name}: quedan {usable}, hacen falta {threshold}",
+        "quorumConsequence": "Si se pierde el dispositivo antiguo, ya no podrán firmar nada, ni siquiera el cambio.",
+        "quorumConfirm": "Lo entiendo y quiero reemplazar mi clave.",
+        "quorumLoading": "Comprobando tus Safes…"
       },
       "migration": {
         "title": "Pasar a passkeys",
@@ -870,6 +986,112 @@
           "signing": "Ver el reemplazo pendiente",
           "executing": "Ver el reemplazo pendiente",
           "failed": "Ver el reemplazo fallido"
+        }
+      },
+      "verify": {
+        "viewOnExplorer": "Ver en el explorador",
+        "label": "Nombre en La Caisse: {name}",
+        "unknownAddress": "Dirección desconocida",
+        "weakens": "Debilita el Safe",
+        "batch": "{count, plural, one {# llamada} other {# llamadas}} en una sola transacción, ejecutadas juntas:",
+        "notDecoded": "Los campos en bruto no se pueden leer.",
+        "safe": "Safe",
+        "chain": "Red",
+        "chainValue": "{name} (cadena {id})",
+        "nonce": "Número",
+        "technical": "Hashes y campos en bruto",
+        "safeTxHash": "Hash de la transacción Safe",
+        "domainHash": "Hash del dominio",
+        "messageHash": "Hash del mensaje",
+        "operationCall": "0 (llamada)",
+        "operationBatch": "1 (lote)",
+        "unknownTokenUnits": "{units} unidades de un token que La Caisse no conoce (comprueba el contrato de abajo)",
+        "rawUnits": "{units} unidades",
+        "labelHint": "Los nombres y descripciones los escribieron personas en La Caisse y no prueban nada. Tu firma cubre las direcciones y los importes.",
+        "described": "Descrita en La Caisse como:",
+        "calls": {
+          "send": "Enviar",
+          "approve": "Permitir que una dirección gaste tokens del Safe",
+          "addOwner": "Añadir un firmante",
+          "removeOwner": "Quitar un firmante",
+          "swapOwner": "Sustituir un firmante",
+          "changeThreshold": "Cambiar el número de firmas necesarias",
+          "reject": "No hacer nada. Esta transacción vacía ocupa el número #{nonce}, así que la otra propuesta con ese número nunca podrá ejecutarse.",
+          "cowPresign": "Aprobar una orden de CoW Protocol",
+          "unwrap": "Convertir WXDAI en xDAI",
+          "wrap": "Convertir xDAI en WXDAI",
+          "mintBread": "Emitir BREAD con xDAI",
+          "burnBread": "Destruir BREAD y recuperar xDAI",
+          "unknown": "Llamada desconocida: La Caisse no sabe leer lo que hace"
+        },
+        "fields": {
+          "amount": "Importe",
+          "recipient": "Destinatario",
+          "token": "Contrato del token",
+          "contract": "Contrato",
+          "spender": "Dirección autorizada",
+          "newOwner": "Nuevo firmante",
+          "removedOwner": "Firmante quitado",
+          "threshold": "Firmas necesarias",
+          "order": "Id de la orden",
+          "settlement": "Contrato de liquidación",
+          "receiver": "Beneficiario",
+          "to": "Hacia",
+          "value": "Valor (wei)",
+          "data": "Datos",
+          "operation": "Operación"
+        },
+        "mismatchTitle": "Esta transacción no corresponde a su propuesta",
+        "mismatchBody": "Sus campos en bruto hacen otra cosa de lo que dice la propuesta ({reason}). Nadie puede firmarla y no se ejecutará. Recházala o retírala.",
+        "unavailableTitle": "No se puede comprobar ahora",
+        "unavailableBody": "No se pudieron cargar los datos necesarios para comprobar esta transacción. Se volverá a intentar. La ventana de firma la comprueba de nuevo antes de que firmes.",
+        "retryLater": "No se pudo hacer la última comprobación antes de ejecutarla. Se volverá a intentar.",
+        "closedUnsigned": "No has firmado. La propuesta sigue pendiente: podrás firmarla más tarde desde la lista de transacciones pendientes.",
+        "superseded": "Sustituida por otra transacción con el mismo número.",
+        "supersededExternal": "Sustituida por una transacción hecha fuera de La Caisse, por ejemplo en Safe'{Wallet}'.",
+        "reasons": {
+          "hash": "el hash no corresponde a los campos",
+          "operation": "ese tipo de llamada no está permitido",
+          "unknown_call": "contiene una llamada que La Caisse no sabe leer",
+          "kind": "no es el tipo de transacción propuesto",
+          "recipient": "el destinatario es distinto",
+          "amount": "el importe es distinto",
+          "token": "el token es distinto",
+          "owner": "el firmante es distinto",
+          "threshold": "el número de firmas es distinto",
+          "order": "la orden es distinta"
+        },
+        "dialog": {
+          "title": "Firmar la transacción #{nonce}",
+          "titleLoading": "Firmar la transacción",
+          "description": "Tu navegador ha decodificado los campos en bruto de esta transacción. Lee lo que hace antes de firmar.",
+          "loading": "Cargando y comprobando la transacción…",
+          "loadFailed": "No se pudo cargar la transacción. Cierra esta ventana y vuelve a intentarlo.",
+          "ceremonyFailed": "La passkey no ha firmado. Vuelve a intentarlo.",
+          "submitFailed": "No se pudo enviar la firma. Recarga la página para ver en qué estado está.",
+          "blockedTitle": "No firmes",
+          "blocked": {
+            "changed": "Esta no es la transacción que muestra la página: ha cambiado desde entonces. Cierra esta ventana y recarga la página.",
+            "invalid": "Los campos en bruto de esta transacción no se pueden leer.",
+            "hash": "El hash calculado por tu navegador es distinto del que envió el servidor.",
+            "check": "Los campos en bruto no corresponden a la propuesta: {reason}."
+          },
+          "checkedHere": "Tu navegador calculó el hash por sí mismo a partir de estos campos. Tu passkey firma este hash y nada más.",
+          "final": "Tu firma es definitiva y no se puede retirar.",
+          "finalThreshold": "Tu firma es definitiva y no se puede retirar. La transacción se ejecuta en cuanto {threshold, plural, one {se reúna # firma} other {se reúnan # firmas}}.",
+          "cancel": "Cancelar",
+          "close": "Cerrar",
+          "sign": "Firmar con passkey"
+        },
+        "page": {
+          "title": "Antes de depositar",
+          "body": "Comprueba la dirección, los firmantes y el umbral de este Safe en Safe'{Wallet}', fuera de La Caisse.",
+          "openSafeWallet": "Abrir este Safe en Safe'{Wallet}'",
+          "ownersSummary": "{count, plural, one {# firmante} other {# firmantes}}, {threshold} para firmar",
+          "ownerName": "Nombre en La Caisse: {name}",
+          "hashExternal": "El hash de cada transacción también se puede comparar en Safe'{Wallet}'.",
+          "hashNoExternal": "Las propuestas de este Safe no se publican en Safe'{Wallet}'. Para comprobar un hash, introduce los campos en bruto en cualquier herramienta de hash de Safe.",
+          "externalOnly": "Las transacciones creadas solo en Safe'{Wallet}' no aparecen aquí."
         }
       }
     },
@@ -2425,6 +2647,90 @@
         "viewText": "Texto",
         "viewHtml": "HTML",
         "noBody": "El cuerpo se borró o nunca se completó."
+      },
+      "safeAlert": {
+        "event": {
+          "safe_created": {
+            "subject": "{fundName}: nuevo Safe {safeName}",
+            "intro": "Se ha creado un Safe para {fundName}.",
+            "notYou": "Si no esperaba este Safe, avise ahora a las demás personas propietarias de la caja y no envíe dinero a él."
+          },
+          "proposed": {
+            "subject": "{fundName}: transacción propuesta en {safeName}",
+            "intro": "Se ha propuesto una transacción en un Safe de {fundName} y está pendiente de firmas.",
+            "notYou": "Si no esperaba esta transacción, no la firme. Abra el Safe, rechace la transacción y avise a las demás personas propietarias de la caja."
+          },
+          "signed": {
+            "subject": "{fundName}: transacción firmada en {safeName}",
+            "intro": "Se ha añadido una firma a una transacción de un Safe de {fundName}.",
+            "notYou": "Si se ha firmado en su nombre sin usted, o no esperaba esta transacción, rechácela y avise ahora a las demás personas propietarias de la caja."
+          },
+          "executed": {
+            "subject": "{fundName}: transacción ejecutada en {safeName}",
+            "intro": "Se ha ejecutado una transacción en un Safe de {fundName}. No se puede deshacer.",
+            "notYou": "Si no lo esperaba, contacte ahora con las demás personas propietarias de la caja y revise todas las transacciones pendientes de este Safe."
+          },
+          "owners_changed": {
+            "subject": "{fundName}: cambio de propietarios en {safeName}",
+            "intro": "Han cambiado las personas propietarias o el número de firmas necesarias de un Safe de {fundName}. La configuración actual figura abajo.",
+            "notYou": "Si no esperaba este cambio, contacte ahora con las demás personas propietarias de la caja y no envíe dinero a este Safe hasta comprobarlo."
+          },
+          "key_registered": {
+            "subject": "{fundName}: nueva passkey de firma",
+            "intro": "Se ha registrado una passkey de firma para {fundName}.",
+            "notYou": "Si no ha sido usted ni alguien que conozca, cambie la contraseña de la cuenta afectada, avise a una persona propietaria de la caja y no apruebe añadir esta clave a un Safe."
+          },
+          "key_replaced": {
+            "subject": "{fundName}: passkey de firma sustituida",
+            "intro": "Se ha sustituido una passkey de firma de {fundName}.",
+            "notYou": "Si no ha sido usted ni alguien que conozca, cambie la contraseña de la cuenta afectada, avise a una persona propietaria de la caja y rechace cualquier propuesta que añada la nueva clave a un Safe."
+          },
+          "config_drift": {
+            "subject": "{fundName}: revise la configuración de {safeName}",
+            "intro": "La configuración de un Safe de {fundName} es distinta de la esperada.",
+            "notYou": "Si nadie de su equipo ha hecho este cambio, no firme ni ejecute nada en este Safe y contacte ahora con las demás personas propietarias de la caja."
+          }
+        },
+        "confirmed": "Lo que hace la transacción, leído de la propia transacción:",
+        "unconfirmed": "No se ha podido confirmar la descripción de esta transacción. No se fíe de lo que se dice que hace y compruebe estos valores en bruto antes de que nadie firme:",
+        "field": {
+          "safe": "Safe: {value}",
+          "address": "Dirección: {value}",
+          "network": "Red: {value}",
+          "keyHolder": "Titular de la clave: {value}",
+          "by": "Por: {value}",
+          "byUnknown": "Por: no registrado (detectado por una comprobación automática o hecho fuera de La Caisse)",
+          "when": "Cuándo: {value}",
+          "hash": "safeTxHash: {value}",
+          "rawTo": "Dirección llamada (en bruto, puede ser un contrato): {value}",
+          "rawValue": "Valor en bruto (wei): {value}",
+          "threshold": "Firmas necesarias: {value}",
+          "owner": "Propietario: {value}",
+          "ownerNamed": "Propietario: {value} ({name})"
+        },
+        "call": {
+          "transfer": "Enviar {amount} {symbol} a {to}",
+          "transferNative": "Enviar {amount} de la moneda nativa a {to}",
+          "transferUnknown": "Enviar {units} unidades del token {token} a {to}",
+          "approve": "Permitir que {spender} gaste {amount} {symbol}",
+          "approveUnknown": "Permitir que {spender} gaste {units} unidades del token {token}",
+          "addOwner": "Añadir el propietario {owner}; firmas necesarias después: {threshold}",
+          "removeOwner": "Quitar el propietario {owner}; firmas necesarias después: {threshold}",
+          "swapOwner": "Sustituir el propietario {oldOwner} por {newOwner}",
+          "changeThreshold": "Cambiar las firmas necesarias a {threshold}",
+          "reject": "Anular la transacción en la posición {nonce} (no mueve nada)",
+          "cowPresign": "Aprobar la orden de intercambio CoW {uid}",
+          "unwrap": "Desenvolver {amount} de la moneda nativa envuelta",
+          "wrap": "Envolver {amount} de la moneda nativa",
+          "breadMint": "Emitir BREAD para {receiver} con {amount} de la moneda nativa",
+          "breadBurn": "Destruir {amount} BREAD; la moneda va a {receiver}",
+          "unknown": "Llamada desconocida a {to}"
+        },
+        "link": {
+          "app": "Abrir en La Caisse:",
+          "wallet": "Página del Safe en Safe'{'Wallet'}' (una passkey de firma no puede firmar allí):",
+          "explorer": "Explorador de bloques:"
+        }
       }
     },
     "settings": {
@@ -3283,7 +3589,8 @@
       "emailMismatch": "Esta invitación se envió a una dirección de correo electrónico diferente.",
       "unverifiedPreexisting": "Esta cuenta existía antes de la invitación y su dirección de correo nunca se confirmó. Restablezca su contraseña desde la página de inicio de sesión para confirmarla y vuelva a aceptar la invitación.",
       "memberIsSigner": "Esta persona firma para {safes} y, sin ella, el umbral de firmas ya no podría alcanzarse. Retírela primero de los firmantes del Safe."
-    }
+    },
+    "adminRoleHint": "Un administrador puede proponer transacciones del Safe y, como propietario del Safe, firmarlas."
   },
   "joinTeam": {
     "title": "Unirse a {fundName}",
@@ -4079,6 +4386,7 @@
         "nameRequired": "El nombre del negocio es obligatorio.",
         "contactNameRequired": "El nombre de contacto es obligatorio.",
         "emailInvalid": "Introduce una dirección de correo válida.",
+        "urlInvalid": "Introduce una dirección web válida que empiece por http:// o https://.",
         "addressRequired": "La dirección es obligatoria.",
         "postalCodeRequired": "El código postal es obligatorio.",
         "cityRequired": "La ciudad es obligatoria.",
@@ -4320,6 +4628,12 @@
       "dismiss": "Quizás más tarde"
     },
     "passkeys": {
+      "confirmEmailTitle": "Confirme primero su dirección de correo",
+      "confirmEmailDescription": "Antes de añadir una passkey, necesitamos saber que su dirección de correo es suya. Abra el enlace del correo que le enviamos y después añada su passkey desde la página de su cuenta.",
+      "confirmEmailResend": "Enviar el enlace de nuevo",
+      "confirmEmailResending": "Enviando…",
+      "confirmEmailSent": "Enlace enviado. Revise su bandeja de entrada.",
+      "confirmEmailLater": "Entendido",
       "title": "Claves de acceso",
       "description": "Inicia sesión sin contraseña usando una huella digital, un escaneo facial o una clave de seguridad. Las claves de acceso que registres aquí funcionan en todos los subdominios de fondos.",
       "empty": "Todavía no tienes ninguna clave de acceso.",

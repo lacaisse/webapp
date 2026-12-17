@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Coins } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
+import { parseHttpUrl } from "@/lib/http-url";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, resolveActiveTab } from "@/components/ui/tabs";
 import { requireFundRole } from "@/services/auth/dal";
@@ -60,10 +61,10 @@ export default async function TokenExplorerPage({
     <>
       <header className="space-y-3">
         <div className="flex items-start gap-3">
-          {fund.tokenLogoUrl ? (
+          {parseHttpUrl(fund.tokenLogoUrl) ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={fund.tokenLogoUrl}
+              src={parseHttpUrl(fund.tokenLogoUrl) ?? undefined}
               alt={fund.tokenName ? `${fund.tokenName} logo` : "Token logo"}
               className="size-10 rounded-full bg-muted object-contain ring-1 ring-foreground/10"
             />

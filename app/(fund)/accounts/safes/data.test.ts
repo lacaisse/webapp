@@ -1,147 +1,185 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { getAddress, parseUnits, type Hex } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The Safe loaders' handling of the second (Celo) row of an account.
 vi.mock("server-only", () => ({}));
-vi.mock("next-intl/server", () => ({ getTranslations: async () => (k: string) => k }));
-const db = vi.hoisted(() => ({
-  fundSafe: { findMany: vi.fn(), findFirst: vi.fn() },
-  fundPasskeySigner: { findFirst: vi.fn() },
-  fundSafeOwner: { findMany: vi.fn() },
-}));
-vi.mock("@/services/db/prisma", () => ({ prisma: db }));
-vi.mock("@/services/alchemy/balances", () => ({ getBalances: vi.fn(async () => []) }));
+vi.mock("next-intl/server", () => ({ getTranslations: vi.fn() }));
+vi.mock("@/services/alchemy/balances", () => ({ getBalances: vi.fn() }));
 vi.mock("@/services/safe/relayer", () => ({
-  isRelayerConfigured: () => false,
+  isRelayerConfigured: vi.fn(),
   relayerAddress: vi.fn(),
   relayerBalance: vi.fn(),
 }));
-const { loadSafeTransfers } = vi.hoisted(() => ({ loadSafeTransfers: vi.fn() }));
-vi.mock("@/services/safe/transfers", () => ({ loadSafeTransfers }));
+vi.mock("@/services/safe/transfers", () => ({ loadSafeTransfers: vi.fn() }));
 vi.mock("../data", () => ({ getAccountOptions: vi.fn() }));
+const prisma = vi.hoisted(() => ({
+  fundSafe: { findFirst: vi.fn() },
+  fundMember: { findMany: vi.fn(async () => []) },
+}));
+vi.mock("@/services/db/prisma", () => ({ prisma }));
+const txContextFor = vi.hoisted(() => vi.fn());
+vi.mock("@/services/safe/verify/context", () => ({ txContextFor }));
 
-import type { SafeTransfersFund } from "@/services/safe/transfers";
+import { buildSafeTx, erc20TransferData, safeTxHash } from "@/services/safe/safe-tx";
+import type { TxContext } from "@/services/safe/verify/types";
 
-import {
-  getArchivedSafes,
-  getSafe,
-  getSafes,
-  getSafeTransfersFirstPage,
-  getSigningPasskeyStatus,
-} from "./data";
+import { getSafe, txCheckView } from "./data";
 
-const ADDRESS = "0x1bfa424F82B7e6139b80D96D04C1eaD93Ac5B07d";
-const token = { tokenAddress: null, tokenChainId: 100, tokenDecimals: 6 };
-const celo = { id: "celo-1", status: "ACTIVE" };
-const COMPANIONS = { where: { chainId: 42220 }, select: { id: true, status: true } };
+const SAFE = getAddress("0x5afe00000000000000000000000000000000cafe");
+const TOKEN = getAddress("0xf00d00000000000000000000000000000000f00d");
+const BOB = getAddress("0xb0b0000000000000000000000000000000000b0b");
+const EVE = getAddress("0xeee0000000000000000000000000000000000eee");
+const CTX: TxContext = {
+  tokens: [{ key: "fund", address: TOKEN, symbol: "CAISSE", decimals: 6 }],
+  orders: [],
+};
 
-const row = (over: object) => ({
-  id: "safe-1",
-  name: "Treasury",
-  chainId: 100,
-  address: ADDRESS,
-  threshold: 2,
-  status: "ACTIVE",
-  errorMessage: null,
-  companions: [],
-  _count: { owners: 3, transactions: 0 },
-  ...over,
-});
-
-beforeEach(() => {
-  vi.clearAllMocks();
-});
-
-describe("the Safe list", () => {
-  it("lists one row per account, with its Celo row beside it", async () => {
-    db.fundSafe.findMany.mockResolvedValue([row({ companions: [celo] }), row({ id: "safe-2" })]);
-    const { safes } = await getSafes("fund-list", token);
-    expect(db.fundSafe.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { fundId: "fund-list", archivedAt: null, primarySafeId: null },
-        select: expect.objectContaining({ companions: COMPANIONS }),
-      }),
-    );
-    expect(safes.map((s) => [s.id, s.celo])).toEqual([
-      ["safe-1", celo],
-      ["safe-2", null],
-    ]);
+function hashOf(f: { to: string; value: string; data: string; operation: 0 | 1; nonce: number }): Hex {
+  return safeTxHash({
+    chainId: 100,
+    safeAddress: SAFE,
+    tx: buildSafeTx({
+      to: f.to as Hex,
+      value: BigInt(f.value),
+      data: f.data as Hex,
+      operation: f.operation,
+      nonce: BigInt(f.nonce),
+    }),
   });
+}
 
-  it("does the same for archived accounts", async () => {
-    db.fundSafe.findMany.mockResolvedValue([row({ archivedAt: new Date(0), companions: [celo] })]);
-    const [archived] = await getArchivedSafes("fund-archived");
-    expect(db.fundSafe.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { fundId: "fund-archived", archivedAt: { not: null }, primarySafeId: null },
-      }),
-    );
-    expect(archived).toMatchObject({ chainId: 100, celo });
-  });
-});
+let seq = 0;
+function row(over: {
+  nonce: number;
+  status?: string;
+  kind?: string;
+  to?: string;
+  data?: string;
+  summary?: unknown;
+  errorMessage?: string | null;
+  executed?: boolean;
+}) {
+  const f = {
+    to: over.to ?? TOKEN,
+    value: "0",
+    data: over.data ?? erc20TransferData(BOB, parseUnits("12.5", 6)),
+    operation: 0 as const,
+    nonce: over.nonce,
+  };
+  return {
+    id: `tx${++seq}`,
+    ...f,
+    kind: over.kind ?? "TOKEN_TRANSFER",
+    status: over.status ?? "PENDING",
+    safeTxHash: hashOf(f),
+    summary: over.summary ?? {
+      kind: "TOKEN_TRANSFER",
+      amount: "12.5",
+      recipient: BOB,
+      recipientLabel: "Bakery",
+      token: "fund",
+      symbol: "CAISSE",
+      contract: TOKEN,
+    },
+    note: null,
+    txHash: null,
+    executedAt: over.executed ? new Date() : null,
+    executedBy: null,
+    errorMessage: over.errorMessage ?? null,
+    createdAt: new Date(),
+    conversionId: null,
+    proposedBy: null,
+    signatures: [],
+  };
+}
 
-describe("getSafe", () => {
-  const detail = (over: object) => ({
-    ...row({}),
-    owners: [],
-    transactions: [],
+function safeWith(transactions: ReturnType<typeof row>[]) {
+  return {
+    id: "safe1",
+    name: "Reserve",
+    chainId: 100,
+    address: SAFE,
+    threshold: 2,
+    status: "ACTIVE",
     deployTxHash: null,
+    errorMessage: null,
     configWarning: null,
     lastSyncedAt: null,
-    primarySafeId: null,
-    ...over,
-  });
+    owners: [],
+    companions: [], // its Celo row (lc3), none here
+    transactions,
+  };
+}
 
-  it("names the Celo row from the Gnosis side", async () => {
-    db.fundSafe.findFirst.mockResolvedValue(detail({ companions: [celo] }));
-    expect(await getSafe("fund-a", "safe-1")).toMatchObject({ primarySafeId: null, celo });
-    expect(db.fundSafe.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: "safe-1", fundId: "fund-a", archivedAt: null },
-        include: expect.objectContaining({ companions: COMPANIONS }),
-      }),
+beforeEach(() => {
+  seq = 0;
+  txContextFor.mockReset();
+});
+
+describe("getSafe: the check of each row", () => {
+  it("ok, mismatch, refused by the server, and settled", async () => {
+    txContextFor.mockResolvedValue(CTX);
+    prisma.fundSafe.findFirst.mockResolvedValue(
+      safeWith([
+        row({ nonce: 5 }),
+        // raw fields send to EVE, the summary says BOB
+        row({ nonce: 6, data: erc20TransferData(EVE, parseUnits("12.5", 6)) }),
+        row({ nonce: 7, errorMessage: "tx_mismatch: recipient" }),
+        row({ nonce: 1, status: "EXECUTED", executed: true }),
+      ]),
     );
+    const safe = await getSafe("fund1", "safe1");
+    const byNonce = new Map(safe!.transactions.map((t) => [t.nonce, t]));
+    expect(byNonce.get(5)!.check).toMatchObject({ state: "ok" });
+    expect(byNonce.get(5)!.ctx).toEqual(CTX);
+    expect(byNonce.get(5)!.raw).toMatchObject({ chainId: 100, safeAddress: SAFE, to: TOKEN, nonce: 5 });
+    expect(byNonce.get(6)!.check).toMatchObject({ state: "mismatch", reason: "recipient", stored: false });
+    expect(byNonce.get(7)!.check).toMatchObject({ state: "mismatch", reason: "recipient", stored: true });
+    expect(byNonce.get(1)!.check.state).toBe("settled");
+    expect(byNonce.get(1)!.check.decoded?.calls[0]).toMatchObject({ type: "erc20_transfer", to: BOB });
+    expect(byNonce.get(1)!.ctx).toBeNull();
+    // one context load for the open rows (same conversion: none)
+    expect(txContextFor).toHaveBeenCalledTimes(1);
   });
 
-  it("names the Gnosis row from the Celo side", async () => {
-    db.fundSafe.findFirst.mockResolvedValue(detail({ chainId: 42220, primarySafeId: "safe-1" }));
-    expect(await getSafe("fund-b", "celo-1")).toMatchObject({
-      chainId: 42220,
-      primarySafeId: "safe-1",
-      celo: null,
-    });
+  it("a context that cannot load is 'unavailable', never ok; rejections need none", async () => {
+    txContextFor.mockRejectedValue(new Error("rpc down"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const rejection = {
+      to: SAFE,
+      data: "0x",
+      kind: "REJECTION",
+      summary: { kind: "REJECTION", rejectsNonce: 5 },
+    };
+    prisma.fundSafe.findFirst.mockResolvedValue(
+      safeWith([row({ nonce: 5 }), row({ nonce: 5, ...rejection })]),
+    );
+    const safe = await getSafe("fund1", "safe1");
+    const transfer = safe!.transactions.find((t) => t.kind === "TOKEN_TRANSFER")!;
+    const reject = safe!.transactions.find((t) => t.kind === "REJECTION")!;
+    expect(transfer.check.state).toBe("unavailable");
+    expect(transfer.check.decoded?.calls[0]?.type).toBe("erc20_transfer");
+    expect(transfer.ctx).toBeNull();
+    expect(reject.check.state).toBe("ok");
+    warn.mockRestore();
   });
 });
 
-describe("getSafeTransfersFirstPage", () => {
-  const fund = { tokenChainId: 100 } as SafeTransfersFund;
-
-  it("loads the Safe's own chain", async () => {
-    loadSafeTransfers.mockResolvedValue({ transfers: [], nextCursor: null });
-    await getSafeTransfersFirstPage("fund-t", fund, 42220, ADDRESS);
-    expect(loadSafeTransfers).toHaveBeenLastCalledWith("fund-t", fund, ADDRESS, null, 42220);
-    await getSafeTransfersFirstPage("fund-t", fund, 100, ADDRESS);
-    expect(loadSafeTransfers).toHaveBeenLastCalledWith("fund-t", fund, ADDRESS, null, 100);
+describe("txCheckView", () => {
+  it("an operation that is not 0 or 1 is a mismatch without raw fields", () => {
+    expect(
+      txCheckView({ raw: null, row: { safeTxHash: "0x", kind: "TOKEN_TRANSFER", summary: {}, errorMessage: null }, open: true, ctx: CTX }),
+    ).toEqual({ state: "mismatch", reason: "operation", decoded: null, stored: false });
   });
-});
 
-describe("getSigningPasskeyStatus", () => {
-  it("names an account once when both its rows hold a replaced passkey", async () => {
-    db.fundPasskeySigner.findFirst.mockResolvedValue({
-      id: "pk",
-      transports: null,
-      createdAt: new Date(0),
-      lastUsedAt: null,
-    });
-    db.fundSafeOwner.findMany.mockResolvedValue([
-      { safe: { id: "celo-1", name: "Treasury", primarySafeId: "safe-1" } },
-      { safe: { id: "safe-1", name: "Treasury", primarySafeId: null } },
-      { safe: { id: "celo-2", name: "Drifted", primarySafeId: "safe-2" } },
-    ]);
-    const status = await getSigningPasskeyStatus("fund-p", "user-1");
-    expect(status?.staleOwnerSafes).toEqual([
-      { id: "safe-1", name: "Treasury" },
-      { id: "safe-2", name: "Drifted" },
-    ]);
+  it("a stored refusal stands while the context is unavailable", () => {
+    expect(
+      txCheckView({
+        raw: null,
+        row: { safeTxHash: "0x", kind: "TOKEN_TRANSFER", summary: {}, errorMessage: "tx_mismatch: amount" },
+        open: true,
+        ctx: "unavailable",
+      }),
+    ).toMatchObject({ state: "mismatch", stored: true });
   });
 });

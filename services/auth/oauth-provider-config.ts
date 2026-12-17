@@ -159,6 +159,17 @@ export function memberAccessTokenClaims(user: {
 }
 
 /**
+ * An http: redirect to localhost, 127.0.0.1 or [::1] (the exact hosts
+ * better-auth allows native clients) outside production.
+ */
+export function insecureLoopbackRedirectAllowed(url: URL, nodeEnv: string | undefined): boolean {
+  if (nodeEnv === "production") return false;
+  if (url.protocol !== "http:" || url.username || url.password) return false;
+  const h = url.hostname.toLowerCase();
+  return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
+}
+
+/**
  * The provider options shared by production (services/auth/better-auth.ts)
  * and the wallet flow test. `mcpResource` is the apex MCP resource the
  * preset seeds at boot.
@@ -187,6 +198,14 @@ export function oauthProviderOptions(args: { mcpResource: string }) {
     // Cursor / older Claude Code omit application_type; their loopback
     // redirect URIs make them native clients, not web ones.
     clientRegistrationDefaultApplicationType: "infer" as const,
+    // better-auth 1.7.30 checks the transport at authorize too: a "web"
+    // client may use http: only where this callback says so. The wallet
+    // client is "web" and its default list has the local bench entry
+    // (http://localhost:3000/...), so outside production the exact loopback
+    // hosts stay accepted; production keeps the library's rule (https only
+    // for web clients). The callback also applies to registration and to
+    // post-logout URIs, hence production-off.
+    allowInsecureRedirectUri: (url: URL) => insecureLoopbackRedirectAllowed(url, process.env.NODE_ENV),
     customAccessTokenClaims: ({
       user,
     }: {

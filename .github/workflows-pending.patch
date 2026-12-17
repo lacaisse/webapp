@@ -1,0 +1,93 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 050dac5..625692b 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -31,8 +31,8 @@ jobs:
+     name: Lint, typecheck, test & build
+     runs-on: ubuntu-latest
+     steps:
+-      - uses: actions/checkout@v7
+-      - uses: actions/setup-node@v7
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+         with:
+           node-version: 22
+           cache: npm
+@@ -52,19 +52,48 @@ jobs:
+     name: Convention & permission guards
+     runs-on: ubuntu-latest
+     steps:
+-      - uses: actions/checkout@v7
+-      - uses: actions/setup-node@v7
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+         with:
+           node-version: 22
+       # Pure Node, no install needed.
+       - run: npm run guard
+ 
++  migrations:
++    name: Database migrations & lockdown
++    runs-on: ubuntu-latest
++    services:
++      postgres:
++        image: postgres:17
++        env:
++          POSTGRES_PASSWORD: postgres
++        ports:
++          - 5432:5432
++        options: >-
++          --health-cmd "pg_isready -U postgres"
++          --health-interval 5s
++          --health-timeout 5s
++          --health-retries 10
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
++        with:
++          node-version: 22
++          cache: npm
++      - run: npm ci
++      # Empty database, `migrate deploy`, lockdown check, no schema drift;
++      # without and with the Supabase API roles.
++      - name: Check migrations
++        run: .github/scripts/check-migrations.sh
++        env:
++          PG_SERVER_URL: postgresql://postgres:postgres@localhost:5432
++
+   audit:
+     name: Dependency vulnerability audit
+     runs-on: ubuntu-latest
+     steps:
+-      - uses: actions/checkout@v7
+-      - uses: actions/setup-node@v7
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+         with:
+           node-version: 22
+           cache: npm
+diff --git a/.github/workflows/codeql.yml b/.github/workflows/codeql.yml
+index a00676a..a3998f2 100644
+--- a/.github/workflows/codeql.yml
++++ b/.github/workflows/codeql.yml
+@@ -22,9 +22,9 @@ jobs:
+       contents: read
+       security-events: write
+     steps:
+-      - uses: actions/checkout@v7
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+       - name: Initialize CodeQL
+-        uses: github/codeql-action/init@v4.38.0
++        uses: github/codeql-action/init@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+         with:
+           languages: javascript-typescript
+           # `security-and-quality` adds maintainability queries on top of the
+@@ -32,6 +32,6 @@ jobs:
+           # higher-severity findings.
+           queries: security-and-quality
+       - name: Autobuild
+-        uses: github/codeql-action/autobuild@v4.38.0
++        uses: github/codeql-action/autobuild@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+       - name: Perform CodeQL analysis
+-        uses: github/codeql-action/analyze@v4.38.0
++        uses: github/codeql-action/analyze@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0

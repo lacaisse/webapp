@@ -16,6 +16,8 @@ import {
 } from "react-email";
 import * as React from "react";
 
+import { parseHttpUrl } from "@/lib/http-url";
+
 // Hex equivalents of the oklch tokens in app/globals.css. Email clients
 // don't understand oklch — keep these in sync if the design-system warm
 // neutral palette shifts.
@@ -177,11 +179,12 @@ function BrandHeader({
   fundName: string;
   logoUrl: string | null;
 }) {
+  const logoSrc = parseHttpUrl(logoUrl);
   return (
     <Section style={{ paddingBottom: 24 }}>
-      {logoUrl ? (
+      {logoSrc ? (
         <Img
-          src={logoUrl}
+          src={logoSrc}
           alt={fundName}
           height={36}
           style={{ maxHeight: 36, display: "block" }}

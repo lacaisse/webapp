@@ -50,21 +50,28 @@ export const SIGNING_PASSKEY_RP_NAME = "La Caisse";
 const ES256 = -7;
 
 /**
- * The WebAuthn user handle of a member's signing credential for a fund.
- * Distinct from the login passkey's handle (the Better Auth user id), so a
- * platform authenticator keeps both; stable per (fund, user), so a
- * replacement registered on the same authenticator overwrites the lost one
- * rather than piling up.
+ * The WebAuthn user handle of a new signing credential. Distinct from the
+ * login passkey's handle (the Better Auth user id), so a platform
+ * authenticator keeps both, and salted with the registration's challenge id,
+ * so a replacement registered on the same authenticator is a second
+ * credential and never overwrites the key that still signs until the swap
+ * executes. Keys registered before the salt used
+ * `sha256("la-caisse:safe-signer:<fundId>:<userId>")`; nothing verifies the
+ * handle, so they keep working.
  */
-export function signingPasskeyUserHandle(fundId: string, userId: string): Uint8Array<ArrayBuffer> {
+export function signingPasskeyUserHandle(
+  fundId: string,
+  userId: string,
+  salt: string,
+): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(
-    createHash("sha256").update(`la-caisse:safe-signer:${fundId}:${userId}`).digest(),
+    createHash("sha256").update(`la-caisse:safe-signer:${fundId}:${userId}:${salt}`).digest(),
   );
 }
 
-/** What the picker shows for the credential. */
-export function signingPasskeyUserName(fundName: string, email: string): string {
-  return `Signing key · ${fundName} · ${email}`;
+/** What the picker shows for the credential; the date tells two keys of one fund apart. */
+export function signingPasskeyUserName(fundName: string, email: string, createdOn: Date): string {
+  return `Signing key · ${fundName} · ${email} · ${createdOn.toISOString().slice(0, 10)}`;
 }
 
 export function signingPasskeyRegistrationOptions(a: {
@@ -74,13 +81,16 @@ export function signingPasskeyRegistrationOptions(a: {
   userId: string;
   email: string;
   challenge: Uint8Array;
+  /** The registration's challenge id: salts the user handle. */
+  challengeId: string;
+  now: Date;
   excludeCredentialIds: string[];
 }): PublicKeyCredentialCreationOptionsJSON {
-  const name = signingPasskeyUserName(a.fundName, a.email);
+  const name = signingPasskeyUserName(a.fundName, a.email, a.now);
   return {
     rp: { id: a.rpID, name: SIGNING_PASSKEY_RP_NAME },
     user: {
-      id: isoBase64URL.fromBuffer(signingPasskeyUserHandle(a.fundId, a.userId)),
+      id: isoBase64URL.fromBuffer(signingPasskeyUserHandle(a.fundId, a.userId, a.challengeId)),
       name,
       displayName: name,
     },

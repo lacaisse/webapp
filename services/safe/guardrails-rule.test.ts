@@ -30,4 +30,13 @@ describe("blockingSafes", () => {
       { id: "s", name: "Reserve" },
     ]);
   });
+
+  it("does not count a replaced passkey as reachable", () => {
+    const pk = (userId: string, replaced = false) => ({ kind: "PASSKEY" as const, userId, replaced });
+    // b's key was replaced: only c is left to sign next to a's departure.
+    expect(blockingSafes([safe(2, [pk("a"), pk("b", true), pk("c")])], "a", admins)).toEqual([
+      { id: "s", name: "Reserve" },
+    ]);
+    expect(blockingSafes([safe(2, [pk("a"), pk("b", true), pk("b"), pk("c")])], "a", admins)).toEqual([]);
+  });
 });

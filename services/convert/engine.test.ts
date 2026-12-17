@@ -10,9 +10,45 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Service and the signer keys are faked; the legs, the walk, the order math
 // and the Safe hashing / batching are real.
 vi.mock("server-only", () => ({}));
-vi.mock("@/services/db/prisma", async () => ({
-  prisma: (await import("@/services/safe/test-fake-prisma")).fake.prisma,
-}));
+// The in-memory Prisma plus interactive transactions, with
+// pg_advisory_xact_lock as Postgres runs it: one holder per key until its
+// transaction ends (`lock.enabled = false` shows what the lock prevents).
+const lock = vi.hoisted(() => ({ enabled: true, keys: [] as string[] }));
+vi.mock("@/services/db/prisma", async () => {
+  const { fake } = await import("@/services/safe/test-fake-prisma");
+  const held = new Map<string, Promise<void>>();
+  const waiting: (() => void)[] = [];
+  const $transaction = async <R,>(fn: (tx: unknown) => Promise<R>): Promise<R> => {
+    const releases: (() => void)[] = [];
+    const tx = {
+      ...fake.prisma,
+      $executeRaw: async (_sql: TemplateStringsArray, ...values: unknown[]) => {
+        const key = String(values[0]);
+        lock.keys.push(key);
+        if (!lock.enabled) {
+          // No lock: let every transaction reach this point before any goes
+          // on, the way two requests on two connections can.
+          await new Promise<void>((r) => {
+            waiting.push(r);
+            if (waiting.length === 2) waiting.splice(0).forEach((w) => w());
+          });
+          return 1;
+        }
+        while (held.has(key)) await held.get(key);
+        let release = () => {};
+        held.set(key, new Promise<void>((r) => (release = () => (held.delete(key), r()))));
+        releases.push(release);
+        return 1;
+      },
+    };
+    try {
+      return await fn(tx);
+    } finally {
+      releases.forEach((r) => r());
+    }
+  };
+  return { prisma: { ...fake.prisma, $transaction } };
+});
 
 const relayer = vi.hoisted(() => ({
   isRelayerConfigured: vi.fn(),
@@ -26,6 +62,9 @@ const relayer = vi.hoisted(() => ({
   deployPasskeySigner: vi.fn(),
   predictPasskeySignerAddress: vi.fn(),
   publicClientFor: vi.fn(),
+  // Read live before every execution (services/safe/proposals.ts tryExecute).
+  readSafeConfig: vi.fn(async () => ({})),
+  describeSafeConfigDrift: vi.fn(() => null),
 }));
 vi.mock("@/services/safe/relayer", () => relayer);
 
@@ -64,6 +103,7 @@ const chain = vi.hoisted(() => ({
   orderFilledAmount: vi.fn(),
   blockOfTransaction: vi.fn(),
   findSettledTrade: vi.fn(),
+  readFeedRound: vi.fn(),
   ORDER_INVALIDATED: BigInt(2) ** BigInt(256) - BigInt(1),
 }));
 vi.mock("@/services/convert/chain", () => chain);
@@ -78,7 +118,15 @@ import { fake, resetFake } from "@/services/safe/test-fake-prisma";
 import type { SafeTxSummary } from "@/services/safe/types";
 
 import { BREAD_CONTRACTS_BY_CHAIN, COW_CONTRACTS_BY_CHAIN, EURE_BY_CHAIN } from "./assets";
-import { APP_DATA_HASH, erc20ApproveData, orderUid, setPreSignatureData } from "./cow-order";
+import {
+  APP_DATA_HASH,
+  erc20ApproveData,
+  orderFromJson,
+  orderFromQuote,
+  orderToJson,
+  orderUid,
+  setPreSignatureData,
+} from "./cow-order";
 import {
   ORDER_VALID_FOR_S,
   cancelConversion,
@@ -222,7 +270,24 @@ beforeEach(() => {
   chain.orderFilledAmount.mockResolvedValue(BigInt(0));
   chain.blockOfTransaction.mockResolvedValue(BigInt(1));
   chain.findSettledTrade.mockResolvedValue(null);
+  // EUR/USD 1.12, an hour old: 50 EURe are worth 56 WXDAI, the floor 53.2.
+  lock.enabled = true;
+  lock.keys.length = 0;
+  feedAnswers(USD_PER_EUR);
 });
+
+const USD_PER_EUR = BigInt(112_000_000);
+function feedAnswers(answer: bigint, ageS = 3600, at: Date = NOW) {
+  const updatedAt = BigInt(Math.floor(at.getTime() / 1000) - ageS);
+  chain.readFeedRound.mockResolvedValue({
+    roundId: BigInt(7),
+    answer,
+    startedAt: updatedAt,
+    updatedAt,
+    answeredInRound: BigInt(7),
+    decimals: 8,
+  });
+}
 
 // The order filled on chain: the settlement contract took the whole sell
 // amount, and its Trade event says what arrived.
@@ -645,15 +710,41 @@ describe("checkCalls", () => {
   ] as const;
   const UID = `0x${"ab".repeat(56)}` as const;
   const approve = (to: `0x${string}`, spender: `0x${string}`, amount: bigint): Call => ({ to, value: BigInt(0), data: erc20ApproveData(spender, amount), label: "approve" });
-  const presign = (to: `0x${string}`): Call => ({ to, value: BigInt(0), data: setPreSignatureData(UID, true), label: "presign" });
-  const check = (calls: Call[]) => {
+  const presign = (to: `0x${string}`, uid: `0x${string}` = POSTED_UID, on = true): Call => ({
+    to,
+    value: BigInt(0),
+    data: setPreSignatureData(uid, on),
+    label: "presign",
+  });
+  const ORDER = orderToJson(
+    orderFromQuote({
+      sellToken: EURE,
+      buyToken: WXDAI,
+      receiver: SAFE,
+      quote: { sellAmount: IN, feeAmount: BigInt(0), buyAmount: QUOTED },
+      buyAmount: MIN,
+      validTo: Math.floor(NOW.getTime() / 1000) + 3600,
+    }),
+  );
+  const POSTED_UID = orderUid(100, COW.settlement, orderFromJson(ORDER), SAFE);
+  const check = (calls: Call[], orders = [ORDER]) => {
     const position: Position = { legIndex: 0, appliesTo: [0], amountIn: IN, step: { kind: "calls", label: "swap", calls } };
-    return () => checkCalls({ converter, chainId: 100, position });
+    return () => checkCalls({ converter, chainId: 100, holder: SAFE, position, orders });
   };
   const refused = expect.objectContaining({ code: "contract_refused" });
 
   it("passes the swap batch: the exact approval to the vault relayer, then the presign", () => {
     expect(check([approve(EURE, COW.vaultRelayer, IN), presign(COW.settlement)])).not.toThrow();
+  });
+
+  it("refuses a pre-signature of anything but an order the conversion posted for the Safe", () => {
+    expect(check([approve(EURE, COW.vaultRelayer, IN), presign(COW.settlement, UID)])).toThrow(refused);
+    expect(check([approve(EURE, COW.vaultRelayer, IN), presign(COW.settlement)], [])).toThrow(refused);
+    expect(check([approve(EURE, COW.vaultRelayer, IN), presign(COW.settlement, POSTED_UID, false)])).toThrow(refused);
+    // The same order paying out elsewhere hashes to another uid, and is refused as a posted order too.
+    const elsewhere = { ...ORDER, receiver: B };
+    const otherUid = orderUid(100, COW.settlement, orderFromJson(elsewhere), SAFE);
+    expect(check([presign(COW.settlement, otherUid)], [elsewhere])).toThrow(refused);
   });
 
   it("refuses a call outside the converter's contracts", () => {
@@ -675,5 +766,275 @@ describe("checkCalls", () => {
     expect(check([transfer])).toThrow(refused);
     expect(check([presign(EURE)])).toThrow(refused); // setPreSignature belongs to the settlement
     expect(check([{ to: EURE, value: BigInt(0), data: "0x09", label: "approve" }])).toThrow(refused); // no selector at all
+  });
+});
+
+describe("the reference price (EUR/USD feed, floor 95 %)", () => {
+  // ceil(n / d), as price.ts rounds the floor.
+  const ceilDiv = (n: bigint, d: bigint) => (n + d - BigInt(1)) / d;
+
+  it("a quote carries market, floor and minimum in both directions", async () => {
+    seed(ONE_OF_ONE);
+    const q1 = await quoteConversion({ fund: FUND, safeId, converterId: "eure-bread", amount: "50", slippageBps: 50, now: NOW });
+    expect(q1.minOut).toBe(MIN.toString());
+    expect(q1.price).toMatchObject({
+      feed: "EUR/USD",
+      rate: "1.12",
+      marketOut: E("56").toString(),
+      market: "56",
+      floorOut: ((E("56") * BigInt(95)) / BigInt(100)).toString(), // 53.2 exactly
+      floor: "53.2",
+      floorBps: 9500,
+      belowFloor: false,
+    });
+    const q2 = await quoteConversion({ fund: FUND, safeId, converterId: "bread-eure", amount: "50", slippageBps: 50, now: NOW });
+    // 50 WXDAI (USD) at 1.12 USD per EUR: 44.6428… EURe, floor rounded up.
+    const market = (IN * BigInt(100_000_000)) / USD_PER_EUR;
+    const floor = ceilDiv(IN * BigInt(100_000_000) * BigInt(9500), USD_PER_EUR * BigInt(10_000));
+    expect(q2.price).toMatchObject({ marketOut: market.toString(), market: "44.64", floorOut: floor.toString(), floor: "42.41" });
+    expect(floor * BigInt(10_000) >= market * BigInt(9500)).toBe(true);
+  });
+
+  it("refuses a start whose minimum is under the floor, whatever the browser's quote said; nothing posted or written", async () => {
+    seed(ONE_OF_ONE);
+    // The orderbook (or a relayed answer) quotes 50 EURe at 50 WXDAI: the
+    // minimum is 49.75, under the floor of 53.2 at 1.12.
+    cowApi.requestQuote.mockResolvedValue(cowQuote(E("50")));
+    const quote = await quoteConversion({ fund: FUND, safeId, converterId: "eure-bread", amount: "50", slippageBps: 50, now: NOW });
+    expect(quote.price.belowFloor).toBe(true);
+    await expect(
+      startConversion({
+        fund: FUND,
+        safeId,
+        userId: "u-a",
+        input: { converterId: "eure-bread", amount: "50", minOut: quote.minOut, slippageBps: 50, relayed: { status: 200, text: "{}" } },
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ name: "SafeError", code: "price_refused" });
+    expect(cowApi.postPreSignOrder).not.toHaveBeenCalled();
+    expect(db.fundConversion).toHaveLength(0);
+    expect(db.fundSafeTransaction).toHaveLength(0);
+  });
+
+  it("the floor against the order's minimum (55.72): just under it starts, just over it is refused", async () => {
+    seed(ONE_OF_ONE);
+    cowApi.requestQuote.mockResolvedValue(cowQuote(E("56")));
+    feedAnswers(BigInt(117_000_000)); // floor 55.575 < 55.72: starts
+    await expect(quoteAndStart("eure-bread")).resolves.toBeDefined();
+    resetFake();
+    seed(ONE_OF_ONE);
+    feedAnswers(BigInt(118_000_000)); // floor 56.05 > 55.72: refused
+    await expect(quoteAndStart("eure-bread")).rejects.toMatchObject({ code: "price_refused" });
+  });
+
+  it("refuses with no price: an RPC error, a stale round, odd answers", async () => {
+    seed(ONE_OF_ONE);
+    const quote = () => quoteConversion({ fund: FUND, safeId, converterId: "eure-bread", amount: "50", slippageBps: 50, now: NOW });
+    chain.readFeedRound.mockRejectedValue(new Error("rpc down"));
+    await expect(quote()).rejects.toMatchObject({ code: "price_refused" });
+    await expect(quoteAndStart("bread-eure")).rejects.toMatchObject({ code: "price_refused" });
+
+    feedAnswers(USD_PER_EUR, 36 * 3600 + 1); // one second past 36 h
+    await expect(quote()).rejects.toMatchObject({ code: "price_refused" });
+    feedAnswers(USD_PER_EUR, 25 * 3600); // a late heartbeat, e.g. over a weekend
+    await expect(quote()).resolves.toMatchObject({ price: { belowFloor: false } });
+
+    for (const answer of [BigInt(0), BigInt(-112_000_000), BigInt(1), BigInt(10) ** BigInt(30)]) {
+      feedAnswers(answer);
+      await expect(quote()).rejects.toMatchObject({ code: "price_refused" });
+    }
+    expect(db.fundConversion).toHaveLength(0);
+  });
+
+  it("checks again when the browser brings the order post back (the price moved in between)", async () => {
+    seed(ONE_OF_ONE);
+    const q = await quoteConversion({ fund: FUND, safeId, converterId: "eure-bread", amount: "50", slippageBps: 50, now: NOW });
+    const out = await startConversion({
+      fund: FUND,
+      safeId,
+      userId: "u-a",
+      input: { converterId: "eure-bread", amount: "50", minOut: q.minOut, slippageBps: 50 },
+      now: NOW,
+    });
+    if (out.kind !== "relay") throw new Error("expected a relay");
+    feedAnswers(BigInt(120_000_000)); // floor 57 > 55.72
+    await expect(
+      completeStart({ fund: FUND, safeId, userId: "u-a", ticket: out.ticket, relayed: null, now: NOW }),
+    ).rejects.toMatchObject({ code: "price_refused" });
+    expect(cowApi.postPreSignOrder).not.toHaveBeenCalled(); // the server did not post it either
+    expect(db.fundConversion).toHaveLength(0);
+  });
+});
+
+describe("each state against the price and the one-open rule", () => {
+  const row = () => db.fundConversion[0];
+
+  it("READY awaiting its order: re-proposing is held to today's price; refused, it stays READY", async () => {
+    seed(TWO_OF_THREE);
+    const { started } = await quoteAndStart("eure-bread");
+    await withdrawProposal({ fundId: FUND.id, safeId, transactionId: started.proposal.transactionId, userId: "u-a", isFundOwner: false });
+    expect(row().status).toBe("READY");
+    const go = () => continueConversion({ fund: FUND, safeId, userId: "u-b", conversionId: started.conversionId, now: NOW });
+
+    feedAnswers(BigInt(120_000_000));
+    await expect(go()).rejects.toMatchObject({ code: "price_refused" });
+    chain.readFeedRound.mockRejectedValue(new Error("rpc down"));
+    await expect(go()).rejects.toMatchObject({ code: "price_refused" });
+    expect(row()).toMatchObject({ status: "READY", round: 1 });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+
+    feedAnswers(USD_PER_EUR);
+    await expect(go()).resolves.toMatchObject({ executed: false });
+    expect(row()).toMatchObject({ status: "PROPOSED", round: 2 });
+  });
+
+  it("PROPOSED, FILLING and a READY mint step are not touched by the price: no feed read, nothing breaks", async () => {
+    seed(TWO_OF_THREE);
+    const { started } = await quoteAndStart("eure-bread");
+    expect(row().status).toBe("PROPOSED");
+    chain.readFeedRound.mockRejectedValue(new Error("rpc down"));
+    chain.readFeedRound.mockClear();
+    // The owners sign and it executes: FILLING, then the fill: READY (mint).
+    db.fundSafeTransaction[0].status = "EXECUTED";
+    db.fundSafeTransaction[0].txHash = EXEC_HASH;
+    Object.assign(row(), { updatedAt: new Date(NOW.getTime() - 10 * 60_000) });
+    await advanceConversions(NOW);
+    expect(row().status).toBe("FILLING");
+    filledOnChain(FILLED);
+    await advanceConversions(NOW);
+    expect(row().status).toBe("READY");
+    await continueConversion({ fund: FUND, safeId, userId: "u-a", conversionId: started.conversionId, now: NOW });
+    expect(row().status).toBe("PROPOSED");
+    expect(chain.readFeedRound).not.toHaveBeenCalled();
+  });
+
+  it("refuses a second conversion selling the same token from the Safe; another token or another Safe is free", async () => {
+    seed(TWO_OF_THREE);
+    await quoteAndStart("eure-bread");
+    expect(row().status).toBe("PROPOSED");
+    await expect(quoteAndStart("eure-bread")).rejects.toMatchObject({ name: "SafeError", code: "conversion_open" });
+    expect(cowApi.postPreSignOrder).toHaveBeenCalledTimes(1); // refused before any order went out
+    await expect(quoteAndStart("bread-eure")).resolves.toBeDefined(); // sells BREAD
+    expect(db.fundConversion).toHaveLength(2);
+  });
+
+  it("every open state holds the slot until it ends; cancelled, expired and done ones do not", async () => {
+    seed(TWO_OF_THREE);
+    const { started } = await quoteAndStart("eure-bread");
+    const again = (now = NOW) =>
+      startFully({
+        fund: FUND,
+        safeId,
+        userId: "u-a",
+        input: { converterId: "eure-bread", amount: "50", minOut: MIN.toString(), slippageBps: 50 },
+        now,
+      });
+    // PROPOSED
+    await expect(again()).rejects.toMatchObject({ code: "conversion_open" });
+    // READY (withdrawn), order still valid
+    await withdrawProposal({ fundId: FUND.id, safeId, transactionId: started.proposal.transactionId, userId: "u-a", isFundOwner: false });
+    await expect(again()).rejects.toMatchObject({ code: "conversion_open" });
+    // CANCELLED
+    await cancelConversion({ fund: FUND, safeId, conversionId: started.conversionId, now: NOW });
+    const second = await again();
+    expect(db.fundConversion.find((c) => c.id === second.conversionId)!.status).toBe("PROPOSED");
+
+    // FILLING holds while its order can fill, and up to the grace after.
+    const r = db.fundConversion.find((c) => c.id === second.conversionId)!;
+    r.status = "FILLING";
+    const validUntil = r.validUntil as Date;
+    await expect(again(new Date(validUntil.getTime() + 5 * 60_000))).rejects.toMatchObject({ code: "conversion_open" });
+  });
+
+  it("an abandoned conversion does not block for ever: READY or PROPOSED past its order end EXPIRED; FILLING past the grace is left to the cron", async () => {
+    seed(TWO_OF_THREE);
+    const { started } = await quoteAndStart("eure-bread");
+    const first = db.fundConversion.find((c) => c.id === started.conversionId)!;
+    const late = new Date((first.validUntil as Date).getTime() + 1000);
+    const startAt = async (now: Date) => {
+      feedAnswers(USD_PER_EUR, 3600, now);
+      cowApi.requestQuote.mockResolvedValue({ ...cowQuote(QUOTED), validTo: Math.floor(now.getTime() / 1000) + 1800 });
+      return startFully({
+        fund: FUND,
+        safeId,
+        userId: "u-a",
+        input: { converterId: "eure-bread", amount: "50", minOut: MIN.toString(), slippageBps: 50 },
+        now,
+      });
+    };
+    // PROPOSED, its proposal never signed, its order gone: EXPIRED on the way.
+    const second = await startAt(late);
+    expect(first).toMatchObject({ status: "EXPIRED", completedAt: late });
+
+    // READY past its order: same.
+    const r2 = db.fundConversion.find((c) => c.id === second.conversionId)!;
+    r2.status = "READY";
+    const later = new Date((r2.validUntil as Date).getTime() + 1000);
+    const third = await startAt(later);
+    expect(r2.status).toBe("EXPIRED");
+
+    // FILLING past validity + grace: frees the slot, keeps its status (the cron may still record a fill).
+    const r3 = db.fundConversion.find((c) => c.id === third.conversionId)!;
+    r3.status = "FILLING";
+    const muchLater = new Date((r3.validUntil as Date).getTime() + 11 * 60_000);
+    await expect(startAt(muchLater)).resolves.toBeDefined();
+    expect(r3.status).toBe("FILLING");
+  });
+
+  it("two starts at once: the lock lets one through, the other gets conversion_open", async () => {
+    seed(TWO_OF_THREE);
+    const input = { converterId: "eure-bread", amount: "50", minOut: MIN.toString(), slippageBps: 50 };
+    const run = async () => {
+      const [a, b] = await Promise.all([
+        startConversion({ fund: FUND, safeId, userId: "u-a", input, now: NOW }),
+        startConversion({ fund: FUND, safeId, userId: "u-b", input, now: NOW }),
+      ]);
+      if (a.kind !== "relay" || b.kind !== "relay") throw new Error("expected relays");
+      return Promise.allSettled([
+        completeStart({ fund: FUND, safeId, userId: "u-a", ticket: a.ticket, relayed: ANSWERED, now: NOW }),
+        completeStart({ fund: FUND, safeId, userId: "u-b", ticket: b.ticket, relayed: ANSWERED, now: NOW }),
+      ]);
+    };
+    const settled = await run();
+    expect(settled.map((s) => s.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const refusal = settled.find((s) => s.status === "rejected") as PromiseRejectedResult;
+    expect(refusal.reason).toMatchObject({ code: "conversion_open" });
+    expect(db.fundConversion).toHaveLength(1);
+    expect(lock.keys).toEqual([`convert-open:${safeId}:${CONVERTERS[0].legs[0].from}`, `convert-open:${safeId}:${CONVERTERS[0].legs[0].from}`]);
+
+    // Without the lock both pass the open check (the second only trips
+    // later, on the Safe's duplicate guard): the lock is what holds.
+    resetFake();
+    seed(TWO_OF_THREE);
+    lock.enabled = false;
+    const unlocked = await run();
+    expect(unlocked.some((s) => s.status === "rejected" && (s.reason as { code?: string }).code === "conversion_open")).toBe(false);
+  });
+
+  it("a stored order altered after posting is not pre-signed: wrong receiver or uid", async () => {
+    seed(TWO_OF_THREE);
+    const { started } = await quoteAndStart("eure-bread");
+    await withdrawProposal({ fundId: FUND.id, safeId, transactionId: started.proposal.transactionId, userId: "u-a", isFundOwner: false });
+    const state = row().state as { legs: { results: { kind: string; ref?: string; data?: { order: Record<string, unknown> } }[] }[] };
+    const api = state.legs[0].results.find((r) => r.kind === "api")!;
+    const go = () => continueConversion({ fund: FUND, safeId, userId: "u-b", conversionId: started.conversionId, now: NOW });
+
+    const receiver = api.data!.order.receiver;
+    api.data!.order.receiver = B;
+    await expect(go()).rejects.toMatchObject({ code: "contract_refused" });
+    api.data!.order.receiver = receiver;
+
+    const uid = api.ref;
+    api.ref = `0x${"cd".repeat(56)}`;
+    await expect(go()).rejects.toMatchObject({ code: "contract_refused" });
+    api.ref = uid;
+
+    const buy = api.data!.order.buyAmount;
+    api.data!.order.buyAmount = "1";
+    await expect(go()).rejects.toMatchObject({ code: "contract_refused" });
+    api.data!.order.buyAmount = buy;
+
+    expect(row()).toMatchObject({ status: "READY", round: 1 });
+    await expect(go()).resolves.toMatchObject({ executed: false });
   });
 });

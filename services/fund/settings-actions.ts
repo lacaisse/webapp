@@ -27,6 +27,7 @@ import {
   ensureMinterRoles,
   type EnsureMinterRolesResult,
 } from "@/services/citizenpay/token-roles";
+import { optionalHttpUrlSchema } from "@/lib/http-url";
 import { prisma } from "@/services/db/prisma";
 import { isSupportedLocale } from "@/services/i18n/config";
 import { Erc20MetadataError, readErc20Metadata } from "@/services/token/erc20-metadata";
@@ -200,19 +201,14 @@ export async function updateGeneralSettingsAction(
 // --- Branding ------------------------------------------------------------
 
 const BrandingSchema = z.object({
-  logoUrl: z.string().url().or(z.literal("")).nullable().optional(),
+  logoUrl: optionalHttpUrlSchema(),
   primaryColor: z
     .string()
     .regex(/^#?[0-9a-fA-F]{6}$/, { error: "settings.errors.colorInvalid" })
     .or(z.literal(""))
     .nullable()
     .optional(),
-  websiteUrl: z
-    .string()
-    .url({ error: "settings.errors.urlInvalid" })
-    .or(z.literal(""))
-    .nullable()
-    .optional(),
+  websiteUrl: optionalHttpUrlSchema(),
 });
 
 export async function updateBrandingSettingsAction(
@@ -228,8 +224,8 @@ export async function updateBrandingSettingsAction(
 // --- Legal ---------------------------------------------------------------
 
 const LegalSchema = z.object({
-  termsUrl: z.string().url().or(z.literal("")).nullable().optional(),
-  privacyUrl: z.string().url().or(z.literal("")).nullable().optional(),
+  termsUrl: optionalHttpUrlSchema(),
+  privacyUrl: optionalHttpUrlSchema(),
 });
 
 export async function updateLegalSettingsAction(
@@ -245,30 +241,10 @@ export async function updateLegalSettingsAction(
 // target from the query string, which would make it an open redirect anyone
 // could point at a phishing page.
 const SignupRedirectsSchema = z.object({
-  memberSignupSuccessUrl: z
-    .string()
-    .url({ error: "settings.errors.urlInvalid" })
-    .or(z.literal(""))
-    .nullable()
-    .optional(),
-  merchantSignupSuccessUrl: z
-    .string()
-    .url({ error: "settings.errors.urlInvalid" })
-    .or(z.literal(""))
-    .nullable()
-    .optional(),
-  memberSignupCancelUrl: z
-    .string()
-    .url({ error: "settings.errors.urlInvalid" })
-    .or(z.literal(""))
-    .nullable()
-    .optional(),
-  memberSignupErrorUrl: z
-    .string()
-    .url({ error: "settings.errors.urlInvalid" })
-    .or(z.literal(""))
-    .nullable()
-    .optional(),
+  memberSignupSuccessUrl: optionalHttpUrlSchema(),
+  merchantSignupSuccessUrl: optionalHttpUrlSchema(),
+  memberSignupCancelUrl: optionalHttpUrlSchema(),
+  memberSignupErrorUrl: optionalHttpUrlSchema(),
 });
 
 export async function updateSignupRedirectsAction(

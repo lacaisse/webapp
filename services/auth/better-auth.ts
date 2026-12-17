@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import "server-only";
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
 import { jwt } from "better-auth/plugins";
@@ -17,7 +17,24 @@ import {
   resourceAllowedForClient,
   walletClientConfigFromEnv,
 } from "@/services/auth/oauth-provider-config";
+import {
+  EMAIL_NOT_VERIFIED_CODE,
+  PASSKEY_MANAGEMENT_PATHS,
+  STEP_UP_REQUIRED_CODE,
+  assertionHasUserVerification,
+  hasRecentAuthProof,
+  limitMailRequest,
+  limitSignIn,
+  rateLimited,
+  signInSucceeded,
+  stepUpPasswordLimited,
+  stepUpPasswordSucceeded,
+} from "@/services/auth/auth-guards";
 import { buildRecentAuthCookie } from "@/services/auth/recent-auth";
+import { MIN_PASSWORD_LENGTH } from "@/services/auth/password-policy";
+import { sendSecurityNotice } from "@/services/auth/security-emails";
+import { normalHost } from "@/services/auth/session-host";
+import { VERIFY_ACCOUNT_PAGE } from "@/services/auth/stage-flags";
 import { ensureWalletOauthClient } from "@/services/member/wallet-client";
 
 // Better Auth replaces Supabase Auth as the identity layer. Postgres stays —
@@ -65,6 +82,21 @@ const MCP_RESOURCE = mcpResourceForOrigin(APEX_ORIGIN);
 // `requireEmailVerification`). Exported for the invite rule, which is moot
 // once this is on.
 export const REQUIRE_EMAIL_VERIFICATION = false;
+
+
+// Password endpoints whose guesses go through the per-account step-up limit.
+const PASSWORD_CHECK_PATHS = new Set(["/verify-password", "/change-password"]);
+
+/** Request headers of a hook or callback, also for server-side calls. */
+async function requestHeaders(request?: Request | null): Promise<Headers | null> {
+  if (request?.headers) return request.headers;
+  try {
+    const { headers } = await import("next/headers");
+    return new Headers(await headers());
+  } catch {
+    return null; // outside a Next request (scripts, tests)
+  }
+}
 
 export const auth = betterAuth({
   baseURL: AUTH_HOST,
@@ -115,7 +147,10 @@ export const auth = betterAuth({
     // the route marks the account verified and sends the browser on to the
     // callback (origin-checked against trustedOrigins). Same lazy i18n as
     // the reset email.
-    sendVerificationEmail: async ({ user, url }) => {
+    sendVerificationEmail: async ({ user, url: endpointUrl }) => {
+      // With the confirmation page live, the mail links to it: opening the
+      // link shows a button, and only pressing it (a POST) verifies.
+      const url = VERIFY_ACCOUNT_PAGE ? verifyAccountUrl(endpointUrl) : endpointUrl;
       const t = await getTranslations("auth.emails.verifyEmail");
       const text = t("text", { email: user.email, url });
       await sendEmail({
@@ -134,7 +169,7 @@ export const auth = betterAuth({
     enabled: true,
     // Today's flows sign the user in immediately after account creation.
     requireEmailVerification: REQUIRE_EMAIL_VERIFICATION,
-    minPasswordLength: 8,
+    minPasswordLength: MIN_PASSWORD_LENGTH,
     // The public `/api/auth/sign-up/email` is closed on every host (review
     // S5: anyone could register a colleague's address ahead of their invite
     // and share the account). Accounts are created only by the sign-up
@@ -148,16 +183,23 @@ export const auth = betterAuth({
     revokeSessionsOnPasswordReset: true,
     // The reset link reached the inbox, so the resetting user controls the
     // email: mark it verified (that is what the invite rule asks of an
-    // account that predates its invite). If nobody had verified it before,
-    // any passkey on it is of unknown provenance — the account may have
-    // been registered by someone else — so those are dropped too; a
-    // verified account keeps its passkeys as a normal reset would.
-    onPasswordReset: async ({ user }) => {
-      if (user.emailVerified) return;
-      await prisma.$transaction([
+    // account that predates its invite). A reset is also how someone takes
+    // an account back, so everything else that opens it goes too: every
+    // login passkey (its holder may be the person being evicted; signing
+    // keys of Safes are separate rows and stay), every OAuth grant and token
+    // (the card wallet and MCP clients sign in again), on top of the
+    // sessions Better Auth already revoked. The holder gets a notice, and
+    // the address the reset came from counts as known for sign-in limits.
+    onPasswordReset: async ({ user }, request) => {
+      const [passkeys] = await prisma.$transaction([
         prisma.passkey.deleteMany({ where: { userId: user.id } }),
+        prisma.oauthAccessToken.deleteMany({ where: { userId: user.id } }),
+        prisma.oauthRefreshToken.deleteMany({ where: { userId: user.id } }),
+        prisma.oauthConsent.deleteMany({ where: { userId: user.id } }),
         prisma.user.update({ where: { id: user.id }, data: { emailVerified: true } }),
       ]);
+      await signInSucceeded(user.email, await requestHeaders(request));
+      await sendSecurityNotice(user.email, "passwordReset", { passkeys: passkeys.count });
     },
 
     sendResetPassword: async ({ user, url }) => {
@@ -175,20 +217,120 @@ export const auth = betterAuth({
     },
   },
 
+  // The host a session was issued for (services/auth/session-host.ts). Not
+  // writable through any endpoint (input: false); set when the row is made.
+  session: {
+    additionalFields: {
+      host: { type: "string", required: false, input: false },
+    },
+  },
+
+  databaseHooks: {
+    session: {
+      create: {
+        // Every session Better Auth creates inside a request (password,
+        // passkey, change-password) is bound to that request's Host. The
+        // exchange route passes its host explicitly; a session made with
+        // neither stays null and is adopted on first use.
+        before: async (session, ctx) => {
+          if (typeof session.host === "string" && session.host) return;
+          const host = normalHost(ctx?.headers?.get("host") ?? ctx?.request?.headers.get("host"));
+          if (!host) return;
+          return { data: { ...session, host } };
+        },
+      },
+    },
+  },
+
   hooks: {
-    // The card wallet's OAuth client is a static row written from the
-    // environment (services/member/wallet-client.ts). Make sure it exists —
-    // once per process — before the provider looks it up, so a fresh deploy
-    // or a rotated secret needs no migration step.
+    // Better Auth runs these for HTTP requests to /api/auth/* on every host
+    // and for server-side `auth.api.*` calls alike (`ctx.request` is set
+    // only for the former).
     before: createAuthMiddleware(async (ctx) => {
+      const body = (ctx.body ?? {}) as Record<string, unknown>;
+
+      // Password sign-in on any host, from the forms or straight at
+      // /api/auth: attempt limits before the password is checked.
+      if (ctx.path === "/sign-in/email") {
+        await limitSignIn(body.email, ctx.headers);
+        return;
+      }
+
+      // Mails sent on request. Over the per-account limit: the normal
+      // answer, nothing sent.
+      if (ctx.path === "/request-password-reset" || ctx.path === "/send-verification-email") {
+        const kind = ctx.path === "/request-password-reset" ? "reset" : "verify";
+        if ((await limitMailRequest(kind, body.email, ctx.headers)) === "silent") {
+          return ctx.json(
+            kind === "reset"
+              ? { status: true, message: "If this email exists in our system, check your email for the reset link" }
+              : { status: true },
+          );
+        }
+        return;
+      }
+
+      // Password checks by a signed-in user: the per-account step-up limit.
+      if (PASSWORD_CHECK_PATHS.has(ctx.path)) {
+        const session = await getSessionFromCtx(ctx);
+        if (session && (await stepUpPasswordLimited(session.user.id))) throw rateLimited();
+        return;
+      }
+
+      // Adding, renaming or deleting a login passkey changes how the account
+      // is entered: it needs a recent re-authentication on this host and
+      // session (password or an existing passkey) and a verified email.
+      if (PASSKEY_MANAGEMENT_PATHS.has(ctx.path)) {
+        const session = await getSessionFromCtx(ctx);
+        if (!session) return; // the endpoint answers 401 itself
+        if (!session.user.emailVerified) {
+          throw new APIError("FORBIDDEN", {
+            message: "Confirm your email address first.",
+            code: EMAIL_NOT_VERIFIED_CODE,
+          });
+        }
+        const proven = hasRecentAuthProof({
+          headers: ctx.headers,
+          secret: ctx.context.secret,
+          isProd,
+          userId: session.user.id,
+          sessionToken: session.session.token,
+        });
+        if (!proven) {
+          throw new APIError("FORBIDDEN", {
+            message: "Confirm it's you first.",
+            code: STEP_UP_REQUIRED_CODE,
+          });
+        }
+        return;
+      }
+
+      // A browser opening the link of a verification mail (also mails sent
+      // before the confirmation page existed) gets that page; only the
+      // page's POST, a server-side `auth.api.verifyEmail` without `request`,
+      // verifies.
+      if (ctx.path === "/verify-email") {
+        if (VERIFY_ACCOUNT_PAGE && ctx.request) {
+          const query = (ctx.query ?? {}) as Record<string, unknown>;
+          const params = new URLSearchParams();
+          if (typeof query.token === "string") params.set("token", query.token);
+          if (typeof query.callbackURL === "string") params.set("callbackURL", query.callbackURL);
+          throw ctx.redirect(`${AUTH_HOST}/verify-account?${params.toString()}`);
+        }
+        return;
+      }
+
       if (ctx.path !== "/oauth2/authorize" && ctx.path !== "/oauth2/token") return;
+      // The card wallet's OAuth client is a static row written from the
+      // environment (services/member/wallet-client.ts). Make sure it exists —
+      // once per process — before the provider looks it up, so a fresh deploy
+      // or a rotated secret needs no migration step.
       await ensureWalletOauthClient();
       // The api audience is the wallet's alone (see resourceAllowedForClient):
       // refused before the provider looks at the request. The token endpoint
       // is covered for a refresh or exchange that names the api outright;
       // a code only ever carries resources the authorize step allowed.
       const audience = walletClientConfigFromEnv()?.audience;
-      const body = (ctx.body ?? {}) as Record<string, unknown>;
       const query = (ctx.query ?? {}) as Record<string, unknown>;
       const clientId =
         ctx.path === "/oauth2/authorize"
@@ -203,16 +345,48 @@ export const auth = betterAuth({
       }
     }),
 
-    // Step-up by passkey (review S4). The plugin's assertion endpoint
-    // creates a new session for the passkey's user on this host; when it
-    // did, also record that authentication as a step-up proof bound to
-    // that new session — the Safe actions check it (services/auth/step-
-    // up.ts). A user who re-asserts their own passkey keeps working as
-    // themselves with a fresh proof; the password path has its own action.
     after: createAuthMiddleware(async (ctx) => {
+      const failed = isAPIError(ctx.context.returned);
+
+      if (ctx.path === "/sign-in/email") {
+        if (ctx.context.newSession) {
+          await signInSucceeded((ctx.body as { email?: unknown } | undefined)?.email, ctx.headers);
+        }
+        return;
+      }
+
+      if (PASSWORD_CHECK_PATHS.has(ctx.path)) {
+        if (failed) return;
+        const session = ctx.context.newSession ?? (await getSessionFromCtx(ctx));
+        if (session) await stepUpPasswordSucceeded(session.user.id);
+        return;
+      }
+
+      if (ctx.path === "/passkey/verify-registration" || ctx.path === "/passkey/delete-passkey") {
+        if (failed) return;
+        const session = await getSessionFromCtx(ctx);
+        if (session) {
+          await sendSecurityNotice(
+            session.user.email,
+            ctx.path === "/passkey/verify-registration" ? "passkeyAdded" : "passkeyRemoved",
+          );
+        }
+        return;
+      }
+
+      // Step-up by passkey (review S4). The plugin's assertion endpoint
+      // creates a new session for the passkey's user on this host; when it
+      // did, and the authenticator verified the user (PIN, biometrics: the
+      // UV flag in the signed authenticator data, which the plugin does not
+      // require on its own), also record that authentication as a step-up
+      // proof bound to that new session — the Safe actions check it
+      // (services/auth/step-up.ts). A user who re-asserts their own passkey
+      // keeps working as themselves with a fresh proof; the password path
+      // has its own action.
       if (ctx.path !== "/passkey/verify-authentication") return;
       const fresh = ctx.context.newSession;
       if (!fresh) return;
+      if (!assertionHasUserVerification(ctx.body)) return;
       const cookie = buildRecentAuthCookie(
         {
           userId: fresh.user.id,
@@ -262,3 +436,14 @@ export const auth = betterAuth({
 });
 
 export type Session = typeof auth.$Infer.Session;
+
+/** The confirmation page for a verification link Better Auth built. */
+export function verifyAccountUrl(endpointUrl: string): string {
+  const from = new URL(endpointUrl);
+  const to = new URL("/verify-account", AUTH_HOST);
+  const token = from.searchParams.get("token");
+  const callbackURL = from.searchParams.get("callbackURL");
+  if (token) to.searchParams.set("token", token);
+  if (callbackURL) to.searchParams.set("callbackURL", callbackURL);
+  return to.toString();
+}

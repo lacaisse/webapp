@@ -17,12 +17,15 @@ import {
 } from "./action-helpers";
 import type {
   CreateSafeActionResult,
+  SafeOwnerHoldersResult,
   ProposeActionResult,
   SafeActionResult,
+  SafeSignerCandidatesResult,
   SafeTransfersActionResult,
   SignActionResult,
   WithdrawActionResult,
 } from "./action-types";
+import { activePasskeySignersByUser, checkPasskeySigner } from "./passkey-signers";
 import {
   archiveSafe,
   createSafe,
@@ -66,6 +69,10 @@ export async function createSafeAction(input: CreateSafeInput): Promise<CreateSa
   const parsed = CreateSafeSchema.safeParse(input);
   if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
 
+  // Creating a Safe decides who controls it.
+  const stepUp = await requireStepUp(t);
+  if (stepUp) return stepUp;
+
   try {
     const { safeId } = await createSafe({ fund, userId: user.id, input: parsed.data });
     revalidateSafe(safeId);
@@ -81,13 +88,17 @@ export async function retrySafeDeploymentAction(input: {
   safeId: string;
 }): Promise<SafeActionResult> {
   const t = await getTranslations();
-  const { fund } = await requireFundRole("ADMIN");
+  const { fund, user } = await requireFundRole("ADMIN");
 
   const parsed = SafeIdSchema.safeParse(input);
   if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
 
+  // The retry deploys the owners stored at creation (re-checked by the core).
+  const stepUp = await requireStepUp(t);
+  if (stepUp) return stepUp;
+
   try {
-    await retrySafeDeployment({ fundId: fund.id, safeId: parsed.data.safeId });
+    await retrySafeDeployment({ fundId: fund.id, safeId: parsed.data.safeId, userId: user.id });
     revalidateSafe(parsed.data.safeId);
     return { ok: true };
   } catch (e) {
@@ -121,12 +132,18 @@ export async function renameSafeAction(input: {
   }
 }
 
+// Archiving hides the Safe from the team and lets legacy server keys that
+// only it still listed be erased (retireServerKeys), so it is gated like
+// the actions that change control. Unarchiving only shows it again.
 export async function archiveSafeAction(input: { safeId: string }): Promise<SafeActionResult> {
   const t = await getTranslations();
   const { fund, user, membership } = await requireFundRole("ADMIN");
 
   const parsed = SafeIdSchema.safeParse(input);
   if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
+
+  const stepUp = await requireStepUp(t);
+  if (stepUp) return stepUp;
 
   try {
     await archiveSafe({
@@ -166,8 +183,8 @@ export async function unarchiveSafeAction(input: { safeId: string }): Promise<Sa
   }
 }
 
-// Withdrawing deletes a proposal nobody executed; it moves no money, so no
-// step-up (unlike propose / sign / reject / retry).
+// Withdrawing deletes a proposal nobody executed (only the proposer or a fund
+// OWNER may); it moves no money and grants nothing, so no step-up.
 export async function withdrawProposalAction(input: {
   safeId: string;
   transactionId: string;
@@ -240,7 +257,9 @@ export async function proposeOwnerChangeAction(
   const parsed = ProposeOwnerChangeSchema.safeParse(input);
   if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
 
-  const stepUp = await requireProposerStepUp(t, { fundId: fund.id, safeId: parsed.data.safeId, userId: user.id });
+  // Owners and threshold decide who controls the Safe: every proposer, a
+  // passkey owner too, re-authenticates.
+  const stepUp = await requireStepUp(t);
   if (stepUp) return stepUp;
 
   try {
@@ -318,7 +337,7 @@ export async function retryExecutionAction(input: {
   transactionId: string;
 }): Promise<SignActionResult> {
   const t = await getTranslations();
-  const { fund } = await requireFundRole("ADMIN");
+  const { fund, user } = await requireFundRole("ADMIN");
 
   const parsed = SafeTxIdSchema.safeParse(input);
   if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
@@ -330,6 +349,7 @@ export async function retryExecutionAction(input: {
     const res = await retryExecution({
       fundId: fund.id,
       transactionId: parsed.data.transactionId,
+      userId: user.id,
     });
     revalidateSafe(parsed.data.safeId);
     return { ok: true, executed: res.executed, txHash: res.txHash };
@@ -384,5 +404,66 @@ export async function getSafeTransfersAction(input: {
   } catch (e) {
     console.error("[safe] transfers failed", parsed.data.safeId, e);
     return { error: t("fund.accounts.errors.transfersFailed" as never) };
+  }
+}
+
+// The team members who could own a new Safe (ADMIN and OWNER) with the
+// signing key it would list for each: the address and the result of
+// checking the stored row against the address derived from its key (and,
+// over RPC, the code at that address), for the create and add-owner forms.
+export async function listSafeSignerCandidatesAction(): Promise<SafeSignerCandidatesResult> {
+  const t = await getTranslations();
+  const { fund } = await requireFundRole("ADMIN");
+  try {
+    const members = await prisma.fundMember.findMany({
+      where: { fundId: fund.id, role: { in: ["ADMIN", "OWNER"] } },
+      select: { userId: true, role: true, user: { select: { name: true, email: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    const keys = await activePasskeySignersByUser(
+      fund.id,
+      members.map((m) => m.userId),
+    );
+    const candidates = await Promise.all(
+      members.map(async (m) => {
+        const row = keys.get(m.userId);
+        return {
+          userId: m.userId,
+          name: m.user.name,
+          email: m.user.email,
+          role: m.role,
+          key: row
+            ? {
+                address: row.address,
+                registeredAt: row.createdAt.toISOString(),
+                check: await checkPasskeySigner(row, fund.tokenChainId),
+              }
+            : null,
+        };
+      }),
+    );
+    return { ok: true, candidates };
+  } catch (e) {
+    return { error: errorFor(t, e, "signer candidates") };
+  }
+}
+
+export async function listSafeOwnerHoldersAction(input: { safeId: string }): Promise<SafeOwnerHoldersResult> {
+  const t = await getTranslations();
+  const { fund } = await requireFundRole("ADMIN");
+  const parsed = SafeIdSchema.safeParse(input);
+  if (!parsed.success) return { error: t("fund.safes.errors.not_found" as never) };
+  try {
+    const owners = await prisma.fundSafeOwner.findMany({
+      where: { removedAt: null, kind: "EXTERNAL", safe: { id: parsed.data.safeId, fundId: fund.id } },
+      select: { address: true, holderName: true, holder: { select: { id: true, name: true, email: true } } },
+    });
+    const holders = owners.flatMap((o) => {
+      const name = o.holder ? o.holder.name?.trim() || o.holder.email : o.holderName?.trim();
+      return name ? [{ address: o.address, userId: o.holder?.id ?? null, name }] : [];
+    });
+    return { ok: true, holders };
+  } catch (e) {
+    return { error: errorFor(t, e, "owner holders") };
   }
 }

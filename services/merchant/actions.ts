@@ -13,6 +13,7 @@ import {
   verificationExpiry,
 } from "@/services/email/verification";
 import { getFundUrl, requireCurrentFund } from "@/services/fund/server";
+import { parseHttpUrl } from "@/lib/http-url";
 import { isFieldVisible, parseVisibleIf } from "@/services/onboarding/visibility";
 import {
   BuiltinMerchantSignupSchema,
@@ -196,9 +197,8 @@ export async function signupMerchantAction(input: {
   // verify-email landing instead.
   const inAppThanks = `/join-merchant/thanks?id=${txResult.merchant.id}`;
   const redirectTo =
-    !requireVerify && fund.merchantSignupSuccessUrl
-      ? fund.merchantSignupSuccessUrl
-      : inAppThanks;
+    (!requireVerify && parseHttpUrl(fund.merchantSignupSuccessUrl)) ||
+    inAppThanks;
   return { ok: true, redirectTo };
 }
 

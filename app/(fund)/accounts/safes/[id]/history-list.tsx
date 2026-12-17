@@ -7,7 +7,7 @@ import type { FundSafeTxStatus } from "@/services/db/generated/enums";
 import { explorerTxUrl } from "@/services/safe/config";
 
 import type { SafeTxView } from "../data";
-import { shortAddress, summaryLine } from "../format";
+import { SUPERSEDED_EXTERNAL_MESSAGE, shortAddress, summaryLine } from "../format";
 import { TxKindIcon } from "./tx-kind-icon";
 
 const STATUS_VARIANT: Record<
@@ -36,6 +36,7 @@ export async function HistoryList({
   names: Record<string, string>;
 }) {
   const t = await getTranslations("fund.safes");
+  const tv = await getTranslations("fund.safes.verify");
   const format = await getFormatter();
 
   if (history.length === 0) {
@@ -107,6 +108,15 @@ export async function HistoryList({
               )}
               {tx.status === "FAILED" && tx.errorMessage && (
                 <p className="text-xs break-words text-destructive">{tx.errorMessage}</p>
+              )}
+              {tx.status === "SUPERSEDED" && (
+                // Displaced at its number: by a transaction made outside La
+                // Caisse (Safe{Wallet}), or by another one recorded here.
+                <p className="text-xs text-muted-foreground">
+                  {tx.errorMessage === SUPERSEDED_EXTERNAL_MESSAGE
+                    ? tv("supersededExternal")
+                    : tv("superseded")}
+                </p>
               )}
             </div>
           </li>

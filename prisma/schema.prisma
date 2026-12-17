@@ -58,14 +58,14 @@ model User {
   image         String? // Better Auth core field (avatar URL)
   globalRole    GlobalRole @default(USER)
 
-  memberships       FundMember[]
-  fundInvitesSent   FundInvite[] @relation("FundInvitesSent") // staff invites this user created
-  passkeys          Passkey[]
-  accounts          Account[]
-  sessions          Session[]
-  memberRecords     Member[] // demand-side member rows linked to this auth user (one per fund)
+  memberships        FundMember[]
+  fundInvitesSent    FundInvite[]        @relation("FundInvitesSent") // staff invites this user created
+  passkeys           Passkey[]
+  accounts           Account[]
+  sessions           Session[]
+  memberRecords      Member[] // demand-side member rows linked to this auth user (one per fund)
   emailVerifications EmailVerification[] // member-login sign-up verifications bound to this user
-  reviewedMerchants Merchant[] // merchants this admin reviewed (approved or rejected)
+  reviewedMerchants  Merchant[] // merchants this admin reviewed (approved or rejected)
 
   // Mint/burn audit: annotations whose underlying op this user triggered.
   triggeredAnnotations        TransactionAnnotation[] @relation("AnnotationTriggeredBy")
@@ -75,6 +75,7 @@ model User {
   // Safe multisig: this user's per-fund signer keys and what they signed/proposed.
   fundSigners        FundSigner[]
   passkeySigners     FundPasskeySigner[]
+  safeOwnersHeld     FundSafeOwner[]       @relation("FundSafeOwnerHolder") // external Safe owners this member holds
   safesCreated       FundSafe[]            @relation("FundSafeCreatedBy")
   safeTxsProposed    FundSafeTransaction[] @relation("FundSafeTxProposedBy")
   conversionsCreated FundConversion[]      @relation("FundConversionCreatedBy")
@@ -106,6 +107,9 @@ model Session {
   expiresAt DateTime
   ipAddress String?
   userAgent String?
+  // Host the session cookie was issued for; null = legacy row, adopted by
+  // the first host that uses it.
+  host      String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -963,6 +967,7 @@ model FundPasskeySigner {
   lastUsedAt     DateTime? // last signature ceremony
   replacedAt     DateTime? // superseded by a newer credential (lost device)
   lostAt         DateTime? // its owner said they no longer have it (reversible)
+  rpId           String? // WebAuthn rpID the credential was made for (null = APP_DOMAIN)
 
   fund Fund @relation(fields: [fundId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1067,15 +1072,20 @@ enum FundSafeOwnerKind {
 // getOwners(); an owner that disappears on chain gets `removedAt` set (kept
 // so past signatures still resolve to a label).
 model FundSafeOwner {
-  id        String            @id @default(cuid())
-  safeId    String
-  address   String // checksummed
-  kind      FundSafeOwnerKind
-  signerId  String? // set for MEMBER owners
-  passkeyId String? // set for PASSKEY owners
-  label     String? // EXTERNAL owners: operator-given name
+  id           String            @id @default(cuid())
+  safeId       String
+  address      String // checksummed
+  kind         FundSafeOwnerKind
+  signerId     String? // set for MEMBER owners
+  passkeyId    String? // set for PASSKEY owners
+  label        String? // EXTERNAL owners: operator-given name
+  // EXTERNAL owners: who holds the key — a team member (counted as that
+  // person by the owner rules) or a typed name. Both null = not recorded.
+  holderUserId String?           @db.Uuid
+  holderName   String?
 
   safe    FundSafe           @relation(fields: [safeId], references: [id], onDelete: Cascade)
+  holder  User?              @relation("FundSafeOwnerHolder", fields: [holderUserId], references: [id], onDelete: SetNull)
   signer  FundSigner?        @relation(fields: [signerId], references: [id], onDelete: SetNull)
   passkey FundPasskeySigner? @relation(fields: [passkeyId], references: [id], onDelete: SetNull)
 
@@ -1084,6 +1094,7 @@ model FundSafeOwner {
 
   @@unique([safeId, address])
   @@index([safeId])
+  @@index([holderUserId])
 }
 
 enum FundSafeTxKind {
@@ -1519,8 +1530,8 @@ model Card {
   // DELETE stamps it too.
   holderSyncedAt DateTime?
 
-  issuedAt  DateTime?
-  blockedAt DateTime?
+  issuedAt      DateTime?
+  blockedAt     DateTime?
   // Set with status BLOCKED — see CardBlockedReason. A PIN block carries the
   // api's `pin_blocked_at` in `blockedAt`.
   blockedReason CardBlockedReason?
@@ -2079,6 +2090,18 @@ model AuthExchange {
   createdAt  DateTime  @default(now())
   expiresAt  DateTime // ~30s after createdAt
   consumedAt DateTime? // single-use; set atomically on consume
+
+  @@index([expiresAt])
+}
+
+// Fixed-window attempt counter shared by every instance (sign-in, password
+// reset requests). `key` is a sha256 of the limited subject, never the
+// subject itself. Rows past expiresAt are dead and may be deleted.
+model AuthAttempt {
+  key         String   @id
+  windowStart DateTime
+  count       Int
+  expiresAt   DateTime
 
   @@index([expiresAt])
 }
@@ -2758,6 +2781,8 @@ enum EmailType {
   // they have an email. Both are linked to the card (Card.emails).
   CARD_PIN_BLOCKED
   CARD_PIN_BLOCKED_HOLDER
+  // Safe activity notice to the fund's OWNER/ADMIN staff (services/safe/alerts.ts).
+  SAFE_ALERT
 }
 
 enum EmailStatus {

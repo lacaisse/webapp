@@ -47,6 +47,24 @@ describe("cronGate on Vercel (unchanged)", () => {
   });
 });
 
+describe("cronGate with CRON_ALLOW_NONPROD on a deployed instance", () => {
+  it("503 on a Vercel preview without a secret", () => {
+    env({ VERCEL_ENV: "preview", CRON_ALLOW_NONPROD: "true" });
+    expect(cronGate(req())?.status).toBe(503);
+  });
+
+  it("checks the bearer on a preview with a secret", () => {
+    env({ VERCEL_ENV: "preview", CRON_ALLOW_NONPROD: "true", CRON_SECRET: "s" });
+    expect(cronGate(req("Bearer x"))?.status).toBe(401);
+    expect(cronGate(req("Bearer s"))).toBeNull();
+  });
+
+  it("`vercel dev` counts as local", () => {
+    env({ VERCEL_ENV: "development", CRON_ALLOW_NONPROD: "true" });
+    expect(cronGate(req())).toBeNull();
+  });
+});
+
 describe("cronGate in the container image (DEPLOY_TARGET=container)", () => {
   it("counts as production: the secret is mandatory", () => {
     env({ DEPLOY_TARGET: "container" });
@@ -73,6 +91,7 @@ describe("cronGate decision table", () => {
     "vercel-preview": { VERCEL_ENV: "preview" },
     container: { DEPLOY_TARGET: "container" },
     "local-allow": { CRON_ALLOW_NONPROD: "true" },
+    "preview-allow": { VERCEL_ENV: "preview", CRON_ALLOW_NONPROD: "true" },
     none: {},
   } as const;
   const secrets = { "secret set": "s3cret", "secret unset": undefined } as const;
@@ -87,8 +106,8 @@ describe("cronGate decision table", () => {
 
   function expected(envName: keyof typeof envs, secret: string | undefined, header: string | undefined) {
     const production = envName === "vercel-production" || envName === "container";
-    if (!production && envName !== "local-allow") return "skipped";
-    if (!secret && production) return 503;
+    if (!production && envName !== "local-allow" && envName !== "preview-allow") return "skipped";
+    if (!secret && envName !== "local-allow") return 503;
     if (secret && header !== `Bearer ${secret}`) return 401;
     return "pass";
   }

@@ -46,6 +46,18 @@ vi.mock("@/services/safe/safe-tx", async (importOriginal) => ({
   recoverSafeTxSigner,
 }));
 
+const alerts = vi.hoisted(() => ({ notifySafe: vi.fn() }));
+vi.mock("@/services/safe/alerts", () => alerts);
+vi.mock("@/services/safe/verify/context", () => ({
+  txContextFor: vi.fn(async () => ({ tokens: [], orders: [] })),
+}));
+// The rows here carry stand-in hashes: the check passes unless a test says
+// otherwise (proposals.test.ts runs the real one).
+const verify = vi.hoisted(() => ({
+  checkSafeTx: vi.fn((): { ok: boolean; reason?: string; decoded: null } => ({ ok: true, decoded: null })),
+}));
+vi.mock("@/services/safe/verify/types", () => verify);
+
 vi.mock("@/services/transaction-annotation/annotate", () => ({
   annotateTransaction: vi.fn(),
   ANNOTATION_KINDS: { safeTransfer: "SAFE_TRANSFER" },
@@ -111,6 +123,9 @@ beforeEach(() => {
   txService.getMultisigTransaction.mockResolvedValue(null);
   txService.listPendingTransactions.mockResolvedValue([]);
   relayer.findSafeExecution.mockResolvedValue(null);
+  relayer.readSafeConfig.mockResolvedValue({});
+  relayer.describeSafeConfigDrift.mockReturnValue(null);
+  verify.checkSafeTx.mockReturnValue({ ok: true, decoded: null });
 
   db.fundSigner.push({ id: "signer-a", fundId: FUND_ID, userId: "u-a", address: A, privateKeyEnc: "enc" });
   db.fundSafe.push({
@@ -460,5 +475,93 @@ describe("syncSafe superseded annotation (S12)", () => {
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
     expect(tx.status).toBe("SUPERSEDED");
     expect(tx.errorMessage).toBeNull();
+  });
+});
+
+describe("sync and the check against the proposal (plan lc2)", () => {
+  const remoteOf = (hash: string, confirmations: { owner: string; signature: string }[]) => ({
+    safeTxHash: hash,
+    nonce: 0,
+    isExecuted: false,
+    isSuccessful: null,
+    transactionHash: null,
+    executionDate: null,
+    confirmations: confirmations.map((c) => ({ ...c, signatureType: "EOA", submissionDate: "" })),
+  });
+
+  it("mirrors passkey signatures too", async () => {
+    const tx = addTx();
+    db.fundSafeSignature.push({ id: "s-p", transactionId: tx.id, ownerAddress: P, signature: sig("3c"), source: "PASSKEY" });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(txService.proposeTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ safeTxHash: tx.safeTxHash, sender: P, signature: sig("3c") }),
+    );
+  });
+
+  it("sends again our confirmations the service does not have", async () => {
+    const tx = addTx();
+    db.fundSafeSignature.push(
+      { id: "s-a", transactionId: tx.id, ownerAddress: A, signature: sig("1a"), source: "LACAISSE" },
+      { id: "s-p", transactionId: tx.id, ownerAddress: P, signature: sig("3c"), source: "PASSKEY" },
+    );
+    txService.listPendingTransactions.mockResolvedValue([remoteOf(tx.safeTxHash, [{ owner: A.toLowerCase(), signature: sig("1a") }])]);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(txService.confirmTransaction).toHaveBeenCalledTimes(1);
+    expect(txService.confirmTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ safeTxHash: tx.safeTxHash, signature: sig("3c") }),
+    );
+  });
+
+  it("neither publishes nor feeds a row that fails its check, and does not execute it", async () => {
+    const tx = addTx();
+    db.fundSafeSignature.push({ id: "s-a", transactionId: tx.id, ownerAddress: A, signature: sig("1a"), source: "LACAISSE" });
+    verify.checkSafeTx.mockReturnValue({ ok: false, reason: "recipient", decoded: null });
+    txService.listPendingTransactions.mockResolvedValue([
+      remoteOf(tx.safeTxHash, [{ owner: X.toLowerCase(), signature: sig("2b") }]),
+    ]);
+    recoverSafeTxSigner.mockResolvedValue(X);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(db.fundSafeSignature.some((s) => s.ownerAddress === X)).toBe(false);
+    expect(txService.confirmTransaction).not.toHaveBeenCalled();
+    expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
+    expect(tx).toMatchObject({ status: "PENDING", errorMessage: "tx_mismatch: recipient" });
+
+    // Not mirrored when the service lacks it either.
+    txService.listPendingTransactions.mockResolvedValue([]);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(txService.proposeTransaction).not.toHaveBeenCalled();
+  });
+
+  it("does not import transactions proposed in Safe{Wallet} only", async () => {
+    txService.listPendingTransactions.mockResolvedValue([remoteOf(`0x${"ab".repeat(32)}`, [])]);
+    addTx();
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(db.fundSafeTransaction).toHaveLength(1);
+  });
+
+  it("announces an owner change seen on chain once, and config drift", async () => {
+    chain([A, X, Y], 2, 0);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    const changed = alerts.notifySafe.mock.calls.filter(([a]) => a.event === "owners_changed").map(([a]) => a);
+    expect(changed).toEqual([expect.objectContaining({ source: "sync", threshold: 2, owners: [A, X, Y] })]);
+
+    relayer.describeSafeConfigDrift.mockReturnValue("module enabled");
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    const drift = alerts.notifySafe.mock.calls.filter(([a]) => a.event === "config_drift");
+    expect(drift).toHaveLength(1);
+  });
+
+  it("keeps an external owner's holder from the executed proposal", async () => {
+    addTx({
+      status: "EXECUTED",
+      kind: "ADD_OWNER",
+      executedAt: new Date(),
+      summary: { kind: "ADD_OWNER", owner: Y, ownerLabel: "Ledger", threshold: 2, holder: { holderUserId: null, holderName: "Ana" } },
+    });
+    chain([A, X, Y], 2, 1);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(db.fundSafeOwner.find((o) => o.address === Y)).toMatchObject({ kind: "EXTERNAL", label: "Ledger", holderName: "Ana" });
   });
 });

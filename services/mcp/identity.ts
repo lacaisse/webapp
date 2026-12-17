@@ -6,6 +6,7 @@ import type { Fund } from "@/services/db/generated/client";
 // in), and importing the server façade would drag headers + Prisma into it —
 // and into its unit test.
 import { getApexUrl, getFundUrl } from "@/services/fund/host";
+import { parseHttpUrl } from "@/lib/http-url";
 
 // How this MCP server introduces itself on `initialize` — the name, logo and
 // blurb a client renders in its server list, plus the `instructions` the model
@@ -49,6 +50,7 @@ export function buildServerInfo(fund: IdentityFund | null): Implementation {
   }
 
   const title = fund.fullName?.trim() || fund.name;
+  const logoSrc = parseHttpUrl(fund.logoUrl);
   return {
     name: SERVER_NAME,
     title,
@@ -58,7 +60,7 @@ export function buildServerInfo(fund: IdentityFund | null): Implementation {
     // A fund logo is a URL supplied by the fund (same value the branded emails
     // render), so its dimensions and type are unknown to us — omit `sizes` and
     // `mimeType` rather than assert them. Falls back to the platform mark.
-    icons: fund.logoUrl ? [{ src: fund.logoUrl }] : [platformIcon()],
+    icons: logoSrc ? [{ src: logoSrc }] : [platformIcon()],
   };
 }
 

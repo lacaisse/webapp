@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
+import { MIN_PASSWORD_LENGTH } from "@/services/auth/password-policy";
 
 // Schemas emit translation KEYS as their error messages — forms call t() at
 // display time. Constraint values used by the messages (e.g. password min
 // length) are exported so the same constants drive validation AND
 // interpolation in t().
 
-export const PASSWORD_MIN_LENGTH = 8;
+// Only for NEW passwords: login forms check no length.
+export const PASSWORD_MIN_LENGTH = MIN_PASSWORD_LENGTH;
 
 export const LoginSchema = z.object({
   email: z.email({ error: "auth.errors.emailInvalid" }),
