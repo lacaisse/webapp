@@ -100,7 +100,9 @@ function checkFacts(ctx, facts, { safeId, safeAddress, amount, recipient }) {
   expect(row.hash === row.computed, `row #${facts.nonce} hash ${row.hash} ≠ hash of its fields ${row.computed}`);
   expect(facts.hash === row.computed, `dialog shows hash ${facts.hash}, the fields give ${row.computed}`);
   if (recipient) expect(facts.facts.toLowerCase().includes(recipient.toLowerCase()), `dialog does not show the full recipient ${recipient}: ${facts.facts.slice(0, 200)}`);
-  if (amount) expect(facts.facts.includes(amount), `dialog does not show the amount ${amount}: ${facts.facts.slice(0, 200)}`);
+  // The signing host does not depend on token symbols (a pinned list is coming): the number only.
+  const shownAmount = facts.onHost && amount ? amount.split(" ")[0] : amount;
+  if (shownAmount) expect(facts.facts.includes(shownAmount), `${facts.onHost ? "signing page" : "dialog"} does not show the amount ${shownAmount}: ${facts.facts.slice(0, 200)}`);
   return `dialog #${facts.nonce} checked`;
 }
 
@@ -184,7 +186,10 @@ export const FLOWS = [
         const r = await ui.registerSigningKey();
         expect(r.deployed, `${who}: owner contract not deployed`);
         let titleNote = "";
-        if (r.title && ctx.phase.startsWith("old")) {
+        if (r.onHost) {
+          expect(r.titleKind === "register", `${who}: the signing host's done state of a first registration is titled "${r.title}"`);
+          titleNote = ", registered on the signing host";
+        } else if (r.title && ctx.phase.startsWith("old")) {
           // The old code switches the title after a first registration (fixed since): noted only.
           titleNote = msgRe("fund.safes.passkey.replaceTitle").test(r.title) ? ", old code: title switches to the replace one" : "";
         } else if (r.title) {
@@ -370,7 +375,7 @@ export const FLOWS = [
         const s = await ctx.ui.B.signPendingAfter(safe.safeId, nonce, async () => setSeal(badSeal));
         let signShown = false;
         if (s.error) {
-          expect(isAddressMismatch(s.error), `sign with a changed seal refused with: ${s.error}`);
+          expect(s.problem === "addressMismatch" || isAddressMismatch(s.error), `sign with a changed seal refused with: ${s.error}`);
           signShown = true;
         } else {
           const line = logSince(ctx, signFrom).split("\n").find((l) => /sign[^\n]*address_mismatch/.test(l));
@@ -478,7 +483,7 @@ export const FLOWS = [
       await signAndExpectExecuted(ctx, "B", nonce, { amount: "1.5 WXDAI", recipient: to });
       const got = ctx.chain.read.tokenBalance(WXDAI, to);
       expect(got === parseEther("1.5"), `recipient holds ${got}`);
-      const checked = sign && !sign.legacy ? "both dialogs showed amount, recipient and the computed hash" : "old signing dialog: no facts to check";
+      const checked = sign && !sign.legacy ? `${sign.onHost ? "both signing pages (/t/<id>)" : "both dialogs"} showed amount, recipient and the computed hash` : "old signing dialog: no facts to check";
       return `#${nonce} executed, recipient holds 1.5 WXDAI; ${checked}`;
     },
   },
@@ -1021,3 +1026,9 @@ export const OLD_SMOKE_FLOWS = [
     },
   },
 ];
+
+/** Helpers shared with sign-flows.mjs. */
+export const H = {
+  expect, q, sameSet, lower, newKey, randomAddress, activeSigner, signerRows, waitNonce, forkSend, fundWxdai, rowAt, checkFacts, S,
+  proposeTransfer, signChecked, signAndExpectExecuted, needSafe, stepUp, withdrawOpen, proofRow, logSize, logSince, BREAD,
+};

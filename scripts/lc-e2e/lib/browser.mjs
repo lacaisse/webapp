@@ -8,11 +8,15 @@ import { chromium } from "playwright-core";
 import { log } from "./proc.mjs";
 
 /** Chrome sending everything (localhost included) through the harness's front proxy. */
-export async function launchChrome({ headed, proxyUrl }) {
+export async function launchChrome({ headed, proxyUrl, spki = [], bfcache = false }) {
   const browser = await chromium.launch({
     channel: "chrome",
     headless: !headed,
+    // Playwright turns the back/forward cache off; the signing-host return trip needs it.
+    ignoreDefaultArgs: bfcache ? ["--disable-back-forward-cache"] : [],
     args: [
+      // The throwaway certificate counts as valid (WebAuthn refuses a page with a certificate error).
+      ...(spki.length ? [`--ignore-certificate-errors-spki-list=${spki.join(",")}`] : []),
       `--proxy-server=${proxyUrl}`,
       // Without this Chrome never proxies localhost.
       "--proxy-bypass-list=<-loopback>",
@@ -28,7 +32,7 @@ export async function launchChrome({ headed, proxyUrl }) {
   return browser;
 }
 
-async function addAuthenticator(page) {
+export async function addAuthenticator(page) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable", { enableUI: false });
   const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
@@ -49,14 +53,15 @@ async function addAuthenticator(page) {
  * authenticator attached to it. `hosts` get the `locale=en` cookie.
  * Requests to any non-local origin are aborted and recorded.
  */
-export async function newPerson(browser, { email, hosts, egress, allowHosts = [] }) {
+export async function newPerson(browser, { email, hosts, egress, allowHosts = [], apex = "localhost" }) {
+  const localRe = new RegExp(`^(localhost|127\\.0\\.0\\.1|[a-z0-9.-]+\\.localhost|${apex.replace(/\./g, "\\.")}|[a-z0-9-]+\\.${apex.replace(/\./g, "\\.")})$`);
   // The front proxy answers with a throwaway certificate.
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
   await context.addCookies(hosts.map((domain) => ({ name: "locale", value: "en", domain, path: "/", secure: true })));
   // Nothing leaves the machine from the browser either (CoW API, fonts, …).
   await context.route(
     (url) =>
-      !/^(localhost|127\.0\.0\.1|[a-z0-9.-]+\.localhost)$/.test(url.hostname) &&
+      !localRe.test(url.hostname) &&
       !allowHosts.includes(url.hostname) &&
       /^(https?|wss?):$/.test(url.protocol),
     (route) => {
@@ -97,4 +102,11 @@ export async function newPerson(browser, { email, hosts, egress, allowHosts = []
     auth,
     credentials: async () => (await auth.cdp.send("WebAuthn.getCredentials", { authenticatorId: auth.authenticatorId })).credentials,
   };
+}
+
+/** Copies every credential of one virtual authenticator into another (a key made in a second tab). */
+export async function copyCredentials(from, to) {
+  const { credentials } = await from.cdp.send("WebAuthn.getCredentials", { authenticatorId: from.authenticatorId });
+  for (const c of credentials) await to.cdp.send("WebAuthn.addCredential", { authenticatorId: to.authenticatorId, credential: c });
+  return credentials.length;
 }
