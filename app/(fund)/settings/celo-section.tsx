@@ -27,10 +27,12 @@ export function CeloSection({
   enabled,
   activeCount,
   tokens,
+  hasPasskey,
 }: {
   enabled: boolean;
   activeCount: number;
   tokens: CustomDisplayToken[];
+  hasPasskey: boolean;
 }) {
   const t = useTranslations("fund.settings.celo");
   const tCommon = useTranslations("common");
@@ -91,7 +93,7 @@ export function CeloSection({
         </Alert>
       )}
 
-      {checked && <CeloTokensForm tokens={tokens} />}
+      {checked && <CeloTokensForm tokens={tokens} hasPasskey={hasPasskey} />}
 
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>

@@ -253,13 +253,22 @@ async function CustomTokensSection({ fundId, chainId }: { fundId: string; chainI
 
 // Celo for the fund's Safe accounts (Settings → Token).
 async function CeloSettingsSection({ fundId, enabled }: { fundId: string; enabled: boolean }) {
-  const [activeCount, tokens] = await Promise.all([
+  const { user } = await requireFundRole("ADMIN");
+  const [activeCount, tokens, hasPasskey] = await Promise.all([
     prisma.fundSafe.count({
       where: { fundId, chainId: CELO_CHAIN_ID, status: "ACTIVE", archivedAt: null },
     }),
     listCustomDisplayTokens(fundId, CELO_CHAIN_ID),
+    userHasPasskey(user.id),
   ]);
-  return <CeloSection enabled={enabled} activeCount={activeCount} tokens={tokens} />;
+  return (
+    <CeloSection
+      enabled={enabled}
+      activeCount={activeCount}
+      tokens={tokens}
+      hasPasskey={hasPasskey}
+    />
+  );
 }
 
 function SettingsHeaderSkeleton() {
