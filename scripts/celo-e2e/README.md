@@ -43,8 +43,8 @@ sign). Each step is read back on both forks and in the database (`rows.mts`):
 - 4: Admin4 removed while the relayer has no CELO: Gnosis runs, the Celo side shows `relayer_no_gas` and a Retry
   (390 px); the relayer is funded again, Retry, both networks equal.
 - 6: a pair rejected (a rejection on each network, both approved, both nonces used, the change SUPERSEDED); withdrawn
-  by its proposer (no step-up); by another owner while only the proposer signed; and by a third owner after Admin2
-  signed the Gnosis side, which is refused with its reason while the Celo side goes.
+  by its proposer (no step-up); by another owner while only the proposer signed. After Admin2 signed the Gnosis side
+  a third owner gets no Withdraw (a pair goes whole or not at all; Reject stays), and the proposer withdraws it.
 - 7: Gnosis runs and the Celo side is withdrawn: the drift warning appears, "Match Celo to Gnosis" on the Celo page at
   390 px, two approvals, the warning is gone.
 
@@ -76,6 +76,8 @@ sign). Each step is read back on both forks and in the database (`rows.mts`):
   - `{"refuseSend":1}`
   - `{"exitAfterSend":1}`: the process dies before the receipt.
   - `{"exitBeforeSend":1}`: the process dies after the hash is stored and before the send.
+  - `{"celoDown":true}`: not used up: every Celo RPC request fails like a network error until the key is removed.
+    The app reads the preload at start, so restart `next dev` after changing `preload.cjs`.
 
 ## More scenarios (service scripts)
 

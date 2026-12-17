@@ -9,8 +9,8 @@
 //     relayer_no_gas with a Retry; fund the relayer, Retry, done.
 //  6. Reject a pair (both rejections approved, both nonces used); withdraw as
 //     the proposer; withdraw as another owner (step-up) while only the
-//     proposer signed; a third owner after someone else signed one side:
-//     that side is refused with its reason, the other goes.
+//     proposer signed; after someone else signed one side a third owner gets
+//     no Withdraw (a pair goes whole or not at all), the proposer withdraws it.
 //  7. Gnosis runs, the Celo side is withdrawn: the warning appears, "Match
 //     Celo to Gnosis" on the Celo page (390 px), two approvals, warning gone.
 // Each step is read back on both forks and in the database. Screenshots:
@@ -248,16 +248,18 @@ try {
   w = await withdraw(people[A3], G);
   check("6: Admin3 withdraws both sides", db().rows.every((x) => x.status !== "PENDING"), w.after);
 
-  // 6. after Admin2 signed the Gnosis side, Admin3 may withdraw only the Celo side
+  // 6. after Admin2 signed the Gnosis side, the pair is withdrawn whole or not at all:
+  // Admin3 gets no Withdraw (Reject stays), and nothing changes; the proposer withdraws both.
   await propose(o, G, { add: "Test Admin4" }, []);
   await approve(a2, G, [100]);
-  w = await withdraw(people[A3], G);
-  await U.shot(people[A3], "P6-withdraw-refused-side");
-  check("6: the Gnosis side is refused with its reason", /Not done on Gnosis: Someone besides its proposer/.test(w.after), w.after);
+  await U.openSafe(people[A3], G);
+  const a3Buttons = (await people[A3].page.locator("#pending").getByRole("button").allInnerTexts()).filter(Boolean).join(" | ");
+  await U.shot(people[A3], "P6-no-withdraw-for-admin3");
+  check("6: Admin3 is offered Reject but no Withdraw", /Reject/.test(a3Buttons) && !/Withdraw/.test(a3Buttons), a3Buttons);
   r = db().rows.filter((x) => x.status === "PENDING");
-  check("6: database: only the Gnosis side is left", r.length === 1 && r[0].chainId === 100);
+  check("6: database: both sides still open", r.length === 2);
   w = await withdraw(o, G);
-  check("6: the proposer withdraws the rest", db().rows.every((x) => x.status !== "PENDING"));
+  check("6: the proposer withdraws the whole pair", db().rows.every((x) => x.status !== "PENDING"));
 
   // 7. Gnosis runs, the Celo side is withdrawn: match Celo to Gnosis
   s0 = await both(address);

@@ -12,6 +12,7 @@
 //   {"refuseSend": 1}      refuse one eth_sendRawTransaction without forwarding it
 //   {"exitAfterSend": 1}   forward one, then end the process (dies before the receipt)
 //   {"exitBeforeSend": 1}  end the process instead of sending (hash stored, nothing sent)
+//   {"celoDown": true}     every Celo RPC request fails like a network error, until removed
 "use strict";
 /* eslint-disable @typescript-eslint/no-require-imports -- loaded with node --require, so CommonJS */
 const fs = require("node:fs");
@@ -140,6 +141,10 @@ globalThis.fetch = async function e2eFetch(input, init) {
   if (isLocal(url.hostname)) return real(input, init);
   const chain = CHAINS[url.hostname];
   if (!chain || !chain.rpc) throw refuse(`${(init && init.method) || "GET"} ${url.host}`);
+  if (chain.rpc === process.env.E2E_CELO_RPC && faults().celoDown) {
+    log("rpc.log", "FAULT celoDown");
+    throw new TypeError("fetch failed (e2e: Celo RPC down by fault injection)");
+  }
   const text = init && typeof init.body === "string" ? init.body : typeof input === "object" && "text" in input ? await input.text() : "";
   const body = JSON.parse(text);
   const out = Array.isArray(body) ? await Promise.all(body.map((r) => call(chain, r))) : await call(chain, body);
