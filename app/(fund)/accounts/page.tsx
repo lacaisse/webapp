@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Suspense } from "react";
-import { Fuel, Info } from "lucide-react";
+import { Clock, Fuel, Info } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
@@ -18,18 +18,25 @@ import {
 import { shortAddress } from "@/services/alchemy/format";
 import { requireFundRole, requireUser } from "@/services/auth/dal";
 import { requireCurrentFund } from "@/services/fund/server";
-import { explorerAddressUrl, safeWalletUrl } from "@/services/safe/config";
+import {
+  CELO_CHAIN_ID,
+  chainLabel,
+  explorerAddressUrl,
+  safeWalletUrl,
+} from "@/services/safe/config";
 import { getDisplayTokens } from "@/services/token/display-tokens";
+import type { ExtraToken } from "@/services/token/extra-tokens";
 
 import { CreateAccountDialog } from "./create-account-dialog";
 import { getTokenAccounts } from "./data";
 import { ExtraBalanceLines, extraLinesFor } from "./extra-balance-lines";
-import { getExtraBalances } from "./extra-balances";
+import { getExtraBalances, type ExtraBalances } from "./extra-balances";
 import { userHasPasskey } from "@/services/auth/passkeys";
 
 import {
   getArchivedSafes,
   getEligibleMembers,
+  getOpenTxCounts,
   getRelayerStatus,
   getSafes,
   getSigningPasskeyStatus,
@@ -174,6 +181,25 @@ async function AccountsTable() {
     ]),
   ]);
 
+  // Accounts also active on Celo (same address): their Celo balances stream in
+  // on their own. None, no Celo read.
+  const celoSafes = safes.filter((s) => s.celo?.status === "ACTIVE");
+  const celoPending = await getOpenTxCounts(
+    fund.id,
+    celoSafes.map((s) => s.celo!.id),
+  );
+  const celoBalances =
+    celoSafes.length > 0
+      ? Promise.all([
+          getDisplayTokens(fund, CELO_CHAIN_ID),
+          getExtraBalances(
+            fund,
+            celoSafes.map((s) => s.address),
+            CELO_CHAIN_ID,
+          ),
+        ])
+      : null;
+
   const formatBalance = (balance: string | null) =>
     balance == null
       ? "—"
@@ -251,6 +277,33 @@ async function AccountsTable() {
                   >
                     {s.name}
                   </Link>
+                  {s.celo && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {s.celo.status === "ACTIVE" ? (
+                        <Link href={`/accounts/safes/${s.celo.id}`} className="hover:underline">
+                          <Badge variant="info">{chainLabel(CELO_CHAIN_ID)}</Badge>
+                        </Link>
+                      ) : (
+                        <Link
+                          href={`/accounts/safes/${s.id}?chain=celo`}
+                          className="inline-flex flex-wrap items-center gap-1.5 hover:underline"
+                        >
+                          <Badge variant="outline">
+                            <Clock />
+                            {chainLabel(CELO_CHAIN_ID)}
+                          </Badge>
+                          <span className="text-xs text-muted-foreground">
+                            {tSafes("celo.phase.ready.title")}
+                          </span>
+                        </Link>
+                      )}
+                      {(celoPending.get(s.celo.id) ?? 0) > 0 && s.celo.status === "ACTIVE" && (
+                        <Badge variant="warning">
+                          {tSafes("table.pendingCount", { count: celoPending.get(s.celo.id)! })}
+                        </Badge>
+                      )}
+                    </div>
+                  )}
                 </TableCell>
                 <TableCell>
                   {isDeployedAddress(s.address) && s.status === "ACTIVE" ? (
@@ -290,6 +343,11 @@ async function AccountsTable() {
                       s.chainId === fund.tokenChainId,
                     )}
                   />
+                  {celoBalances && s.celo?.status === "ACTIVE" && (
+                    <Suspense fallback={<Skeleton className="mt-1 ml-auto h-4 w-20" />}>
+                      <CeloBalanceLines address={s.address} balances={celoBalances} />
+                    </Suspense>
+                  )}
                 </TableCell>
               </TableRow>
             ))}
@@ -305,11 +363,16 @@ async function AccountsTable() {
             {archived.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium">{s.name}</div>
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                    {s.name}
+                    {s.celo?.status === "ACTIVE" && (
+                      <Badge variant="info">{chainLabel(CELO_CHAIN_ID)}</Badge>
+                    )}
+                  </div>
                   {isDeployedAddress(s.address) && (
                     <SafeAddress
                       address={s.address}
-                      href={safeWalletUrl(fund.tokenChainId, s.address)}
+                      href={safeWalletUrl(s.chainId, s.address)}
                       linkLabel={tSafes("openInSafeWallet")}
                     />
                   )}
@@ -321,6 +384,22 @@ async function AccountsTable() {
         </section>
       )}
     </>
+  );
+}
+
+async function CeloBalanceLines({
+  address,
+  balances,
+}: {
+  address: string;
+  balances: Promise<[ExtraToken[], ExtraBalances]>;
+}) {
+  const [tokens, extra] = await balances;
+  return (
+    <div className="mt-1 text-xs text-muted-foreground">
+      <div className="font-medium">{chainLabel(CELO_CHAIN_ID)}</div>
+      <ExtraBalanceLines lines={extraLinesFor(address, tokens, extra)} />
+    </div>
   );
 }
 

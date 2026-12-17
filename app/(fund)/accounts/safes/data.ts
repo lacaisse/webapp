@@ -818,3 +818,68 @@ export const getRelayerStatus = cache(
     return { configured, address, balanceWei };
   },
 );
+
+// ---------------------------------------------------------------------------
+// Celo routing
+// ---------------------------------------------------------------------------
+
+// What the Safe page needs to pick the network before it reads anything else.
+export type SafeRoute = {
+  id: string;
+  name: string;
+  chainId: number;
+  address: string;
+  status: FundSafeStatus;
+  primarySafeId: string | null;
+  celo: CeloCompanion | null;
+};
+
+export const getSafeRoute = cache(
+  async (fundId: string, safeId: string): Promise<SafeRoute | null> => {
+    const row = await prisma.fundSafe.findFirst({
+      where: { id: safeId, fundId, archivedAt: null },
+      select: {
+        id: true,
+        name: true,
+        chainId: true,
+        address: true,
+        status: true,
+        primarySafeId: true,
+        companions: celoCompanion,
+      },
+    });
+    if (!row) return null;
+    const { companions, ...route } = row;
+    return { ...route, celo: companions?.[0] ?? null };
+  },
+);
+
+// Transactions waiting on these Safes. A Celo row's are not part of its Gnosis
+// row's own list, so the account list and the archive dialog ask for them.
+export async function getOpenTxCounts(
+  fundId: string,
+  safeIds: string[],
+): Promise<Map<string, number>> {
+  if (safeIds.length === 0) return new Map();
+  const rows = await prisma.fundSafeTransaction.groupBy({
+    by: ["safeId"],
+    where: { safeId: { in: safeIds }, safe: { fundId }, status: { in: ["PENDING", "EXECUTING"] } },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.safeId, r._count._all]));
+}
+
+// Where a Celo transfer can be picked to go: the fund's accounts that are
+// active on Celo. Fund-key accounts and cards exist on the token's chain only.
+export async function getCeloRecipientOptions(fundId: string): Promise<RecipientOption[]> {
+  const rows = await prisma.fundSafe.findMany({
+    where: { fundId, chainId: CELO_CHAIN_ID, status: "ACTIVE", primary: { archivedAt: null } },
+    orderBy: { createdAt: "asc" },
+    select: { address: true, primary: { select: { name: true } } },
+  });
+  return rows.map((r) => ({
+    address: r.address,
+    label: r.primary!.name,
+    kind: "ACCOUNT",
+  }));
+}

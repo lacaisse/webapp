@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
 import { proposeTransferAction } from "@/services/safe/admin-actions";
+import { CELO_CHAIN_ID, chainLabel } from "@/services/safe/config";
 import { ProposeTransferSchema, type TransferToken } from "@/services/safe/schemas";
 
 import { sameAddress, shortAddress } from "../format";
@@ -162,7 +164,10 @@ export function ProposeTransferDialog({
       />
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{t("title")}</DialogTitle>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            {t("title")}
+            {chainId === CELO_CHAIN_ID && <Badge variant="info">{chainLabel(chainId)}</Badge>}
+          </DialogTitle>
           <DialogDescription>{t("description", { threshold })}</DialogDescription>
         </DialogHeader>
 

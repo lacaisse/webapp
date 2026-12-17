@@ -656,7 +656,7 @@
       },
       "relayer": {
         "lowGas": "Relayeur bientôt à court de gas",
-        "lowGasBody": "Il reste {balance} xDAI au relayeur de La Caisse pour payer les exécutions. Rechargez-le bientôt :",
+        "lowGasBody": "Il reste {balance} {symbol} au relayeur de La Caisse pour payer les exécutions. Rechargez-le bientôt :",
         "status": "Solde du relayeur : {balance} xDAI. Envoyez des xDAI à cette adresse pour payer les déploiements et exécutions :"
       },
       "conversion": {
@@ -762,6 +762,7 @@
           "celo": "Celo"
         },
         "panel": {
+          "manageOnGnosis": "Renommer ou archiver sur Gnosis",
           "title": "Activer ce compte sur Celo",
           "intro": "Une fois activé, ce compte peut aussi détenir et envoyer de l'argent sur le réseau Celo.",
           "sameAddress": "Le compte a la même adresse sur Celo que sur Gnosis.",

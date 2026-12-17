@@ -3,22 +3,25 @@ import { Suspense } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   ExternalLink,
   Fuel,
   Info,
   Loader2,
+  Pencil,
   Repeat,
   Send,
   ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { after } from "next/server";
 import { getTranslations } from "next-intl/server";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, resolveActiveTab } from "@/components/ui/tabs";
 import { requireFundRole } from "@/services/auth/dal";
@@ -27,12 +30,17 @@ import { listSafeConversions } from "@/services/convert/data";
 import { pollSafeConversions } from "@/services/convert/progress";
 import { offeredPairs } from "@/services/convert/registry";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
+import { getActivationView } from "@/services/safe/activation";
 import { safeMigrationRows } from "@/services/safe/migration";
 import { signingPasskeyRpId } from "@/services/safe/passkey-rp";
 import { syncSafe } from "@/services/safe/sync";
 import {
+  CELO_CHAIN_ID,
+  GNOSIS_CHAIN_ID,
+  chainLabel,
   explorerAddressUrl,
   explorerTxUrl,
+  nativeSymbol,
   safeWalletTxUrl,
   safeWalletUrl,
 } from "@/services/safe/config";
@@ -45,15 +53,19 @@ import { ExtraBalanceLines, extraLinesFor } from "../../extra-balance-lines";
 import { getExtraBalances, type ExtraBalances } from "../../extra-balances";
 import { TransfersTableSkeleton } from "../../skeleton";
 import {
+  getCeloRecipientOptions,
   getCurrentOwnerAddresses,
   getEligibleMembers,
+  getOpenTxCounts,
   getRecipientOptions,
   getRelayerStatus,
   getSafe,
   getSafeBalance,
+  getSafeRoute,
   getSafeTransfersFirstPage,
   getSigningPasskeyStatus,
   type SafeDetail,
+  type SafeRoute,
 } from "../data";
 import { formatNative, isDeployedAddress, isLowGas, thresholdLabel } from "../format";
 import { SignTxHost } from "../passkey-hooks";
@@ -61,6 +73,8 @@ import { RetryDeployButton } from "../retry-deploy-button";
 import { SafeAddress } from "../safe-address";
 import { SafeDetailSkeleton, SafeTxListSkeleton } from "../skeleton";
 import { SafeStatusBadge } from "../status-badge";
+import { CeloActivation } from "./celo-activation";
+import { ChainSwitch } from "./chain-switch";
 import { ConversionsCard } from "./conversions-card";
 import { ConvertDialog, type ConvertPairOption } from "./convert-dialog";
 import { HistoryList } from "./history-list";
@@ -81,7 +95,10 @@ export const maxDuration = 120;
 // under `?tab=signers`. Open proposals stay above the tabs — they need action.
 const TABS = [{ value: "transactions" }, { value: "signers" }] as const;
 
-type SearchParams = Promise<{ tab?: string | string[] }>;
+// A Safe activated on Celo is two rows at one address. The network is in the
+// URL: the Gnosis row is /accounts/safes/<id>; Celo is /accounts/safes/<celoId>
+// once active, else /accounts/safes/<id>?chain=celo with the activation panel.
+type SearchParams = Promise<{ tab?: string | string[]; chain?: string | string[] }>;
 
 // Synchronous shell so the route paints its skeleton instantly; the Safe
 // (params-dependent, uncached) streams in behind <Suspense>.
@@ -114,16 +131,64 @@ async function SafeDetailView({
     getTranslations("fund.accounts"),
   ]);
 
+  const route = await getSafeRoute(fund.id, id);
+  if (!route) notFound();
+  // Set on a Celo page: the Gnosis row, where the account is named and archived.
+  let primary: SafeRoute | null = null;
+  if (route.primarySafeId) {
+    primary = await getSafeRoute(fund.id, route.primarySafeId);
+    if (!primary) notFound(); // archived with its account
+    if (route.status !== "ACTIVE") redirect(`/accounts/safes/${primary.id}?chain=celo`);
+  }
+  const account = primary ?? route;
+  // A fund without Celo sees no switch and triggers no Celo read.
+  const showSwitch =
+    primary !== null ||
+    (route.chainId === GNOSIS_CHAIN_ID &&
+      (route.celo !== null || (fund.celoEnabledAt !== null && route.status === "ACTIVE")));
+  const celoRow = primary ? route : route.celo;
+  const chainSwitch = showSwitch ? (
+    <ChainSwitch
+      safeId={account.id}
+      celoSafeId={celoRow?.status === "ACTIVE" ? celoRow.id : null}
+      current={primary || sp.chain === "celo" ? "celo" : "gnosis"}
+      tab={activeTab === "signers" ? activeTab : null}
+    />
+  ) : null;
+
+  if (showSwitch && !primary && sp.chain === "celo") {
+    if (route.celo?.status === "ACTIVE") redirect(`/accounts/safes/${route.celo.id}`);
+    return (
+      <div className="space-y-6">
+        <BackLink label={t("detail.back")} />
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h1 className="font-heading text-2xl font-medium">{route.name}</h1>
+            <Badge variant="info">{chainLabel(CELO_CHAIN_ID)}</Badge>
+          </div>
+          <ManageOnGnosis safeId={route.id} />
+        </header>
+        {chainSwitch}
+        <Suspense fallback={<Skeleton className="h-80 w-full" />}>
+          <CeloPanel fundId={fund.id} safeId={route.id} userId={user.id} />
+        </Suspense>
+      </div>
+    );
+  }
+
   // Pull owners / threshold / Safe{Wallet} confirmations before rendering
   // (30 s debounce inside syncSafe; never fails the page).
-  try {
-    await syncSafe({ fundId: fund.id, safeId: id });
-  } catch (e) {
-    console.warn("[safes] page sync failed", id, e);
-  }
+  await syncQuietly(fund.id, id);
+  // The account's other network is synced after the response: nobody waits.
+  const otherId = primary ? primary.id : route.celo?.status === "ACTIVE" ? route.celo.id : null;
+  if (otherId) after(() => syncQuietly(fund.id, otherId));
 
   const safe = await getSafe(fund.id, id);
   if (!safe) notFound();
+  const isCelo = primary !== null;
+  const name = primary?.name ?? safe.name;
+  // The fund token lives on the token's chain only, never on a Celo page.
+  const tokenSymbol = isCelo ? null : fund.tokenSymbol;
 
   const [
     ownerAddresses,
@@ -134,6 +199,8 @@ async function SafeDetailView({
     fundAccounts,
     hasPasskey,
     migrationRows,
+    celoRecipients,
+    celoOpen,
   ] = await Promise.all([
     getCurrentOwnerAddresses(fund.id, user.id),
     getSigningPasskeyStatus(fund.id, user.id),
@@ -142,7 +209,9 @@ async function SafeDetailView({
     getRelayerStatus(safe.chainId),
     getAccountOptions(fund.id, ""),
     userHasPasskey(user.id),
-    safeMigrationRows({ fundId: fund.id, safeId: id, currentUserId: user.id }),
+    isCelo ? [] : safeMigrationRows({ fundId: fund.id, safeId: id, currentUserId: user.id }),
+    isCelo ? getCeloRecipientOptions(fund.id) : null,
+    getOpenTxCounts(fund.id, !isCelo && otherId ? [otherId] : []),
   ]);
   // What the browser needs to sign with the viewer's passkey (null without
   // one; a legacy MEMBER owner then signs server-side).
@@ -173,22 +242,23 @@ async function SafeDetailView({
     showNativeBalance: fund.showNativeBalance,
     showEureBalance: fund.showEureBalance,
   };
-  // xDAI / EURe / custom tokens the fund opted into; only for a Safe on the
-  // fund's chain.
-  const sameChain = safe.chainId === fund.tokenChainId;
-  const extraTokens = sameChain ? await getDisplayTokens(display) : [];
+  // xDAI / EURe / custom tokens the fund opted into, for a Safe on the fund's
+  // chain; CELO and the fund's Celo tokens on a Celo Safe.
+  const sameChain = !isCelo && safe.chainId === fund.tokenChainId;
+  const hasTokens = sameChain || isCelo;
+  const extraTokens = hasTokens ? await getDisplayTokens(display, safe.chainId) : [];
   // One Alchemy round-trip for the balance card and the transfer dialog's
   // token picker; both await it inside their own <Suspense>.
   const balances: Promise<SafeBalances> = Promise.all([
     getSafeBalance(safe.chainId, safe.address, token),
-    getExtraBalances(display, sameChain ? [safe.address] : []),
+    getExtraBalances(display, hasTokens ? [safe.address] : [], safe.chainId),
   ]).then(([main, extra]) => ({ main, extra }));
   const active = safe.status === "ACTIVE";
   // Token conversions (services/convert): the pairs this fund is offered
   // (both ends among its display tokens) and this Safe's conversions.
   const [pairs, conversions] = await Promise.all([
     active && sameChain ? offeredPairs(display) : [],
-    listSafeConversions(display, safe.id),
+    isCelo ? [] : listSafeConversions(display, safe.id),
   ]);
   // A conversion waiting for its CoW order is worth a fill check on view
   // (PolledConversions below); the rest only changes through the cron.
@@ -229,7 +299,7 @@ async function SafeDetailView({
   for (const o of [...safe.formerOwners, ...safe.owners]) {
     transferNames[o.address.toLowerCase()] = o.displayName;
   }
-  if (deployed) transferNames[safe.address.toLowerCase()] = safe.name;
+  if (deployed) transferNames[safe.address.toLowerCase()] = name;
 
   // Nonces that already have a competing rejection in flight.
   const rejectedNonces = new Set(
@@ -260,20 +330,13 @@ async function SafeDetailView({
   return (
     <SignTxHost labels={names}>
     <div className="space-y-6">
-      <div>
-        <Link
-          href="/accounts"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" />
-          {t("detail.back")}
-        </Link>
-      </div>
+      <BackLink label={t("detail.back")} />
 
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-heading text-2xl font-medium">{safe.name}</h1>
+            <h1 className="font-heading text-2xl font-medium">{name}</h1>
+            {showSwitch && <Badge variant="info">{chainLabel(safe.chainId)}</Badge>}
             <SafeStatusBadge status={safe.status} />
             <Badge variant="outline">
               {t("detail.thresholdChip", {
@@ -283,7 +346,12 @@ async function SafeDetailView({
           </div>
           {deployed && (
             <div className="flex flex-wrap items-center gap-3">
-              <SafeAddress address={safe.address} full />
+              <SafeAddress
+                address={safe.address}
+                href={isCelo ? explorerAddressUrl(safe.chainId, safe.address) : undefined}
+                linkLabel={isCelo ? t("tx.details.viewOnExplorer") : undefined}
+                full
+              />
               {safe.status !== "DEPLOYING" && (
                 <a
                   href={safeWalletUrl(safe.chainId, safe.address)}
@@ -298,12 +366,18 @@ async function SafeDetailView({
             </div>
           )}
         </div>
-        <SafeManage
-          safeId={safe.id}
-          name={safe.name}
-          openCount={safe.pending.length}
-        />
+        {primary ? (
+          <ManageOnGnosis safeId={primary.id} />
+        ) : (
+          <SafeManage
+            safeId={safe.id}
+            name={safe.name}
+            openCount={safe.pending.length + (otherId ? (celoOpen.get(otherId) ?? 0) : 0)}
+          />
+        )}
       </header>
+
+      {chainSwitch}
 
       {safe.status === "DEPLOYING" && (
         <Alert>
@@ -368,6 +442,12 @@ async function SafeDetailView({
         </Alert>
       )}
 
+      {isCelo && (
+        <Suspense fallback={null}>
+          <BalanceAlert balances={balances} />
+        </Suspense>
+      )}
+
       {deployed && safe.status === "ACTIVE" && (
         <DepositCheckNote
           chainId={safe.chainId}
@@ -383,13 +463,17 @@ async function SafeDetailView({
           <div className="text-xs text-muted-foreground">{t("detail.balance")}</div>
           <div className="mt-1 text-lg font-medium tabular-nums">
             <Suspense fallback={<Skeleton className="h-6 w-24" />}>
-              <SafeBalance
-                address={safe.address}
-                balances={balances}
-                symbol={fund.tokenSymbol}
-                extraTokens={extraTokens}
-                sameChain={sameChain}
-              />
+              {isCelo ? (
+                <CeloBalance address={safe.address} balances={balances} tokens={extraTokens} />
+              ) : (
+                <SafeBalance
+                  address={safe.address}
+                  balances={balances}
+                  symbol={fund.tokenSymbol}
+                  extraTokens={extraTokens}
+                  sameChain={sameChain}
+                />
+              )}
             </Suspense>
           </div>
         </div>
@@ -403,7 +487,7 @@ async function SafeDetailView({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-          {active && fund.tokenAddress && (
+          {active && (isCelo || fund.tokenAddress) && (
             <Suspense
               fallback={
                 <Button size="sm" disabled>
@@ -416,12 +500,12 @@ async function SafeDetailView({
                 safeId={safe.id}
                 chainId={safe.chainId}
                 threshold={safe.threshold}
-                options={recipients.filter(
+                options={(celoRecipients ?? recipients).filter(
                   (r) => r.address.toLowerCase() !== safe.address.toLowerCase(),
                 )}
                 address={safe.address}
                 balances={balances}
-                fundSymbol={fund.tokenSymbol}
+                fundToken={isCelo ? null : { symbol: fund.tokenSymbol }}
                 extraTokens={extraTokens}
                 hasPasskey={hasPasskey}
                 me={passkeyHandle}
@@ -487,7 +571,7 @@ async function SafeDetailView({
                 owners={ownerRows}
                 threshold={safe.threshold}
                 viewer={viewer}
-                tokenSymbol={fund.tokenSymbol}
+                tokenSymbol={tokenSymbol}
                 names={names}
                 safeWalletTxHref={
                   deployed && hasExternalOwner
@@ -523,7 +607,7 @@ async function SafeDetailView({
                 tokenChainId: fund.tokenChainId,
                 tokenAddress: fund.tokenAddress,
                 tokenDecimals: fund.tokenDecimals,
-                tokenSymbol: fund.tokenSymbol,
+                tokenSymbol,
                 showNativeBalance: fund.showNativeBalance,
                 showEureBalance: fund.showEureBalance,
               }}
@@ -552,7 +636,8 @@ async function SafeDetailView({
               passkeyDeployed: m.passkeyDeployed,
             }))}
             currentUserId={user.id}
-            canPropose={active}
+            // Signers are changed from the Gnosis side only.
+            canPropose={active && !isCelo}
             hasPasskey={hasPasskey}
             me={passkeyHandle}
           />
@@ -569,19 +654,20 @@ async function SafeDetailView({
               <HistoryList
                 chainId={safe.chainId}
                 history={safe.history}
-                tokenSymbol={fund.tokenSymbol}
+                tokenSymbol={tokenSymbol}
                 names={names}
               />
             </Suspense>
           </section>
 
-          {relayer.configured && isLowGas(relayer.balanceWei) && (
+          {relayer.configured && isLowGas(relayer.balanceWei, safe.chainId) && (
             <Alert variant="warning">
               <Fuel className="size-4" />
               <AlertTitle>{t("relayer.lowGas")}</AlertTitle>
               <AlertDescription>
                 {t("relayer.lowGasBody", {
                   balance: formatNative(relayer.balanceWei!),
+                  symbol: nativeSymbol(safe.chainId),
                 })}
                 {relayer.address && (
                   <a
@@ -600,6 +686,90 @@ async function SafeDetailView({
       )}
     </div>
     </SignTxHost>
+  );
+}
+
+async function syncQuietly(fundId: string, safeId: string) {
+  try {
+    await syncSafe({ fundId, safeId });
+  } catch (e) {
+    console.warn("[safes] page sync failed", safeId, e);
+  }
+}
+
+function BackLink({ label }: { label: string }) {
+  return (
+    <div>
+      <Link
+        href="/accounts"
+        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="size-4" />
+        {label}
+      </Link>
+    </div>
+  );
+}
+
+// A Celo page has no rename or archive of its own: the account has one name.
+async function ManageOnGnosis({ safeId }: { safeId: string }) {
+  const t = await getTranslations("fund.safes");
+  return (
+    <Link
+      href={`/accounts/safes/${safeId}`}
+      className={buttonVariants({ variant: "outline", size: "sm" })}
+    >
+      <Pencil className="size-4" />
+      {t("celo.panel.manageOnGnosis")}
+      <ArrowRight className="size-4" />
+    </Link>
+  );
+}
+
+// The activation panel reads both chains: it streams in on its own.
+async function CeloPanel({
+  fundId,
+  safeId,
+  userId,
+}: {
+  fundId: string;
+  safeId: string;
+  userId: string;
+}) {
+  const [view, hasPasskey] = await Promise.all([
+    getActivationView({ fundId, safeId, userId }),
+    userHasPasskey(userId),
+  ]);
+  return <CeloActivation key={view.safeId} view={view} hasPasskey={hasPasskey} />;
+}
+
+async function BalanceAlert({ balances }: { balances: Promise<SafeBalances> }) {
+  const t = await getTranslations("fund.safes");
+  const { extra } = await balances;
+  if (!extra.error) return null;
+  return (
+    <Alert variant="warning">
+      <AlertDescription>{t("balancesError")}</AlertDescription>
+    </Alert>
+  );
+}
+
+// CELO and the fund's Celo tokens: there is no fund token to lead with.
+async function CeloBalance({
+  address,
+  balances,
+  tokens,
+}: {
+  address: string;
+  balances: Promise<SafeBalances>;
+  tokens: ExtraToken[];
+}) {
+  const { extra } = await balances;
+  return (
+    <ExtraBalanceLines
+      lines={extraLinesFor(address, tokens, extra)}
+      className="text-lg text-foreground"
+    />
   );
 }
 
@@ -754,7 +924,7 @@ async function SafeBalance({
 async function ProposeTransferSlot({
   address,
   balances,
-  fundSymbol,
+  fundToken,
   extraTokens,
   ...dialog
 }: {
@@ -766,13 +936,15 @@ async function ProposeTransferSlot({
   me: SigningPasskeyHandle | null;
   address: string;
   balances: Promise<SafeBalances>;
-  fundSymbol: string | null;
+  fundToken: { symbol: string | null } | null; // null on a Celo Safe
   extraTokens: ExtraToken[];
 }) {
   const { main, extra } = await balances;
   const held = extra.byAddress.get(address.toLowerCase());
   const tokens: TransferTokenOption[] = [
-    { key: "fund", symbol: fundSymbol, balance: main.balance },
+    ...(fundToken
+      ? [{ key: "fund" as const, symbol: fundToken.symbol, balance: main.balance }]
+      : []),
     ...extraTokens.map((tok) => ({
       key: tok.key,
       symbol: tok.symbol,
