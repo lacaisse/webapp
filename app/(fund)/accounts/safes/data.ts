@@ -920,15 +920,30 @@ export async function getOpenTxCounts(
 
 // Where a Celo transfer can be picked to go: the fund's accounts that are
 // active on Celo. Fund-key accounts and cards exist on the token's chain only.
+// A row is offered under its account's name only when its address seal proves
+// it: an address someone with database access wrote must not appear as
+// "Main account".
 export async function getCeloRecipientOptions(fundId: string): Promise<RecipientOption[]> {
   const rows = await prisma.fundSafe.findMany({
     where: { fundId, chainId: CELO_CHAIN_ID, status: "ACTIVE", primary: { archivedAt: null } },
     orderBy: { createdAt: "asc" },
-    select: { address: true, primary: { select: { name: true } } },
+    select: {
+      id: true,
+      fundId: true,
+      chainId: true,
+      address: true,
+      saltNonce: true,
+      setupOwners: true,
+      setupThreshold: true,
+      addressSeal: true,
+      primary: { select: { name: true } },
+    },
   });
-  return rows.map((r) => ({
-    address: r.address,
-    label: r.primary!.name,
-    kind: "ACCOUNT",
-  }));
+  return rows
+    .filter((r) => proofOf(r) === "proven")
+    .map((r) => ({
+      address: r.address,
+      label: r.primary!.name,
+      kind: "ACCOUNT",
+    }));
 }

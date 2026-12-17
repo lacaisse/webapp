@@ -22,8 +22,11 @@ vi.mock("../data", () => ({ getAccountOptions: vi.fn() }));
 
 import type { SafeTransfersFund } from "@/services/safe/transfers";
 
+import { sealSafeAddress } from "@/services/safe/address-seal";
+
 import {
   getArchivedSafes,
+  getCeloRecipientOptions,
   getSafe,
   getSafes,
   getSafeTransfersFirstPage,
@@ -143,5 +146,43 @@ describe("getSigningPasskeyStatus", () => {
       { id: "safe-1", name: "Treasury" },
       { id: "safe-2", name: "Drifted" },
     ]);
+  });
+});
+
+describe("getCeloRecipientOptions: only sealed addresses are offered", () => {
+  const sealed = (over: object = {}) => {
+    const base = {
+      id: "celo-1",
+      fundId: "fund-1",
+      chainId: 42220,
+      address: ADDRESS,
+      saltNonce: "1",
+      setupOwners: [] as string[],
+      setupThreshold: null,
+      primary: { name: "Main account" },
+    };
+    return { ...base, addressSeal: sealSafeAddress(base), ...over };
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("APP_CRED_KEY", "cd".repeat(32));
+  });
+
+  it("offers a row whose seal proves its address", async () => {
+    db.fundSafe.findMany.mockResolvedValue([sealed()]);
+    expect(await getCeloRecipientOptions("fund-1")).toEqual([
+      { address: ADDRESS, label: "Main account", kind: "ACCOUNT" },
+    ]);
+  });
+
+  it("leaves out a row whose address was changed after sealing", async () => {
+    const other = "0x2222222222222222222222222222222222222222";
+    db.fundSafe.findMany.mockResolvedValue([sealed({ address: other })]);
+    expect(await getCeloRecipientOptions("fund-1")).toEqual([]);
+  });
+
+  it("leaves out a row without a seal", async () => {
+    db.fundSafe.findMany.mockResolvedValue([sealed({ addressSeal: null })]);
+    expect(await getCeloRecipientOptions("fund-1")).toEqual([]);
   });
 });
