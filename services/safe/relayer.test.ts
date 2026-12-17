@@ -550,6 +550,21 @@ describe("passkey signer contracts", () => {
     expect(mocks.walletClient.writeContract).toHaveBeenCalledTimes(1);
   });
 
+  it("on Celo, a relayer without CELO is relayer_no_gas; elsewhere a failed send stays relayer_failed", async () => {
+    const { InsufficientFundsError } = await import("viem");
+    const celoKey = { ...KEY, chainId: 42220 };
+    const noFunds = () => new InsufficientFundsError({ cause: new Error("insufficient funds for gas * price + value") });
+    mocks.publicClient.getCode.mockResolvedValue("0x");
+    mocks.publicClient.readContract.mockResolvedValue(derivePasskeySignerAddress(celoKey));
+    mocks.walletClient.writeContract.mockRejectedValue(noFunds());
+    await expect(deployPasskeySigner(celoKey)).rejects.toMatchObject({ code: "relayer_no_gas" });
+    mocks.walletClient.writeContract.mockRejectedValue(new Error("socket hang up"));
+    await expect(deployPasskeySigner(celoKey)).rejects.toMatchObject({ code: "relayer_failed" });
+    mocks.publicClient.readContract.mockResolvedValue(ADDRESS);
+    mocks.walletClient.writeContract.mockRejectedValue(noFunds());
+    await expect(deployPasskeySigner(KEY)).rejects.toMatchObject({ code: "relayer_failed" });
+  });
+
   it("sends nothing when the expected code is already there", async () => {
     mocks.publicClient.getCode.mockResolvedValue(RUNTIME);
     mocks.publicClient.call.mockResolvedValue({ data: RUNTIME });
