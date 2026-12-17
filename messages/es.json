@@ -702,7 +702,8 @@
           "ownersMissing": "Algunos de los firmantes actuales no existen en Celo. Sin ellos no habría firmantes suficientes para aprobar nada y la cuenta quedaría bloqueada. Cambia los firmantes en Gnosis y vuelve a intentarlo. No se ha creado nada y no se ha movido dinero.",
           "config": "Esta cuenta tiene una configuración no estándar en Gnosis, así que no se puede activar en Celo. No se ha creado nada y no se ha movido dinero. Contacta con soporte.",
           "ownerChangeOpen": "Todavía hay un cambio de firmantes abierto en Gnosis. Termínalo o retíralo y después activa la cuenta en Celo.",
-          "limit": "Se ha alcanzado el límite de cuentas en Celo o de intentos de activación. Contacta con soporte."
+          "limit": "Se ha alcanzado el límite de cuentas en Celo o de intentos de activación. Contacta con soporte.",
+          "taken": "Alguien con las claves de los firmantes originales ya ha usado esta dirección en Celo, así que La Caisse no puede responder por ella. No envíes dinero allí. La cuenta en Gnosis no se ve afectada. Contacta con soporte."
         },
         "missingOnCelo": "Este firmante no existe en Celo y no podrá aprobar allí.",
         "action": {
@@ -764,6 +765,7 @@
         "founders_unavailable": "Muy pocos firmantes originales pueden aprobar. No se ha creado nada en Celo y no se ha movido dinero.",
         "activation_stale": "Los firmantes han cambiado en Gnosis entretanto, así que no se ha enviado nada. Empieza de nuevo la activación.",
         "relayer_no_gas": "El relayer de La Caisse no tiene suficiente CELO para pagar la comisión de red. Envía CELO a su dirección (visible en Cuentas) y vuelve a intentarlo.",
+        "celo_address_taken": "Alguien con las claves de los firmantes originales ya ha usado esta dirección en Celo. No envíes dinero allí; la cuenta en Gnosis no se ve afectada. Contacta con soporte.",
         "unknown": "Algo salió mal. Inténtalo de nuevo.",
         "tokenNotEnabled": "Este token no está activado para este fondo (Ajustes → Token).",
         "nameRequired": "Introduce un nombre.",

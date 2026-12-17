@@ -144,7 +144,8 @@ export type SafeErrorCode =
   | "founding_unknown" // the signer set the address came from can't be found
   | "founders_unavailable" // too few founding signers can still approve
   | "activation_stale" // signers changed on Gnosis since approvals started
-  | "relayer_no_gas"; // the relayer can't pay for the send
+  | "relayer_no_gas" // the relayer can't pay for the send
+  | "celo_address_taken"; // the founding signers already used this address on Celo
 
 export class SafeError extends Error {
   readonly code: SafeErrorCode;

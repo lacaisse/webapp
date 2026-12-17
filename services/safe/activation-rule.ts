@@ -175,6 +175,7 @@ export type ActivationView = {
     | "config"
     | "owner_change_open"
     | "limit"
+    | "taken" // the founding signers already used the address on Celo: never trusted
     | null;
   // What the viewer can do now.
   sign:

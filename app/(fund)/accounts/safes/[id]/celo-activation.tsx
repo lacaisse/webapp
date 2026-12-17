@@ -85,6 +85,7 @@ const BLOCK_KEYS: Record<NonNullable<ActivationView["blockReason"]>, string> = {
   config: "config",
   owner_change_open: "ownerChangeOpen",
   limit: "limit",
+  taken: "taken",
 };
 
 // Error codes whose text only repeats what the phase already says.

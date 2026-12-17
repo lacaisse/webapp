@@ -4,12 +4,18 @@ import "server-only";
 import {
   BaseError,
   ContractFunctionRevertedError,
+  RpcRequestError,
+  decodeAbiParameters,
   decodeErrorResult,
+  decodeEventLog,
   decodeFunctionData,
   decodeFunctionResult,
   encodeFunctionData,
   getAddress,
+  keccak256,
   parseAbi,
+  parseAbiItem,
+  toEventSelector,
   type Address,
   type Hex,
 } from "viem";
@@ -38,12 +44,18 @@ import {
   type SafeConfig,
 } from "@/services/safe/relayer";
 import {
+  decodeMultiSendCallOnly,
   encodeMultiSendCallOnly,
   predictSafeAddress,
   safeSetupData,
   sameAddress,
   type SafeCall,
 } from "@/services/safe/safe-tx";
+import {
+  EMPTY_CODE_HASH,
+  SAFE_PROXY_RUNTIME_CODE_HASH,
+  freshSafeStorageRoot,
+} from "@/services/safe/storage-root";
 import { SafeError, isSafeError, type SafeTx } from "@/services/safe/types";
 
 // Chain I/O of a Celo activation (activation.ts drives it). The batch is not
@@ -265,9 +277,9 @@ export function codeKind(code: Hex | undefined | null): CodeKind {
 }
 
 /** The code kind of `address` on `chainId`, read from the chain. */
-export async function ownerCodeKind(chainId: number, address: Address): Promise<CodeKind> {
+export async function ownerCodeKind(chainId: number, address: Address, blockNumber?: bigint): Promise<CodeKind> {
   try {
-    return codeKind(await publicClientFor(chainId).getCode({ address: getAddress(address) }));
+    return codeKind(await publicClientFor(chainId).getCode({ address: getAddress(address), ...(blockNumber !== undefined ? { blockNumber } : {}) }));
   } catch (e) {
     if (isSafeError(e)) throw e;
     throw new SafeError("relayer_failed", `Code read failed: ${message(e)}`);
@@ -446,25 +458,44 @@ export async function prepareActivationSend(
 }
 
 /**
- * Broadcast the batch. Returns its hash once the node accepted it; throws
- * relayer_failed when it was not sent (it may still have reached a node if
- * the answer was lost: the next attempt reads the chain first).
+ * Sign the batch locally with the relayer key. Nothing leaves the process:
+ * the caller stores `hash` (keccak256 of the raw transaction, what the chain
+ * will know it by) before anything is sent.
  */
-export async function sendActivationBatch(b: ActivationBatch, gas: bigint): Promise<Hex> {
+export async function signActivationBatch(b: ActivationBatch, gas: bigint): Promise<{ raw: Hex; hash: Hex }> {
   const request = activationBatchRequest(b);
   if (!request) throw new SafeError("invalid_state", "Nothing to send");
   try {
     const wallet = walletClientFor(b.chainId);
-    return await wallet.sendTransaction({
+    const prepared = await wallet.prepareTransactionRequest({
       account: wallet.account,
       chain: wallet.chain,
       to: request.to,
       data: request.data,
       gas,
     });
+    const raw = await wallet.signTransaction(prepared as never);
+    return { raw, hash: keccak256(raw) };
   } catch (e) {
     if (isSafeError(e)) throw e;
-    throw new SafeError("relayer_failed", `Activation not sent: ${message(e)}`);
+    throw new SafeError("relayer_failed", `Activation not signed: ${message(e)}`);
+  }
+}
+
+/**
+ * Hand a signed transaction to the node. "refused": the node answered with
+ * an error (it may still know the hash, e.g. "already known": the caller
+ * asks by hash before deciding). "unclear": no answer (timeout, connection):
+ * it may have been taken.
+ */
+export async function sendRawActivation(chainId: number, raw: Hex): Promise<"sent" | "refused" | "unclear"> {
+  try {
+    await publicClientFor(chainId).sendRawTransaction({ serializedTransaction: raw });
+    return "sent";
+  } catch (e) {
+    const answered = e instanceof BaseError && Boolean(e.walk((x) => x instanceof RpcRequestError));
+    console.warn("[safe-celo] raw send", answered ? "refused" : "unclear", message(e));
+    return answered ? "refused" : "unclear";
   }
 }
 
@@ -504,4 +535,302 @@ export async function broadcastOutcome(
 function isNamed(e: unknown, names: string[]): boolean {
   if (!(e instanceof BaseError)) return false;
   return Boolean(e.walk((x) => names.includes((x as Error).name)));
+}
+
+// ---------------------------------------------------------------------------
+// Whose Safe is it? (proofs P1 and P2)
+// ---------------------------------------------------------------------------
+//
+// A founding quorum can create the proxy and run its own transaction at nonce
+// 0 before us. A delegatecall there can write anything into the Safe's
+// storage: a module that getModulesPaginated does not list, any owners, the
+// nonce back to 0. No read of the Safe's state can tell. Two things can:
+//  P1  our own broadcast, mined with success, whose calldata (read back from
+//      the chain by its hash) is our batch with createProxyWithNonce of the
+//      founding setup: the creation succeeding proves nothing was there, and
+//      the update in the same transaction is then the first one.
+//  P2  the address's log history. The proxy is created with our initializer
+//      (CREATE2 commits to it: no setup delegatecall, no module, canonical
+//      handler), so until a first execution it runs genuine SafeL2 1.4.1 code,
+//      and SafeL2.execTransaction emits SafeMultiSigTransaction BEFORE it runs
+//      the inner call. Logs cannot be removed, so the first one is authentic
+//      whatever ran later. Modules (logged too) need a first execution to be
+//      enabled. No execution log: fresh. First one at nonce 0 with exactly our
+//      update's fields: ours (with safeTxGas 0 a failing inner call reverts the
+//      whole transaction, log included). Anything else: taken.
+
+export const SAFE_L2_EVENTS = [
+  parseAbiItem("event SafeSetup(address indexed initiator, address[] owners, uint256 threshold, address initializer, address fallbackHandler)"),
+  parseAbiItem("event SafeMultiSigTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures, bytes additionalInfo)"),
+  parseAbiItem("event SafeReceived(address indexed sender, uint256 value)"),
+  parseAbiItem("event ApproveHash(bytes32 indexed approvedHash, address indexed owner)"),
+] as const;
+const [SAFE_SETUP, SAFE_MULTISIG_TX, SAFE_RECEIVED, APPROVE_HASH] = SAFE_L2_EVENTS.map((e) => toEventSelector(e));
+// Emitted by genuine code without running anything in the Safe's context.
+const HARMLESS = new Set([SAFE_RECEIVED, APPROVE_HASH].map((t) => t.toLowerCase()));
+
+export type HistoryLog = {
+  topics: readonly Hex[];
+  data: Hex;
+  blockNumber: bigint | null;
+  logIndex: number | null;
+  transactionHash: Hex | null;
+};
+
+export type HistoryVerdict =
+  | { kind: "fresh" }
+  | { kind: "ours"; txHash: Hex }
+  | { kind: "taken"; reason: string }
+  | { kind: "incomplete"; reason: string };
+
+function sameSafeTxFields(a: SafeTx, b: SafeTx): boolean {
+  return (
+    sameAddress(a.to, b.to) &&
+    a.value === b.value &&
+    a.data.toLowerCase() === b.data.toLowerCase() &&
+    a.operation === b.operation &&
+    a.safeTxGas === b.safeTxGas &&
+    a.baseGas === b.baseGas &&
+    a.gasPrice === b.gasPrice &&
+    sameAddress(a.gasToken, b.gasToken) &&
+    sameAddress(a.refundReceiver, b.refundReceiver)
+  );
+}
+
+/**
+ * P2 on a complete log history of the Safe's address (any order; sorted
+ * here). `intended` is our owner update, null for one click (then any
+ * execution means taken). The history must contain the creation
+ * (SafeSetup), or it is incomplete.
+ *
+ * Known limitation (L5, not handled on purpose): only the CURRENT update
+ * counts as ours. If an earlier update's signatures became public (our batch
+ * reverted on chain), the signers then changed and someone ran that older
+ * update first, the address shows as taken for good, although no foreign
+ * code ran. Accepting older updates would widen what we trust for a very
+ * unlikely way of being blocked.
+ */
+export function classifyCeloHistory(a: { logs: HistoryLog[]; intended: SafeTx | null }): HistoryVerdict {
+  if (a.logs.some((l) => l.blockNumber === null || l.logIndex === null)) {
+    return { kind: "incomplete", reason: "pending logs" };
+  }
+  const logs = [...a.logs].sort((x, y) =>
+    x.blockNumber! === y.blockNumber! ? x.logIndex! - y.logIndex! : x.blockNumber! < y.blockNumber! ? -1 : 1,
+  );
+  const start = logs.findIndex((l) => l.topics[0]?.toLowerCase() === SAFE_SETUP.toLowerCase());
+  if (start < 0) return { kind: "incomplete", reason: "the creation is not in the history" };
+  for (const log of logs.slice(start + 1)) {
+    const topic = log.topics[0]?.toLowerCase() ?? "";
+    if (HARMLESS.has(topic)) continue;
+    if (topic !== SAFE_MULTISIG_TX.toLowerCase()) return { kind: "taken", reason: `first event ${topic.slice(0, 10)}` };
+    try {
+      const { args } = decodeEventLog({ abi: [SAFE_L2_EVENTS[1]], topics: log.topics as [Hex, ...Hex[]], data: log.data });
+      const [nonce] = decodeAbiParameters(
+        [{ type: "uint256" }, { type: "address" }, { type: "uint256" }],
+        args.additionalInfo,
+      );
+      const executed: SafeTx = {
+        to: getAddress(args.to),
+        value: args.value,
+        data: args.data,
+        operation: args.operation === 1 ? 1 : 0,
+        safeTxGas: args.safeTxGas,
+        baseGas: args.baseGas,
+        gasPrice: args.gasPrice,
+        gasToken: getAddress(args.gasToken),
+        refundReceiver: getAddress(args.refundReceiver),
+        nonce,
+      };
+      if (args.operation > 1) return { kind: "taken", reason: "unknown operation" };
+      if (a.intended && nonce === BigInt(0) && sameSafeTxFields(executed, a.intended) && log.transactionHash) {
+        return { kind: "ours", txHash: log.transactionHash };
+      }
+      return { kind: "taken", reason: "the first transaction is not ours" };
+    } catch {
+      return { kind: "taken", reason: "unreadable first transaction" };
+    }
+  }
+  return { kind: "fresh" };
+}
+
+/**
+ * P1: `tx` is our activation batch: from our relayer to MultiSendCallOnly,
+ * with createProxyWithNonce of the founding setup and, when signers changed,
+ * execTransaction of exactly our update after it.
+ */
+export function isOurActivationCalldata(a: {
+  chainId: number;
+  tx: { from: Address; to: Address | null; input: Hex };
+  relayer: Address;
+  safeAddress: Address;
+  founding: OwnerSet;
+  saltNonce: bigint;
+  intended: SafeTx | null;
+}): boolean {
+  if (!a.tx.to || !sameAddress(a.tx.to, multiSendCallOnlyFor(a.chainId)) || !sameAddress(a.tx.from, a.relayer)) {
+    return false;
+  }
+  let calls: ReturnType<typeof decodeMultiSendCallOnly>;
+  try {
+    calls = decodeMultiSendCallOnly(a.tx.input);
+  } catch {
+    return false;
+  }
+  if (calls.some((c) => c.operation !== 0 || c.value !== BigInt(0))) return false;
+  const contracts = safeContractsFor(a.chainId);
+  const create = encodeFunctionData({
+    abi: SAFE_PROXY_FACTORY_ABI,
+    functionName: "createProxyWithNonce",
+    args: [contracts.singleton, foundingInitializer(a.chainId, a.founding), a.saltNonce],
+  }).toLowerCase();
+  const createAt = calls.findIndex((c) => sameAddress(c.to, contracts.proxyFactory) && c.data.toLowerCase() === create);
+  if (createAt < 0) return false;
+  if (!a.intended) return true;
+  return calls.slice(createAt + 1).some((c) => {
+    if (!sameAddress(c.to, a.safeAddress)) return false;
+    try {
+      const { functionName, args } = decodeFunctionData({ abi: SAFE_ABI, data: c.data });
+      if (functionName !== "execTransaction") return false;
+      const [to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver] = args;
+      return sameSafeTxFields(
+        { to, value, data, operation: operation === 1 ? 1 : 0, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver, nonce: BigInt(0) },
+        a.intended!,
+      ) && operation <= 1;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** A broadcast as the chain has it: outcome, and the transaction when it is known. */
+export async function readBroadcast(
+  chainId: number,
+  txHash: Hex,
+): Promise<{ outcome: BroadcastOutcome; tx: { from: Address; to: Address | null; input: Hex } | null }> {
+  const outcome = await broadcastOutcome(chainId, txHash, 0);
+  if (outcome !== "success" && outcome !== "reverted") return { outcome, tx: null };
+  try {
+    const tx = await publicClientFor(chainId).getTransaction({ hash: txHash });
+    return { outcome, tx: { from: getAddress(tx.from), to: tx.to ? getAddress(tx.to) : null, input: tx.input } };
+  } catch (e) {
+    throw new SafeError("relayer_failed", `Broadcast read failed: ${message(e)}`);
+  }
+}
+
+// Log reading. Ranges an RPC refuses are split; the whole history is read or
+// none of it counts.
+const MAX_LOG_REQUESTS = 400;
+// Kept only once the SafeSetup event was found in that block (a lagging node
+// or a reorg could give a block that is too late).
+const creationBlocks = new Map<string, bigint>();
+
+/** The first block at whose end `address` has code (binary search on historical getCode); null if that cannot be read. */
+async function creationBlock(chainId: number, address: Address, head: bigint): Promise<bigint | null> {
+  const cached = creationBlocks.get(`${chainId}:${address.toLowerCase()}`);
+  if (cached !== undefined) return cached;
+  const client = publicClientFor(chainId);
+  let lo = BigInt(0);
+  let hi = head;
+  try {
+    while (lo < hi) {
+      const mid = (lo + hi) / BigInt(2);
+      const code = await client.getCode({ address, blockNumber: mid });
+      if (code && code !== "0x") hi = mid;
+      else lo = mid + BigInt(1);
+    }
+  } catch {
+    return null;
+  }
+  return lo;
+}
+
+/** The head block of `chainId`: every read of one decision refers to it. */
+export async function headBlock(chainId: number): Promise<bigint> {
+  try {
+    return await publicClientFor(chainId).getBlockNumber();
+  } catch (e) {
+    throw new SafeError("relayer_failed", `Block number read failed: ${message(e)}`);
+  }
+}
+
+export type StorageProof = "absent" | "fresh" | "used" | "unavailable";
+
+/**
+ * "fresh" by storage root: one eth_getProof(address, []) at `blockNumber`.
+ * The account must hold SafeProxy 1.4.1's runtime code and its storageHash
+ * must be the root of exactly the founding setup's storage (storage-root.ts),
+ * which a hidden module, an approved hash, a nonce written back or any other
+ * write would change. No code: "absent". Code, but another root or code:
+ * "used" (never fresh; the logs decide between ours and taken).
+ * "unavailable": the node does not answer eth_getProof (the caller falls
+ * back to the log rule).
+ */
+export async function proveFoundingStorage(a: {
+  chainId: number;
+  address: Address;
+  founding: OwnerSet;
+  blockNumber: bigint;
+}): Promise<StorageProof> {
+  let proof: { codeHash: Hex; storageHash: Hex };
+  try {
+    proof = await publicClientFor(a.chainId).getProof({ address: getAddress(a.address), storageKeys: [], blockNumber: a.blockNumber });
+  } catch (e) {
+    console.warn("[safe-celo] eth_getProof not answered, using the log rule", message(e));
+    return "unavailable";
+  }
+  const codeHash = proof.codeHash.toLowerCase();
+  if (codeHash === EMPTY_CODE_HASH) return "absent";
+  if (codeHash !== SAFE_PROXY_RUNTIME_CODE_HASH) return "used";
+  const c = safeContractsFor(a.chainId);
+  const fresh = freshSafeStorageRoot({
+    singleton: c.singleton,
+    owners: a.founding.owners,
+    threshold: a.founding.threshold,
+    fallbackHandler: c.fallbackHandler,
+  });
+  return proof.storageHash.toLowerCase() === fresh.toLowerCase() ? "fresh" : "used";
+}
+
+export async function readSafeHistory(
+  chainId: number,
+  address: Address,
+  range: { toBlock?: bigint; fromBlock?: bigint } = {},
+): Promise<HistoryLog[]> {
+  const client = publicClientFor(chainId);
+  const safe = getAddress(address);
+  let requests = 0;
+  const incomplete = (why: string) => new SafeError("relayer_failed", `Celo history not readable completely: ${why}`);
+  try {
+    const head = range.toBlock ?? (await client.getBlockNumber());
+    const from = range.fromBlock ?? (await creationBlock(chainId, safe, head)) ?? BigInt(0);
+    const out: HistoryLog[] = [];
+    const queue: [bigint, bigint][] = [[from, head]];
+    while (queue.length > 0) {
+      const [lo, hi] = queue.shift()!;
+      if (++requests > MAX_LOG_REQUESTS) throw incomplete("too many requests");
+      try {
+        const logs = await client.getLogs({ address: safe, fromBlock: lo, toBlock: hi });
+        for (const l of logs) {
+          out.push({ topics: l.topics, data: l.data, blockNumber: l.blockNumber, logIndex: l.logIndex, transactionHash: l.transactionHash });
+        }
+      } catch (e) {
+        if (lo === hi) throw incomplete(message(e));
+        const hint = /max block range (\d+)/i.exec(message(e) + " " + (e instanceof BaseError ? (e.details ?? "") : ""));
+        const size = hint ? BigInt(hint[1]) : (hi - lo + BigInt(1)) / BigInt(2);
+        if (size <= BigInt(0)) throw incomplete(message(e));
+        const parts: [bigint, bigint][] = [];
+        for (let b = lo; b <= hi; b += size) parts.push([b, b + size - BigInt(1) > hi ? hi : b + size - BigInt(1)]);
+        if (requests + parts.length > MAX_LOG_REQUESTS) throw incomplete("range too large for this node");
+        queue.unshift(...parts);
+      }
+    }
+    if (range.fromBlock === undefined && from > BigInt(0)) {
+      const setupAt = out.some((l) => l.blockNumber === from && l.topics[0]?.toLowerCase() === SAFE_SETUP.toLowerCase());
+      if (setupAt) creationBlocks.set(`${chainId}:${safe.toLowerCase()}`, from);
+    }
+    return out;
+  } catch (e) {
+    if (isSafeError(e)) throw e;
+    throw incomplete(message(e));
+  }
 }

@@ -724,7 +724,8 @@
           "ownersMissing": "Some of today's signers do not exist on Celo. Without them there would be too few signers to approve anything, and the account would be locked. Change the signers on Gnosis, then try again. Nothing was created and no money moved.",
           "config": "This account has a non-standard configuration on Gnosis, so it cannot be activated on Celo. Nothing was created and no money moved. Contact support.",
           "ownerChangeOpen": "A signer change is still open on Gnosis. Finish or withdraw it, then activate the account on Celo.",
-          "limit": "The limit for Celo accounts or activation attempts has been reached. Contact support."
+          "limit": "The limit for Celo accounts or activation attempts has been reached. Contact support.",
+          "taken": "Someone with the original signers' keys has already used this address on Celo, so La Caisse cannot vouch for it. Do not send money there. The account on Gnosis is not affected. Contact support."
         },
         "missingOnCelo": "This signer does not exist on Celo and will not be able to approve there.",
         "action": {
@@ -786,6 +787,7 @@
         "founders_unavailable": "Too few of the original signers can approve. Nothing was created on Celo and no money moved.",
         "activation_stale": "The signers changed on Gnosis in the meantime, so nothing was sent. Start the activation again.",
         "relayer_no_gas": "La Caisse's relayer does not have enough CELO to pay the network fee. Send CELO to its address (shown on Accounts), then try again.",
+        "celo_address_taken": "Someone with the original signers' keys has already used this address on Celo. Do not send money there; the account on Gnosis is not affected. Contact support.",
         "unknown": "Something went wrong. Try again.",
         "tokenNotEnabled": "This token is not enabled for this fund (Settings → Token).",
         "nameRequired": "Enter a name.",

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { concat, encodeFunctionData, getAddress, parseAbi, toHex, type Address, type Hex } from "viem";
+import { concat, encodeFunctionData, getAddress, parseAbi, toEventSelector, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey } from "viem/accounts";
 
 // The real activation builders against Celo mainnet state, by eth_call on
@@ -237,3 +237,179 @@ describe.skipIf(!RUN)("Celo activation, simulated on forno (eth_call only)", () 
       .rejects.toMatchObject({ code: "invalid_state" });
   }, 60_000);
 });
+
+// H1: what the founders can do at nonce 0 before us, and why only the log
+// tells. One eth_call each on forno through Multicall3, with helper code put
+// in place by a state override; nothing is sent, keys are fresh.
+describe.skipIf(!RUN)("Celo address taken before us (state override, eth_call only)", () => {
+  const SAFE_READS = parseAbi([
+    "function getOwners() view returns (address[])",
+    "function getThreshold() view returns (uint256)",
+    "function nonce() view returns (uint256)",
+    "function getModulesPaginated(address,uint256) view returns (address[],address)",
+    "function isModuleEnabled(address) view returns (bool)",
+  ]);
+  const MC = parseAbi([
+    "function aggregate3((address target,bool allowFailure,bytes callData)[] calls) payable returns ((bool success,bytes returnData)[] returnData)",
+  ]);
+  const HELPER = getAddress("0x00000000000000000000000000000000badc0de1");
+
+  async function rig(a: { writeNonceBack: boolean }) {
+    const { privateKeyToAccount } = await import("viem/accounts");
+    const { keccak256, encodeAbiParameters, decodeFunctionResult } = await import("viem");
+    const ar = await import("./activation-relayer");
+    const st = await import("./safe-tx");
+    const { ownerTransitionCalls } = await import("./activation-rule");
+    const { safeContractsFor, multiSendCallOnlyFor } = await import("./config");
+    const { SAFE_PROXY_FACTORY_ABI } = await import("./abi");
+    const { publicClientFor } = await import("./relayer");
+    const founder = privateKeyToAccount(generatePrivateKey());
+    const n1 = privateKeyToAccount(generatePrivateKey()).address;
+    const n2 = privateKeyToAccount(generatePrivateKey()).address;
+    const c = safeContractsFor(CELO);
+    const founding = { owners: [founder.address], threshold: 1 };
+    const today = { owners: [n1, n2], threshold: 2 };
+    const saltNonce = st.randomSaltNonce();
+    const safe = ar.predictFoundingAddress({ chainId: CELO, founding, saltNonce, proxyCreationCode: await ar.proxyCreationCode(CELO) });
+    // modules[Multicall3] = 1 (Multicall3 is the caller inside this eth_call)
+    const slot = keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [ar.MULTICALL3, BigInt(1)]));
+    const helperCode = a.writeNonceBack
+      ? concat(["0x6001", "0x7f", slot, "0x55", "0x5f600555", "0x00"]) // + nonce (slot 5) = 0
+      : concat(["0x6001", "0x7f", slot, "0x55", "0x365f5f37", "0x5f5f365f73", multiSendCallOnlyFor(CELO), "0x5af400"]); // + run the owner change
+    const ownerChange = st.encodeMultiSendCallOnly(ownerTransitionCalls({ safe, from: founding, to: today }));
+    const rigged = st.buildSafeTx({ to: HELPER, value: BigInt(0), data: a.writeNonceBack ? "0x" : ownerChange, nonce: BigInt(0), operation: 1 });
+    const signature = await founder.signTypedData(st.safeTxTypedData({ chainId: CELO, safeAddress: safe, tx: rigged }) as never);
+    const read = (functionName: string, args: unknown[] = []) => ({
+      target: safe,
+      allowFailure: true,
+      callData: encodeFunctionData({ abi: SAFE_READS, functionName, args } as never),
+    });
+    const SENTINEL = "0x0000000000000000000000000000000000000001" as Address;
+    const { data } = await publicClientFor(CELO).call({
+      to: ar.MULTICALL3,
+      stateOverride: [{ address: HELPER, code: helperCode }],
+      data: encodeFunctionData({
+        abi: MC,
+        functionName: "aggregate3",
+        args: [[
+          {
+            target: c.proxyFactory,
+            allowFailure: false,
+            callData: encodeFunctionData({
+              abi: SAFE_PROXY_FACTORY_ABI,
+              functionName: "createProxyWithNonce",
+              args: [c.singleton, ar.foundingInitializer(CELO, founding), saltNonce],
+            }),
+          },
+          { target: safe, allowFailure: false, callData: ar.execTransactionData(rigged, signature) },
+          read("getOwners"),
+          read("getThreshold"),
+          read("nonce"),
+          read("getModulesPaginated", [SENTINEL, BigInt(50)]),
+          read("isModuleEnabled", [ar.MULTICALL3]),
+        ]],
+      }),
+    });
+    const r = decodeFunctionResult({ abi: MC, functionName: "aggregate3", data: data! });
+    const d = (i: number, functionName: string) =>
+      decodeFunctionResult({ abi: SAFE_READS, functionName, data: r[i].returnData } as never) as unknown;
+    const state = {
+      owners: d(2, "getOwners") as Address[],
+      threshold: Number(d(3, "getThreshold") as bigint),
+      nonce: Number(d(4, "nonce") as bigint),
+      modulesListed: (d(5, "getModulesPaginated") as [Address[], Address])[0],
+      hiddenModule: d(6, "isModuleEnabled") as boolean,
+    };
+    // What SafeL2 1.4.1 logs for this, in order: SafeSetup at creation, then
+    // SafeMultiSigTransaction (before it runs the call), additionalInfo =
+    // abi.encode(nonce, msg.sender, threshold). eth_call returns no logs,
+    // so they are encoded here from the same fields.
+    const { encodeEventTopics } = await import("viem");
+    const [setupEvent, execEvent] = ar.SAFE_L2_EVENTS;
+    const txHash = keccak256("0x01");
+    const logs = [
+      {
+        topics: encodeEventTopics({ abi: [setupEvent], eventName: "SafeSetup", args: { initiator: c.proxyFactory } }) as Hex[],
+        data: encodeAbiParameters(setupEvent.inputs.slice(1), [founding.owners, BigInt(1), getAddress(`0x${"0".repeat(40)}`), c.fallbackHandler]),
+        blockNumber: BigInt(1), logIndex: 0, transactionHash: txHash,
+      },
+      {
+        topics: encodeEventTopics({ abi: [execEvent], eventName: "SafeMultiSigTransaction" }) as Hex[],
+        data: encodeAbiParameters(execEvent.inputs, [
+          rigged.to, rigged.value, rigged.data, rigged.operation, rigged.safeTxGas, rigged.baseGas, rigged.gasPrice,
+          rigged.gasToken, rigged.refundReceiver, signature,
+          encodeAbiParameters([{ type: "uint256" }, { type: "address" }, { type: "uint256" }], [BigInt(0), ar.MULTICALL3, BigInt(1)]),
+        ]),
+        blockNumber: BigInt(2), logIndex: 0, transactionHash: keccak256("0x02"),
+      },
+    ];
+    const ours = await ownerUpdate(safe, founding, today);
+    return { state, founding, today, logs, ours: ours.tx, rigged, ar };
+  }
+
+  it("hidden module, owners = today at nonce 1: the state looks done, the log says taken", async () => {
+    const { state, today, logs, ours, rigged, ar } = await rig({ writeNonceBack: false });
+    expect(state.hiddenModule).toBe(true);
+    expect(state.modulesListed).toEqual([]);
+    expect(state.nonce).toBe(1);
+    expect(state.threshold).toBe(2);
+    expect(state.owners.map((o) => o.toLowerCase()).sort()).toEqual(today.owners.map((o) => o.toLowerCase()).sort());
+    expect(ar.classifyCeloHistory({ logs, intended: ours })).toMatchObject({ kind: "taken" });
+    expect(ar.classifyCeloHistory({ logs, intended: null })).toMatchObject({ kind: "taken" });
+    // the same owner-change calldata as our update, only sent to the helper:
+    // every field counts, not the data alone
+    expect(rigged.data).toBe(ours.data);
+    expect(rigged.to).not.toBe(ours.to);
+    // without the founders' transaction the history is fresh
+    expect(ar.classifyCeloHistory({ logs: logs.slice(0, 1), intended: ours })).toEqual({ kind: "fresh" });
+  }, 60_000);
+
+  it("hidden module, nonce written back to 0, owners = founding: the state looks fresh, the log says taken", async () => {
+    const { state, founding, logs, ours, ar } = await rig({ writeNonceBack: true });
+    expect(state.hiddenModule).toBe(true);
+    expect(state.modulesListed).toEqual([]);
+    expect(state).toMatchObject({ nonce: 0, threshold: 1, owners: founding.owners });
+    expect(ar.classifyCeloHistory({ logs, intended: ours })).toMatchObject({ kind: "taken" });
+    expect(ar.classifyCeloHistory({ logs, intended: null })).toMatchObject({ kind: "taken" });
+  }, 60_000);
+
+  // Fixed blocks only, so these do not age: forno keeps the archive state.
+  const PROOF_BLOCK = BigInt(85564559);
+  const REAL = [
+    { address: "0xb34bacf9662a2ac2b7874a66e22d8b0ecb5dfe33", owners: ["0x0C5ab028280E4E9a238e50A8B6659aEc5A032A6b", "0x73a8766b4aA24d9254230731A409A2f256b3e0E4", "0xd9Db449aa2aa6d5815702D48b952b0E9c18BC51D"], threshold: 3, expected: "fresh" },
+    { address: "0x0fb897f2d90a3b9db7630c42ccf877bd13511870", owners: ["0x891214fB2aA8C9453C699fc9509EEfF9E4Fa78DD", "0xa2F6a6AAEF18aA7cAB8E9D7493d96310B4FF3Db7", "0x5905F05C13E6B39d1374736F1d3dD3272483b9cf"], threshold: 2, expected: "fresh" },
+    { address: "0x8e6eb97a4a2318346508b1eed4c9e73716f47c34", owners: ["0xF3Ad97364bcCC3eA0582Ede58C363888f8C4ec85", "0xe124a98F01A724A027CB10cd4466d8Cc3E2B4520", "0x1D44ef93B1EF7b02bA26d4c12569616C90d69266"], threshold: 2, expected: "fresh" },
+    { address: "0xac3092b8470ba8e8a97147911bdd1d1ea7f9cca7", owners: ["0x0DB254712f61ceE38aC57A24E398c75de354AEe4"], threshold: 1, expected: "used" },
+    { address: "0x63887d89b21fd25a341d77f818e2682011c28eb3", owners: ["0x0DB254712f61ceE38aC57A24E398c75de354AEe4"], threshold: 1, expected: "used" },
+  ] as const;
+
+  it("storage proof on real Celo Safes at a fixed block: unused ones fresh, used ones not, no code absent", async () => {
+    const ar = await import("./activation-relayer");
+    for (const x of REAL) {
+      const got = await ar.proveFoundingStorage({
+        chainId: CELO,
+        address: getAddress(x.address),
+        founding: { owners: x.owners.map((o) => getAddress(o)), threshold: x.threshold },
+        blockNumber: PROOF_BLOCK,
+      });
+      expect([x.address, got]).toEqual([x.address, x.expected]);
+    }
+    // the first unused one before it existed
+    const [first] = REAL;
+    expect(await ar.proveFoundingStorage({
+      chainId: CELO, address: getAddress(first.address), founding: { owners: first.owners.map((o) => getAddress(o)), threshold: 3 }, blockNumber: BigInt(85000000),
+    })).toBe("absent");
+  }, 120_000);
+
+  it("reads a real Safe's log history over a fixed range from its creation (split to the node's range limit)", async () => {
+    const ar = await import("./activation-relayer");
+    const safe = getAddress("0xb34bacf9662a2ac2b7874a66e22d8b0ecb5dfe33"); // created at block 85122941, unused
+    const logs = await ar.readSafeHistory(CELO, safe, { toBlock: BigInt(85122941 + 12000) }); // > 5000 blocks: split
+    expect(logs.length).toBeGreaterThan(0);
+    const sorted = [...logs].sort((x, y) => (x.blockNumber! < y.blockNumber! ? -1 : x.blockNumber! > y.blockNumber! ? 1 : x.logIndex! - y.logIndex!));
+    expect(sorted[0].topics[0]).toBe(toEventSelector(ar.SAFE_L2_EVENTS[0]));
+    expect(sorted[0].blockNumber).toBe(BigInt(85122941));
+    expect(ar.classifyCeloHistory({ logs, intended: null })).toEqual({ kind: "fresh" });
+  }, 120_000);
+});
+
