@@ -913,6 +913,35 @@ describe("Celo sends", () => {
     expect(await tryExecute({ fundId: FUND.id, transactionId: String(row.id) })).toMatchObject({ executed: true });
   });
 
+  it("relayer_no_gas: the row is retried by an owner once the relayer is funded", async () => {
+    seedPair({ threshold: 1 });
+    gas.balance = BigInt(1000);
+    gas.price = BigInt(25_000_000_000);
+    await expect(send("native")).rejects.toMatchObject({ code: "relayer_no_gas" });
+    const [row] = rowsOf(C);
+    await expect(retryExecution({ fundId: FUND.id, transactionId: String(row.id), userId: "u-a" })).rejects.toMatchObject({
+      code: "relayer_no_gas",
+    });
+    expect(row.status).toBe("PENDING");
+    gas.balance = BigInt(10) ** BigInt(18);
+    expect(await retryExecution({ fundId: FUND.id, transactionId: String(row.id), userId: "u-a" })).toMatchObject({
+      executed: true,
+    });
+    expect(row.status).toBe("EXECUTED");
+  });
+
+  it("retry still refuses a PENDING row with another error", async () => {
+    seedPair({ threshold: 1 });
+    gas.balance = BigInt(1000);
+    gas.price = BigInt(25_000_000_000);
+    await expect(send("native")).rejects.toMatchObject({ code: "relayer_no_gas" });
+    const [row] = rowsOf(C);
+    row.errorMessage = "check_unavailable: rpc down";
+    await expect(retryExecution({ fundId: FUND.id, transactionId: String(row.id), userId: "u-a" })).rejects.toMatchObject({
+      code: "invalid_state",
+    });
+  });
+
   it("Gnosis executions read no relayer balance (unchanged)", async () => {
     seedPair({ threshold: 1 });
     const getBalance = vi.fn();

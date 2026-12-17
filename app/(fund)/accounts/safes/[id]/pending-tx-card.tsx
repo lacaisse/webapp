@@ -202,7 +202,8 @@ export function PendingTxCard({
       ? pair.map((s) =>
           s.transactionId === tx.id
             ? { ...s, status: tx.status, signatures: signedCount, threshold,
-                signedByMe: Boolean(me && signatureFor(me.address)) }
+                signedByMe: Boolean(me && signatureFor(me.address)),
+                noGas: tx.status === "PENDING" && rowError === "relayer_no_gas" }
             : { ...s, signedByMe: s.iSigned },
         )
       : null;
@@ -417,7 +418,8 @@ export function PendingTxCard({
               hasPasskey={hasPasskey}
             />
           )}
-          {!sides && canAct && !blocked && !noApprove && tx.status === "FAILED" && (
+          {!sides && canAct && !blocked && !noApprove &&
+            (tx.status === "FAILED" || (tx.status === "PENDING" && rowError === "relayer_no_gas")) && (
             <Button
               type="button"
               size="sm"

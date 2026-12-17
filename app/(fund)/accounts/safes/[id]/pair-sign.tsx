@@ -54,6 +54,7 @@ export type PairSignSide = {
   signatures: number | null; // null: not known (just proposed)
   threshold: number | null;
   signedByMe: boolean;
+  noGas?: boolean; // PENDING with relayer_no_gas: retried once the relayer is funded
 };
 
 export type { PairSigner };
@@ -174,7 +175,7 @@ export function PairSign({
           const state = states[i]!;
           const chain = chainLabel(s.chainId);
           const own = ownSide?.transactionId === s.transactionId ? ownSide : undefined;
-          const action = sideAction({ state, canAct, signer, own: Boolean(own), ownBlocked: Boolean(own?.blocked) });
+          const action = sideAction({ state, canAct, signer, own: Boolean(own), ownBlocked: Boolean(own?.blocked), noGas: s.noGas && !local[s.transactionId]?.executed });
           const error = local[s.transactionId]?.error;
           return (
             <li key={s.transactionId} className="space-y-1.5 px-3 py-2" data-state={state}>

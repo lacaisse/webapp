@@ -50,6 +50,13 @@ describe("sideAction", () => {
     expect(sideAction({ ...base, state: "failed" })).toBe("retry");
     expect(sideAction({ ...base, signer: "server_key", state: "failed" })).toBe("retry");
   });
+  it("retries a side the relayer could not pay for, signed or not by the viewer", () => {
+    expect(sideAction({ ...base, state: "approved", noGas: true })).toBe("retry");
+    expect(sideAction({ ...base, state: "open", noGas: true })).toBe("retry");
+    expect(sideAction({ ...base, state: "done", noGas: true })).toBeNull();
+    expect(sideAction({ ...base, canAct: false, state: "approved", noGas: true })).toBeNull();
+    expect(sideAction({ ...base, own: true, ownBlocked: true, state: "approved", noGas: true })).toBeNull();
+  });
   it("a server key approves in its own dialog here and by a link on the other network", () => {
     expect(sideAction({ ...base, signer: "server_key", own: true, state: "open" })).toBe("approve_server_key");
     expect(sideAction({ ...base, signer: "server_key", state: "open" })).toBe("approve_link");

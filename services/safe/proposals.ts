@@ -2828,7 +2828,10 @@ export async function retryExecution(a: {
   });
   if (!tx) throw new SafeError("not_found", "Transaction not found");
   if (a.userId) await requireActingOwner(a.fundId, a.userId, tx.safe.owners);
-  if (tx.status !== "FAILED") throw new SafeError("invalid_state", "Transaction has not failed");
+  // A Celo row the relayer could not pay for stays PENDING with its
+  // signatures (requireRelayerGas): once funded, it is tried again here too.
+  const noGas = tx.status === "PENDING" && (tx.errorMessage ?? "").startsWith("relayer_no_gas:");
+  if (tx.status !== "FAILED" && !noGas) throw new SafeError("invalid_state", "Transaction has not failed");
   const safeAddress = getAddress(tx.safe.address);
   const state = await readSafeState({ chainId: tx.safe.chainId, safeAddress });
   if (state.nonce > tx.nonce) {
@@ -2856,11 +2859,13 @@ export async function retryExecution(a: {
   // The previous attempt's hash is kept (review S15): if that tx is still
   // in the mempool and mines after all, sync matches it; a new broadcast
   // overwrites it.
-  const reset = await prisma.fundSafeTransaction.updateMany({
-    where: { id: tx.id, safe: { fundId: a.fundId }, status: "FAILED" },
-    data: { status: "PENDING", errorMessage: null },
-  });
-  if (reset.count === 0) throw new SafeError("invalid_state", "Transaction has not failed");
+  if (!noGas) {
+    const reset = await prisma.fundSafeTransaction.updateMany({
+      where: { id: tx.id, safe: { fundId: a.fundId }, status: "FAILED" },
+      data: { status: "PENDING", errorMessage: null },
+    });
+    if (reset.count === 0) throw new SafeError("invalid_state", "Transaction has not failed");
+  }
 
   const exec = await tryExecute({ fundId: a.fundId, transactionId: tx.id });
   return { executed: exec.executed, txHash: exec.txHash };
