@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Celo on the fund pages with the signing host on and off, as static markup
+// (the repo has no DOM test environment): the pair rows and the proposal of a
+// pair.
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import en from "@/messages/en.json";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => undefined, push: () => undefined }),
+}));
+vi.mock("next/dynamic", () => ({ default: () => () => null }));
+vi.mock("@/components/reauth-dialog", () => ({
+  useStepUp: () => ({ check: () => false, pending: false, dialog: null }),
+}));
+vi.mock("@/components/safe-signing/lazy", () => ({
+  LazySignTxDialog: () => <div data-testid="local-sign-dialog" />,
+}));
+vi.mock("@/services/safe/admin-actions", () => ({}));
+vi.mock("@/services/safe/passkey-actions", () => ({}));
+
+import { PairSign, type PairSignSide } from "./[id]/pair-sign";
+import { SignTxHost, useProposeAndSign, type ProposalOutcome } from "./passkey-hooks";
+import { SigningLinksProvider, type SigningLinks } from "./signing-host";
+
+const links: SigningLinks = {
+  host: "sign.example.org",
+  txBase: "https://sign.example.org/t/",
+  keyUrl: "https://sign.example.org/key/fund1",
+};
+
+function page(node: ReactNode, on: boolean) {
+  return renderToStaticMarkup(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <SigningLinksProvider links={on ? links : null}>{node}</SigningLinksProvider>
+    </NextIntlClientProvider>,
+  );
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+const side = (chainId: number, transactionId: string): PairSignSide => ({
+  safeId: `s-${chainId}`,
+  transactionId,
+  chainId,
+  safeTxHash: "0x1",
+  status: "PENDING",
+  signatures: 0,
+  threshold: 2,
+  signedByMe: false,
+});
+const sides = [side(100, "txg"), side(42220, "txc")];
+
+describe("pair rows", () => {
+  const rows = (autoOpen?: string) => (
+    <PairSign sides={sides} signer="passkey" names={{}} hasPasskey canAct autoOpen={autoOpen} />
+  );
+  it("host on: each network's Approve is a link to its own signing page, with the note", () => {
+    const html = page(rows(), true);
+    expect(html).toContain('href="https://sign.example.org/t/txg"');
+    expect(html).toContain('href="https://sign.example.org/t/txc"');
+    expect(html).toContain("Approve on Gnosis");
+    expect(html).toContain("Approve on Celo");
+    expect(html).toContain("You sign on sign.example.org");
+  });
+  it("host on: nothing opens by itself after proposing", () => {
+    expect(page(rows("txg"), true)).not.toContain("local-sign-dialog");
+  });
+  it("host off: buttons, and the dialog of the first side opens by itself as before", () => {
+    const html = page(rows("txg"), false);
+    expect(html).not.toContain("sign.example.org");
+    expect(html).toContain('data-testid="pair-approve-100"');
+    expect(html).toContain("local-sign-dialog");
+    expect(page(rows(), false)).not.toContain("local-sign-dialog");
+  });
+  it("host on: no link for a side the viewer approved already, nor without a passkey", () => {
+    const html = page(
+      <PairSign sides={[{ ...sides[0]!, signedByMe: true }, sides[1]!]} signer="passkey" names={{}} hasPasskey canAct />,
+      true,
+    );
+    expect(html).not.toContain("/t/txg");
+    expect(html).toContain("/t/txc");
+    const none = page(<PairSign sides={sides} signer={null} names={{}} hasPasskey={false} canAct />, true);
+    expect(none).not.toContain("/t/tx");
+    expect(none).not.toContain("You sign on");
+  });
+});
+
+describe("proposing a pair", () => {
+  const handle = { credentialId: "c", transports: [], address: "0x1", rpId: "example.org" };
+  const pairRes = {
+    ok: true,
+    transactionId: "txg",
+    safeTxHash: "0x2",
+    awaitingSignature: true,
+    executed: false,
+    txHash: null,
+    pair: [
+      { safeId: "g", transactionId: "txg", chainId: 100, safeTxHash: "0x2", executed: false, awaitingSignature: true },
+      { safeId: "c", transactionId: "txc", chainId: 42220, safeTxHash: "0x3", executed: false, awaitingSignature: true },
+    ],
+  } as never;
+  const single = { ok: true, transactionId: "txc", safeTxHash: "0x3", awaitingSignature: true, executed: false, txHash: null } as never;
+  function finishWith(on: boolean, res: never) {
+    let finish!: (r: never) => Promise<ProposalOutcome>;
+    function Probe() {
+      finish = useProposeAndSign("s1", handle).finish as never;
+      return null;
+    }
+    page(
+      <SignTxHost>
+        <Probe />
+      </SignTxHost>,
+      on,
+    );
+    return finish(res);
+  }
+  it("host on: the pair dialog takes over (a row per network), no redirect to the first side", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("window", { location: { assign } });
+    const out = await finishWith(true, pairRes);
+    expect(out.paired).toBe(true);
+    expect(assign).not.toHaveBeenCalled();
+  });
+  it("host on: a single Celo transaction goes to its signing page", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("window", { location: { assign } });
+    const out = await finishWith(true, single);
+    expect(assign).toHaveBeenCalledWith("https://sign.example.org/t/txc");
+    expect(out.signUrl).toBe("https://sign.example.org/t/txc");
+  });
+  it("host off: the pair dialog as before", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("window", { location: { assign } });
+    expect((await finishWith(false, pairRes)).paired).toBe(true);
+    expect(assign).not.toHaveBeenCalled();
+  });
+});

@@ -40,6 +40,7 @@ import type { SafeTxSummary } from "@/services/safe/types";
 import { shortAddress } from "../format";
 import { sideAction, sideState, type PairSigner, type SideState } from "../pair-rules";
 import { signTxActions } from "../passkey-hooks";
+import { SigningHostNote, transactionUrlOf, useSigningLinks } from "../signing-host";
 
 // A paired signer change (Gnosis and Celo): one row per network, each with its
 // own button and result. One click, one passkey prompt: Safari allows it only
@@ -92,7 +93,10 @@ export function PairSign({
   const t = useTranslations("fund.safes");
   const format = useFormatter();
   const router = useRouter();
-  const [signing, setSigning] = useState<string | null>(autoOpen ?? null);
+  // Signing host on: each network's Approve is a link to its signing page;
+  // nothing is signed here and nothing opens by itself.
+  const links = useSigningLinks();
+  const [signing, setSigning] = useState<string | null>(links ? null : (autoOpen ?? null));
   const [local, setLocal] = useState<Record<string, Local>>({});
   const [retrying, startRetry] = useTransition();
   const stepUp = useStepUp(hasPasskey);
@@ -159,7 +163,11 @@ export function PairSign({
   };
 
   const current = sides.find((s) => s.transactionId === signing);
-  const actions = current ? signTxActions(current.safeId) : null;
+  const actions = current && !links ? signTxActions(current.safeId, links) : null;
+  const hostLinks = links !== null && sides.some((s, i) => transactionUrlOf(links, s.transactionId) && sideAction({
+    state: states[i]!, canAct, signer, own: ownSide?.transactionId === s.transactionId,
+    ownBlocked: Boolean(ownSide?.transactionId === s.transactionId && ownSide.blocked), noGas: s.noGas,
+  }) === "approve");
 
   return (
     <div className="space-y-2" data-testid="pair-sign" ref={listRef}>
@@ -203,7 +211,19 @@ export function PairSign({
                     </div>
                   </div>
                 </div>
-                {action === "approve" && (
+                {action === "approve" && links && transactionUrlOf(links, s.transactionId) && (
+                  <Button
+                    nativeButton={false}
+                    size="sm"
+                    render={<a href={transactionUrlOf(links, s.transactionId)!} />}
+                    data-pair-action
+                    data-testid={`pair-approve-${s.chainId}`}
+                  >
+                    <Fingerprint />
+                    {t("celo.pair.approveOn", { chain })}
+                  </Button>
+                )}
+                {action === "approve" && !links && (
                   <Button
                     type="button"
                     size="sm"
@@ -251,6 +271,7 @@ export function PairSign({
           );
         })}
       </ul>
+      {hostLinks && links && <SigningHostNote links={links} kind="sign" />}
       {current && actions && (
         <LazySignTxDialog
           open

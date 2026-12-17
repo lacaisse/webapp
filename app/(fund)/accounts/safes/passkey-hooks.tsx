@@ -186,7 +186,9 @@ export function useProposeAndSign(safeId: string, handle: SigningPasskeyHandle |
         error,
         signUrl: null,
       });
-      if (host && (res.pair || res.pairFailures?.length) && (!res.awaitingSignature || handle)) {
+      // A pair: one row per network, also with the signing host on (each row
+      // then links to its own signing page; nothing opens by itself).
+      if (host && (res.pair || res.pairFailures?.length) && (!res.awaitingSignature || handle || links)) {
         const sides = res.pair ?? [];
         host.showPair({
           sides: sides.map((s) => ({
