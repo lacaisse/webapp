@@ -2105,7 +2105,7 @@ export async function proposeMatchOwners(a: {
 
   const calls = ownerTransitionCalls({ safe: celoAddress, from, to });
   const labelOf = (addr: Address) => ownerLabel(primary, addr) ?? ownerLabel(celo, addr);
-  const summary = {
+  const summary: SafeTxSummary = {
     kind: "MATCH_OWNERS",
     added: added.map((address) => ({ address, label: labelOf(address) })),
     removed: removed.map((address) => ({ address, label: labelOf(address) })),
@@ -2114,7 +2114,7 @@ export async function proposeMatchOwners(a: {
     // Not the activation: the MATCH_OWNERS rule (verify/check.ts) allows any
     // nonce only with this mark; the activation stays at nonce 0.
     purpose: "match",
-  } as SafeTxSummary;
+  };
   return propose({
     fundId: a.fund.id,
     safe: celo,
@@ -2163,7 +2163,7 @@ async function matchStaleReason(
 }
 
 /** Refuse to sign a stale match (the row is marked so the card says why). */
-async function requireMatchCurrent(
+export async function requireMatchCurrent(
   fundId: string,
   tx: { id: string; kind: string; summary: unknown; safe: { chainId: number; address: string; primarySafeId: string | null } },
 ): Promise<void> {
@@ -2173,7 +2173,7 @@ async function requireMatchCurrent(
     where: { id: tx.id, safe: { fundId }, status: "PENDING" },
     data: { errorMessage: `${MATCH_STALE_ERROR_PREFIX} ${reason}` },
   });
-  throw new SafeError("chains_differ", `This match no longer brings Celo to Gnosis's signers (${reason})`);
+  throw new SafeError("match_stale", `This match no longer brings Celo to Gnosis's signers (${reason})`);
 }
 
 /**
@@ -2197,7 +2197,7 @@ async function loneOwnerChangeReason(
   return other > 0 ? "signer changes now go on Gnosis and Celo together: propose it again" : null;
 }
 
-async function requireNotLoneOwnerChange(
+export async function requireNotLoneOwnerChange(
   fundId: string,
   tx: { kind: FundSafeTxKind; pairId?: string | null; safe: { id: string; primarySafeId: string | null } },
 ): Promise<void> {

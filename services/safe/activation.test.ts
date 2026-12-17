@@ -537,6 +537,28 @@ describe("one click (signers never changed)", () => {
     expect(activationTx()).toBeUndefined();
   });
 
+  it("a later match at nonce 0 on a one-click Safe is not taken for the activation's update", async () => {
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    expect(celoRow()!.status).toBe("ACTIVE");
+    const before = await view();
+    // "Match Celo to Gnosis" proposed later: nothing ran on Celo, so nonce 0.
+    db.fundSafeTransaction.push({
+      id: "match-1", safeId: celoRow()!.id, kind: "MATCH_OWNERS", nonce: 0, status: "PENDING",
+      safeTxHash: keccak256(toHex("match-1")), to: primaryAddress, value: "0", data: "0x", operation: 0, txHash: null,
+      summary: { kind: "MATCH_OWNERS", added: [], removed: [], threshold: 1, previousThreshold: 2, purpose: "match" },
+      createdAt: new Date(),
+    });
+    // A founder signed the match: not an approval of the activation.
+    db.fundSafeSignature.push({
+      id: "sig-m", transactionId: "match-1", ownerAddress: P1, signature: "0x01", source: "PASSKEY", passkeyId: "pk1",
+      userId: "u1", signedAt: new Date(),
+    });
+    expect(await view()).toEqual(before);
+    expect(await deployActivation({ fundId: FUND, safeId: "g1" })).toEqual({ outcome: "active" });
+    await expect(cancelActivation({ fundId: FUND, safeId: "g1" })).rejects.toThrow();
+    expect(db.fundSafeTransaction.find((t) => t.id === "match-1")).toMatchObject({ status: "PENDING", txHash: null });
+  });
+
   it("reuses a row left ACTIVATING by an interrupted start instead of a second one", async () => {
     chain.noGas = true;
     const first = await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });

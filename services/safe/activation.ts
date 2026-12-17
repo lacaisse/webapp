@@ -214,8 +214,13 @@ async function loadCelo(fundId: string, primaryId: string): Promise<CeloRow | nu
   });
 }
 
+/**
+ * The activation's own update: MATCH_OWNERS at nonce 0 without a purpose. A
+ * later "match Celo to Gnosis" (`purpose: "match"`) can also sit at nonce 0
+ * on a Safe activated in one click (nothing ran there); it is not this.
+ */
 async function loadActivationTx(celoId: string): Promise<ActivationTx | null> {
-  return prisma.fundSafeTransaction.findFirst({
+  const rows = await prisma.fundSafeTransaction.findMany({
     where: { safeId: celoId, kind: "MATCH_OWNERS", nonce: 0 },
     select: {
       id: true,
@@ -229,7 +234,13 @@ async function loadActivationTx(celoId: string): Promise<ActivationTx | null> {
       txHash: true,
       summary: true,
     },
+    orderBy: { createdAt: "asc" },
   });
+  return rows.find((r) => !isMatch(r.summary)) ?? null;
+}
+
+function isMatch(summary: unknown): boolean {
+  return (summary as { purpose?: unknown } | null)?.purpose === "match";
 }
 
 async function celoEnabled(fundId: string): Promise<boolean> {

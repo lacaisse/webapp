@@ -696,7 +696,7 @@ describe("match Celo to Gnosis", () => {
     // Gnosis moves on: D is swapped for another wallet.
     setChain(100, [A, B, Cc, getAddress("0x4444444444444444444444444444444444444444")], 2, 8);
     await expect(signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-b" })).rejects.toMatchObject({
-      code: "chains_differ",
+      code: "match_stale",
     });
     const [row] = rowsOf(C);
     expect(String(row.errorMessage)).toMatch(new RegExp(`^${MATCH_STALE_ERROR_PREFIX}`));

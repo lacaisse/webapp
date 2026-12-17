@@ -27,7 +27,11 @@ import {
   verifyPasskeySignerAssertion,
   type PasskeySignerRow,
 } from "@/services/safe/passkey-signers";
-import { signTransactionWithPasskey } from "@/services/safe/proposals";
+import {
+  requireMatchCurrent,
+  requireNotLoneOwnerChange,
+  signTransactionWithPasskey,
+} from "@/services/safe/proposals";
 import { requireSafeAddressNotDiffering } from "@/services/safe/safe-address";
 import { PasskeyAssertionResponseSchema } from "@/services/safe/schemas";
 import { SafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
@@ -95,6 +99,7 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
       safeTxHash: true,
       summary: true,
       conversionId: true,
+      pairId: true,
       signatures: { select: { ownerAddress: true } },
       safe: {
         select: {
@@ -108,6 +113,7 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
           saltNonce: true,
           setupOwners: true,
           setupThreshold: true,
+          primarySafeId: true,
           fund: { select: { domain: true } },
         },
       },
@@ -155,6 +161,10 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
   if (!check.ok) {
     throw new SafeError("tx_mismatch", `Transaction ${tx.id} does not match its proposal (${check.reason})`);
   }
+  // What signTransactionWithPasskey refuses after the ceremony, refused
+  // before it: a match Gnosis has moved past, a lone change on a paired account.
+  await requireMatchCurrent(fundId, tx);
+  await requireNotLoneOwnerChange(fundId, tx);
 
   const row = await passkeyForSafe({ fundId, safeId: tx.safe.id, userId: a.userId });
   if (!row) throw new SafeError("passkey_missing", "None of your signing keys owns this Safe");

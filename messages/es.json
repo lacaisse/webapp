@@ -861,6 +861,7 @@
         "celo_off": "Celo está desactivado para este fondo (Ajustes → Token).",
         "celo_limit": "Se ha alcanzado el límite de cuentas en Celo o de intentos de activación. Contacta con soporte.",
         "chains_differ": "Los firmantes no son los mismos en Gnosis y en Celo. Primero iguala Celo con Gnosis.",
+        "match_stale": "Los firmantes cambiaron desde que se propuso esta igualación. Retírala e iguala Celo con Gnosis de nuevo.",
         "owner_change_open": "Todavía hay un cambio de firmantes abierto en Gnosis. Primero termínalo o retíralo.",
         "founding_unknown": "No se han encontrado los firmantes originales de esta cuenta, así que no se puede activar en Celo. Contacta con soporte.",
         "founders_unavailable": "Muy pocos firmantes originales pueden aprobar. No se ha creado nada en Celo y no se ha movido dinero.",

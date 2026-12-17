@@ -25,6 +25,8 @@ vi.mock("@/services/safe/alerts", () => ({ notifySafe: vi.fn() }));
 
 const proposals = vi.hoisted(() => ({
   signTransactionWithPasskey: vi.fn(async () => ({ executed: false, txHash: null, ownerAddress: "0x" })),
+  requireMatchCurrent: vi.fn(async () => {}),
+  requireNotLoneOwnerChange: vi.fn(async () => {}),
 }));
 vi.mock("@/services/safe/proposals", () => proposals);
 
@@ -199,6 +201,22 @@ describe("prepareSigning", () => {
       safe: { fundId: "fund1" },
       passkey: { is: { fundId: "fund1", userId: "user1" } },
     });
+  });
+
+  it("refuses a stale match or a lone signer change up front: no key handle, so no challenge", async () => {
+    const { SafeError } = await import("@/services/safe/types");
+    proposals.requireMatchCurrent.mockRejectedValueOnce(new SafeError("match_stale", "Gnosis's signers changed since"));
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("match_stale");
+    proposals.requireNotLoneOwnerChange.mockRejectedValueOnce(new SafeError("chains_differ", "one chain only"));
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("chains_differ");
+    // Both get the loaded row (kind, summary, pairId, the Safe with primarySafeId).
+    expect(proposals.requireMatchCurrent).toHaveBeenCalledWith("fund1", expect.objectContaining({ id: "tx1" }));
+    expect(proposals.requireNotLoneOwnerChange).toHaveBeenCalledWith("fund1", expect.objectContaining({ id: "tx1" }));
+    // The submit path refuses the same way before any assertion is verified.
+    proposals.requireMatchCurrent.mockRejectedValueOnce(new SafeError("match_stale", "x"));
+    expect(await refusal(submitSignature({ userId: "user1", transactionId: "tx1", expectedOrigin: "https://acme.lacaisse.eu", response: assertion(key) }))).toBe("match_stale");
+    expect(proposals.signTransactionWithPasskey).not.toHaveBeenCalled();
+    expect(db.prisma.fundPasskeySigner.updateMany).not.toHaveBeenCalled();
   });
 
   it("refuses a settled transaction", async () => {

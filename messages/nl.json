@@ -866,6 +866,7 @@
         "celo_off": "Celo is uitgeschakeld voor dit fonds (Instellingen → Token).",
         "celo_limit": "De limiet voor rekeningen op Celo of activeringspogingen is bereikt. Neem contact op met support.",
         "chains_differ": "De ondertekenaars op Gnosis en Celo zijn niet dezelfde. Stem Celo eerst af op Gnosis.",
+        "match_stale": "De ondertekenaars zijn gewijzigd sinds deze afstemming werd voorgesteld. Trek ze in en stem Celo opnieuw af op Gnosis.",
         "owner_change_open": "Er staat op Gnosis nog een wijziging van ondertekenaars open. Rond ze eerst af of trek ze in.",
         "founding_unknown": "De oorspronkelijke ondertekenaars van deze rekening zijn niet gevonden, dus ze kan niet op Celo worden geactiveerd. Neem contact op met support.",
         "founders_unavailable": "Te weinig oorspronkelijke ondertekenaars kunnen goedkeuren. Er is niets aangemaakt op Celo en er is geen geld verplaatst.",
