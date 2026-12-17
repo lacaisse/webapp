@@ -125,7 +125,9 @@ Transaction Service mirror happens with the first signature.
 
 Off until `SIGNING_HOST` is set (name, DNS and what the host serves:
 [container.md](./container.md#signing-host)). Registration and signing then move to that one
-host, so script on a fund host, the auth host or a custom domain never meets a signing key.
+host: script on a fund host, the auth host or a custom domain cannot use a key registered
+there, and an assertion made elsewhere with an older key (rpId = the apex) is refused by its
+origin.
 
 **Without it** nothing changes: keys are registered for the apex (`signingPasskeyRpId`) and
 used on the fund's own host.
@@ -167,7 +169,7 @@ used on the fund's own host.
 **Moving an old key.** An apex key keeps signing on the signing host, so a move is advised,
 not required. On `/key/<fundId>` choose replace: the new key is registered for the signing
 host and the old row is closed (`replacedAt`). The old key stays an owner of each Safe, and
-keeps signing there, until the owner swap executes. Per Safe, another owner then proposes the
+keeps signing there, until the owner swap executes. Per Safe, an owner then proposes the
 swap to the new key and the owners sign it (see "Recovery rules"). The page warns, with
 `replace_below_quorum`, when the replacement would leave a Safe unable to reach its threshold.
 

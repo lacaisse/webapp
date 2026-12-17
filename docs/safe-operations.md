@@ -46,7 +46,7 @@ the amount with what you expect.
 **Moving an old key.** A key made before the switch still works on the new address, so
 nothing breaks. We still recommend moving it: open the signing page for your key and replace
 it. The old key remains an owner, and keeps signing, until the swap is done. So on each
-Safe you own, another owner proposes the swap to your new key and the owners sign it, as in
+Safe you own, an owner (you or another) proposes the swap to your new key and the owners sign it, as in
 "When a device is lost". Do it with the owners, not alone, and keep your threshold in
 mind: a replacement that leaves a Safe unable to reach it is flagged before you confirm.
 
