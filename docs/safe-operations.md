@@ -36,8 +36,9 @@ La Caisse. Transactions created only in Safe{Wallet} do not appear in La Caisse.
 
 Once it is switched on, signing happens on one address, `sign.lacaisse.eu`. La Caisse takes
 you there when you press Sign, and brings you back afterwards. Before you use your passkey,
-**check that the address bar shows exactly that address**. Nobody will ask you to sign
-anywhere else, by mail, chat or phone. If someone does, stop and call the other owners.
+**check that the address bar shows exactly that address**. Nobody will ask you to use that
+passkey anywhere else, by mail, chat or phone. If someone does, stop and call the other owners.
+Owners with a wallet of their own, such as a hardware wallet, sign in Safe{Wallet} instead.
 
 The signing page shows the amounts and addresses in full and names only a few well-known
 tokens. It shows no text that someone typed, such as notes or labels. Compare the address and

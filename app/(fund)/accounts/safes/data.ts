@@ -823,13 +823,14 @@ export const getRelayerStatus = cache(
 
 /**
  * A PASSKEY owner's key made before the signing host (its RP ID is not the
- * signing host), not yet replaced, while the signing host is on.
+ * signing host), while the signing host is on. Also when it was replaced:
+ * it controls the Safe until the owner swap has executed.
  */
 export function isOlderKey(
   kind: string,
-  passkey: { rpId: string | null; replacedAt: Date | null } | null,
+  passkey: { rpId: string | null } | null,
   host: string | null,
 ): boolean {
-  if (!host || kind !== "PASSKEY" || !passkey || passkey.replacedAt) return false;
+  if (!host || kind !== "PASSKEY" || !passkey) return false;
   return (passkey.rpId ?? "").toLowerCase() !== host.toLowerCase();
 }

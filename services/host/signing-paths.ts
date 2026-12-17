@@ -31,8 +31,8 @@
 // off is marked only by an undocumented header, so a check built on it
 // would stop working unnoticed with a Next update. Not done. What holds
 // instead: cross-origin action posts are refused by Next, the signing host's
-// own actions check the host type, and a handed-on request runs without
-// this host's session cookie being issued back to it.
+// own actions check the host type, and cookies set by a handed-on action
+// (e.g. a login) do not reach this host's browser session.
 
 import { isSigningPathId } from "./signing";
 

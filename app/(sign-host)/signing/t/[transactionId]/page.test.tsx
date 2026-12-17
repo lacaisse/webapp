@@ -51,4 +51,10 @@ describe("SignTransactionPage", () => {
       [KEY_ADDR.toLowerCase()]: { email: "member@example.org", replaced: false },
     });
   });
+
+  it("names the signed-in account, with a way back to this page after signing out", async () => {
+    const tree = await SignTransactionPage({ params: Promise.resolve({ transactionId: "tx2" }) });
+    const line = find(tree, (e) => "email" in (e.props as object));
+    expect(line?.props).toEqual({ email: "me@example.org", returnTo: "https://sign.example.org/t/tx2" });
+  });
 });

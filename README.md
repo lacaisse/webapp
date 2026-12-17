@@ -158,7 +158,10 @@ Optional: Safe signing passkeys then live on one host (for example `sign.lacaiss
 5. Check `/` on the new host, the login, one signature with an existing key and one new key.
 
 **Never unset or change the name once a key was registered on it.** Those keys cannot sign
-until the name is back. The funds stay safe and the other owners can still act.
+until the name is back. The other owners can act only if enough of them to reach the threshold
+have keys that do not depend on that name; otherwise the Safe is blocked until it is back. So
+keep at least one owner outside the signing host on every Safe with real funds, such as a
+hardware wallet, and enough such owners to reach the threshold where you can.
 
 ### Checks
 
