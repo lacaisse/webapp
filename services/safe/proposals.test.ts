@@ -426,12 +426,12 @@ describe("passkey owners", () => {
     ).rejects.toMatchObject({ code: "not_owner" });
   });
 
-  it("refuses a signer change on a Celo companion alone (it goes with its Gnosis Safe)", async () => {
+  it("refuses a signer change on a Celo companion whose Gnosis Safe is not active (never one chain alone)", async () => {
     seed({ threshold: 2, owners: OWNERS_3 });
     db.fundSafe.find((s) => s.id === safeId)!.primarySafeId = "gnosis-row";
     await expect(
       proposeOwnerChange({ fund: FUND, safeId, userId: "u-a", input: { safeId, change: { kind: "CHANGE_THRESHOLD", threshold: 1 } } }),
-    ).rejects.toMatchObject({ code: "unsupported_chain" });
+    ).rejects.toMatchObject({ code: "invalid_state" });
     expect(db.fundSafeTransaction).toHaveLength(0);
   });
 
@@ -684,6 +684,7 @@ describe("proposeTokenTransfer", () => {
     db.fundDisplayToken.push({
       id: "dt-1",
       fundId: FUND.id,
+      chainId: 100,
       address: USDCE,
       symbol: "USDC.e",
       name: "Bridged USDC",
@@ -734,6 +735,7 @@ describe("proposeTokenTransfer", () => {
     db.fundDisplayToken.push({
       id: "dt-other",
       fundId: "fund-2",
+      chainId: 100,
       address: USDCE,
       symbol: "USDC.e",
       name: "Bridged USDC",

@@ -371,6 +371,22 @@ describe("MATCH_OWNERS (Celo activation, nonce 0)", () => {
     expectNo(check(rawOf({ to: SAFE, data: swapOwnerData([A, B, C], B, B) }, { chainId: CELO, nonce: 0 }),
       { ...swapSummary, added: [], removed: [] }), "owner");
   });
+
+  it("a later match (purpose \"match\") may take any nonce; the activation stays at nonce 0", () => {
+    const at = (nonce: number) => rawOf({ to: swapOne.to, data: swapOne.data }, { chainId: CELO, nonce });
+    const match = { ...swapSummary, purpose: "match" };
+    expectOk(check(at(0), match));
+    expectOk(check(at(7), match));
+    expectOk(check(update(founding, { owners: [D, E, A], threshold: 3 }), { ...manySummary, purpose: "match" }));
+    // Without the mark it is the activation: nonce 0 only, whatever else matches.
+    expectNo(check(at(7), swapSummary), "kind");
+    expectNo(check(at(7), { ...swapSummary, purpose: null }), "kind");
+    expectNo(check(at(7), { ...swapSummary, purpose: "activation" }), "kind");
+    expectNo(check(at(0), { ...swapSummary, purpose: "anything" }), "kind");
+    // The mark changes nothing else: a match must still say what the calls do.
+    expectNo(check(at(7), { ...match, threshold: 3 }), "threshold");
+    expectNo(check(at(7), { ...match, removed: [] }), "owner");
+  });
 });
 
 describe("REJECTION", () => {

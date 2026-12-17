@@ -66,7 +66,7 @@ export async function requireProposerStepUp(
   return requireStepUp(t);
 }
 
-export function proposed(res: ProposeResult): ProposeActionResult {
+export function proposed(res: ProposeResult, t?: T): ProposeActionResult {
   return {
     ok: true,
     transactionId: res.transactionId,
@@ -74,12 +74,27 @@ export function proposed(res: ProposeResult): ProposeActionResult {
     executed: res.executed,
     txHash: res.txHash,
     awaitingSignature: res.awaitingSignature,
+    ...(res.pair ? { pair: res.pair } : {}),
+    ...(res.pairFailures
+      ? {
+          pairFailures: res.pairFailures.map((f) => ({
+            safeId: f.safeId,
+            chainId: f.chainId,
+            transactionId: f.transactionId,
+            error: t ? t(`fund.safes.errors.${f.code}` as never) : f.code,
+          })),
+        }
+      : {}),
   };
 }
 
-export function revalidateSafe(safeId?: string) {
+export function revalidateSafe(safeId?: string, pair?: { safeId: string }[]) {
   revalidatePath("/accounts");
   if (safeId) revalidatePath(`/accounts/safes/${safeId}`);
+  // The other sides of a pair show the change too.
+  for (const side of pair ?? []) {
+    if (side.safeId !== safeId) revalidatePath(`/accounts/safes/${side.safeId}`);
+  }
   refresh();
 }
 
