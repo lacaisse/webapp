@@ -2,7 +2,7 @@
 "use client";
 
 import { AlertTriangle, ExternalLink } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
 import { CopyButton } from "@/components/copy-button";
@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { BREAD_CONTRACTS_BY_CHAIN } from "@/services/convert/assets";
 import { explorerAddressUrl } from "@/services/safe/config";
+import { matchedCowOrder } from "@/services/safe/verify/check";
 import type { DecodedCall, DecodedSafeTx, RawSafeTx, TxContext } from "@/services/safe/verify/types";
 
 import {
@@ -165,10 +166,21 @@ function CallFacts({
   threshold: (n: number) => ReactNode;
 }) {
   const t = useTranslations("fund.safes.verify");
+  const format = useFormatter();
   const chainId = raw.chainId;
   // The decoder only recognises these calls at the chain's configured
   // contracts, so the configured address is the one called.
   const bread = Object.hasOwn(BREAD_CONTRACTS_BY_CHAIN, chainId) ? BREAD_CONTRACTS_BY_CHAIN[chainId] : null;
+  // An ERC-20 amount: from the context, else the chain's pinned 18-decimal
+  // tokens (WXDAI, BREAD), else raw units.
+  const erc20 = (token: string, units: string): TokenAmount => {
+    const a = tokenAmount(ctx, token, units);
+    if (a.human !== null || !bread) return a;
+    if (token.toLowerCase() === bread.wxdai.toLowerCase()) return pinnedAmount(units, "WXDAI", token);
+    if (token.toLowerCase() === bread.bread.toLowerCase()) return pinnedAmount(units, "BREAD", token);
+    return a;
+  };
+  const isSafe = (a: string) => a.toLowerCase() === raw.safeAddress.toLowerCase();
   const contract = (a: string | undefined): [string, ReactNode][] => (a ? [[t("fields.contract"), address(a)]] : []);
   const head = (text: ReactNode, danger = false) => (
     <p className={cn("text-sm font-medium break-words", danger && "text-destructive")}>
@@ -201,7 +213,7 @@ function CallFacts({
       );
     }
     case "erc20_transfer": {
-      const a = tokenAmount(ctx, call.token, call.units);
+      const a = erc20(call.token, call.units);
       return (
         <>
           {head(t("calls.send"))}
@@ -214,7 +226,7 @@ function CallFacts({
       );
     }
     case "erc20_approve": {
-      const a = tokenAmount(ctx, call.token, call.units);
+      const a = erc20(call.token, call.units);
       return (
         <>
           {head(t("calls.approve"))}
@@ -265,21 +277,48 @@ function CallFacts({
       );
     case "reject":
       return head(t("calls.reject", { nonce: raw.nonce }));
-    case "cow_presign":
+    case "cow_presign": {
+      // The order this uid hashes from, among the conversion's recorded
+      // orders: what the swap pays at least, to whom, and until when.
+      const order = matchedCowOrder({ chainId, safe: raw.safeAddress, uid: call.uid, orders: ctx?.orders ?? [] });
+      const orderRows: [string, ReactNode][] = order
+        ? [
+            [t("fields.sold"), amount(erc20(order.sellToken, order.sellAmount.toString()))],
+            [t("fields.minReceived"), amount(erc20(order.buyToken, order.buyAmount.toString()))],
+            [
+              t("fields.orderReceiver"),
+              isSafe(order.receiver) ? (
+                <span key="r" className="font-medium">
+                  {t("thisSafe")}
+                </span>
+              ) : (
+                address(order.receiver, { flag: true })
+              ),
+            ],
+            [
+              t("fields.expires"),
+              format.dateTime(new Date(order.validTo * 1000), { dateStyle: "medium", timeStyle: "short" }),
+            ],
+          ]
+        : ctx
+          ? [[t("fields.orderDetails"), <span key="n" className="font-medium text-warning">{t("orderUnknown")}</span>]]
+          : []; // settled rows carry no context: nothing to match against
       return (
         <>
           {head(t("calls.cowPresign"))}
           {fields([
+            ...orderRows,
             [t("fields.order"), <Mono key="o" value={call.uid} />],
             [t("fields.settlement"), address(call.settlement)],
           ])}
         </>
       );
+    }
     case "wxdai_withdraw":
       return (
         <>
           {head(t("calls.unwrap"))}
-          {fields([[t("fields.amount"), amount(pinnedAmount(call.units, "WXDAI", null))], ...contract(bread?.wxdai)])}
+          {fields([[t("fields.amount"), amount(pinnedAmount(call.units, "WXDAI", bread?.wxdai ?? null))], ...contract(bread?.wxdai)])}
         </>
       );
     case "wxdai_deposit":

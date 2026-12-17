@@ -950,7 +950,12 @@
           "to": "Vers",
           "value": "Valeur (wei)",
           "data": "Données",
-          "operation": "Opération"
+          "operation": "Opération",
+          "sold": "Vend",
+          "minReceived": "Reçoit au moins",
+          "orderReceiver": "Payé à",
+          "expires": "Valable jusqu'au",
+          "orderDetails": "Ordre"
         },
         "mismatchTitle": "Cette transaction ne correspond pas à sa proposition",
         "mismatchBody": "Ses champs bruts font autre chose que ce que dit la proposition ({reason}). Personne ne peut la signer et elle ne sera pas exécutée. Rejetez-la ou retirez-la.",
@@ -1003,7 +1008,9 @@
           "hashExternal": "Le hash de chaque transaction peut aussi être comparé dans Safe'{Wallet}'.",
           "hashNoExternal": "Les propositions de ce Safe ne sont pas publiées dans Safe'{Wallet}'. Pour vérifier un hash, saisissez les champs bruts dans n’importe quel outil de hash Safe.",
           "externalOnly": "Les transactions créées uniquement dans Safe'{Wallet}' n’apparaissent pas ici."
-        }
+        },
+        "thisSafe": "Ce Safe",
+        "orderUnknown": "La Caisse n'a aucune trace de cet ordre. Ne signez pas."
       }
     },
     "team": {

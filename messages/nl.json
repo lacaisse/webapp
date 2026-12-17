@@ -933,7 +933,12 @@
           "to": "Naar",
           "value": "Waarde (wei)",
           "data": "Data",
-          "operation": "Operatie"
+          "operation": "Operatie",
+          "sold": "Verkoopt",
+          "minReceived": "Ontvangt minstens",
+          "orderReceiver": "Betaald aan",
+          "expires": "Geldig tot",
+          "orderDetails": "Order"
         },
         "mismatchTitle": "Deze transactie komt niet overeen met haar voorstel",
         "mismatchBody": "De ruwe velden doen iets anders dan het voorstel zegt ({reason}). Niemand kan ze ondertekenen en ze wordt niet uitgevoerd. Wijs ze af of trek ze in.",
@@ -986,7 +991,9 @@
           "hashExternal": "De hash van elke transactie kan ook in Safe'{Wallet}' worden vergeleken.",
           "hashNoExternal": "De voorstellen van deze Safe worden niet gepubliceerd in Safe'{Wallet}'. Om een hash te controleren, vul je de ruwe velden in een willekeurige Safe-hashtool in.",
           "externalOnly": "Transacties die alleen in Safe'{Wallet}' zijn aangemaakt, verschijnen hier niet."
-        }
+        },
+        "thisSafe": "Deze Safe",
+        "orderUnknown": "La Caisse heeft geen gegevens van deze order. Onderteken niet."
       }
     },
     "team": {

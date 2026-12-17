@@ -950,7 +950,12 @@
           "to": "To",
           "value": "Value (wei)",
           "data": "Data",
-          "operation": "Operation"
+          "operation": "Operation",
+          "sold": "Sells",
+          "minReceived": "Receives at least",
+          "orderReceiver": "Paid to",
+          "expires": "Valid until",
+          "orderDetails": "Order"
         },
         "mismatchTitle": "This transaction does not match its proposal",
         "mismatchBody": "Its raw fields do something other than what the proposal says ({reason}). Nobody can sign it and it will not run. Reject it or withdraw it.",
@@ -1003,7 +1008,9 @@
           "hashExternal": "The hash of each transaction can also be compared in Safe'{Wallet}'.",
           "hashNoExternal": "This Safe's proposals are not published in Safe'{Wallet}'. To check a hash, enter the raw fields in any Safe hash tool.",
           "externalOnly": "Transactions created only in Safe'{Wallet}' do not appear here."
-        }
+        },
+        "thisSafe": "This Safe",
+        "orderUnknown": "La Caisse has no record of this order. Do not sign."
       }
     },
     "team": {
