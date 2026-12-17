@@ -511,6 +511,26 @@ describe("sync and the check against the proposal (plan lc2)", () => {
     );
   });
 
+  it("clears a recorded mismatch once the check passes again, with or without the service", async () => {
+    for (const serviceOn of [true, false]) {
+      txService.isTxServiceEnabled.mockReturnValue(serviceOn);
+      const tx = addTx({ errorMessage: "tx_mismatch: token" });
+      verify.checkSafeTx.mockReturnValue({ ok: true, decoded: null });
+      await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+      expect(tx.errorMessage).toBeNull();
+      db.fundSafeTransaction.length = 0;
+    }
+  });
+
+  it("leaves a recorded mismatch when the check cannot run now", async () => {
+    const tx = addTx({ errorMessage: "tx_mismatch: token" });
+    verify.checkSafeTx.mockImplementation(() => {
+      throw new Error("rpc down");
+    });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(tx.errorMessage).toBe("tx_mismatch: token");
+  });
+
   it("neither publishes nor feeds a row that fails its check, and does not execute it", async () => {
     const tx = addTx();
     db.fundSafeSignature.push({ id: "s-a", transactionId: tx.id, ownerAddress: A, signature: sig("1a"), source: "LACAISSE" });

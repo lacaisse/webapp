@@ -1392,6 +1392,16 @@ describe("a row that does not match its proposal (H1)", () => {
     expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
   });
 
+  it("a passing check before signing clears a mismatch recorded earlier", async () => {
+    seed({ threshold: 3, owners: OWNERS_3 });
+    const res = await transfer("u-a");
+    const row = db.fundSafeTransaction[0];
+    row.errorMessage = "tx_mismatch: token";
+    await signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-b" });
+    expect(row.errorMessage).toBeNull();
+    expect(row.status).toBe("PENDING");
+  });
+
   it("refuses proposing, signing and executing on a Safe whose address differs from its setup", async () => {
     seed({ threshold: 2, owners: OWNERS_3 });
     const res = await transfer("u-a");

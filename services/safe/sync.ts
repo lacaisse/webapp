@@ -13,6 +13,7 @@ import {
   MISMATCH_ERROR_PREFIX,
   checkStoredTransaction,
   clearMirrorFailure,
+  clearStoredMismatch,
   isOwnerChangeKind,
   noteMirrorFailure,
   recordExecuted,
@@ -358,8 +359,10 @@ export async function syncSafe(a: {
     // A row that does not decode to its proposal is neither published nor
     // fed with Safe{Wallet} confirmations (tryExecute refuses it anyway); a
     // check that cannot run now is retried next pass.
+    // A row carrying a recorded mismatch is checked again in any case, so a
+    // refusal that no longer holds is cleared.
     let checked = true;
-    if (serviceOn) {
+    if (serviceOn || tx.errorMessage?.startsWith(MISMATCH_ERROR_PREFIX)) {
       try {
         const check = await checkStoredTransaction(a.fundId, safe, tx);
         if (!check.ok) {
@@ -368,6 +371,10 @@ export async function syncSafe(a: {
             where: { id: tx.id, safe: { fundId: a.fundId }, status: "PENDING" },
             data: { errorMessage: `${MISMATCH_ERROR_PREFIX} ${check.reason}` },
           });
+        } else if (tx.errorMessage?.startsWith(MISMATCH_ERROR_PREFIX)) {
+          // A mismatch recorded earlier that this check no longer finds.
+          await clearStoredMismatch(a.fundId, tx.id);
+          tx.errorMessage = null;
         }
       } catch (e) {
         checked = false;

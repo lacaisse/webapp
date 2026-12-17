@@ -1571,7 +1571,30 @@ async function checkedSafeTx(fundId: string, tx: SignableTx) {
   const ctx = await contextFor(fundId, tx.safe.chainId, tx.kind, tx.conversionId);
   const check = checkFields(tx.safe.chainId, safeAddress, tx, ctx);
   if (!check.ok) throw mismatchError(check.reason);
+  // A mismatch recorded by an earlier check no longer holds.
+  if (tx.errorMessage?.startsWith(MISMATCH_ERROR_PREFIX)) await clearStoredMismatch(fundId, tx.id);
   return { safeAddress, safeTx };
+}
+
+/**
+ * Drop a recorded `tx_mismatch:` once a later check of the same row passes
+ * (e.g. a token that was missing from the context is back). Only that prefix
+ * is cleared, and only on a PENDING row. Never throws.
+ */
+export async function clearStoredMismatch(fundId: string, transactionId: string): Promise<void> {
+  try {
+    await prisma.fundSafeTransaction.updateMany({
+      where: {
+        id: transactionId,
+        safe: { fundId },
+        status: "PENDING",
+        errorMessage: { startsWith: MISMATCH_ERROR_PREFIX },
+      },
+      data: { errorMessage: null },
+    });
+  } catch (err) {
+    console.warn("[safe] could not clear a recorded mismatch", transactionId, errorMessageOf(err));
+  }
 }
 
 /**

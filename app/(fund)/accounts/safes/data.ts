@@ -310,8 +310,9 @@ export function txCheckView(a: {
       : { state: "unavailable", decoded: check.decoded };
   }
   if (!check.ok) return { state: "mismatch", reason: check.reason, decoded: check.decoded, stored: stored !== null };
-  // A refusal the server recorded stands even if this read passes.
-  if (stored) return { state: "mismatch", reason: stored, decoded: check.decoded, stored: true };
+  // A fresh check that passes wins over a refusal recorded earlier (the
+  // server clears it on its next check); the stored one is only shown when
+  // no fresh check was possible (above).
   return { state: "ok", decoded: check.decoded };
 }
 
