@@ -2807,7 +2807,8 @@
             "tooMany": "Vous pouvez ajouter au plus {max} jetons personnalisés.",
             "notFound": "Ce jeton n'est plus dans la liste.",
             "addressChecksum": "L'adresse contient une majuscule incorrecte (somme de contrôle). Vérifiez-la ou collez-la en minuscules.",
-            "symbolCollides": "Le symbole « {symbol} » est déjà celui du jeton de la caisse ou d'un jeton intégré ; il prêterait à confusion."
+            "symbolCollides": "Le symbole « {symbol} » est déjà celui du jeton de la caisse ou d'un jeton intégré ; il prêterait à confusion.",
+            "tooManyDecimals": "Ce jeton utilise plus de {max} décimales. La Caisse ne peut pas vérifier ses montants : il ne peut pas être ajouté."
           }
         }
       },

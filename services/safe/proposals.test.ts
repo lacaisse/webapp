@@ -1371,6 +1371,23 @@ describe("a row that does not match its proposal (H1)", () => {
     expect(row.errorMessage).not.toContain("SECRETKEY123");
   });
 
+  it("a token unreadable now (RPC) blocks its transfer as temporary, never as a stored mismatch", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    const res = await transfer("u-a");
+    const row = db.fundSafeTransaction[0];
+    // The fund token's decimals cannot be read now: it is left out of tokens.
+    context.txContextFor.mockResolvedValue({ tokens: [], orders: [], unreadable: [{ key: "fund", address: TOKEN }] });
+    await expect(
+      signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-b" }),
+    ).rejects.toMatchObject({ code: "relayer_failed" });
+    db.fundSafeSignature.push({ id: "sig-b", transactionId: row.id, ownerAddress: B, signature: sigFor("1b"), source: "LACAISSE" });
+    const exec = await tryExecute({ fundId: FUND.id, transactionId: res.transactionId });
+    expect(exec.reason).toBe("unavailable");
+    expect(row.status).toBe("PENDING");
+    expect(row.errorMessage).toMatch(/^check_unavailable: /);
+    expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
+  });
+
   it("reads the Safe's wiring live before sending and stops on drift", async () => {
     seed({ threshold: 2, owners: OWNERS_3 });
     const res = await transfer("u-a");

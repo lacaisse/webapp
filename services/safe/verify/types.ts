@@ -51,6 +51,10 @@ export type TxContext = {
   // ("fund", "native", "eure", "custom:<lowercased address>"); symbol is display only.
   tokens: { address: Address | null; symbol: string; decimals: number; key?: string }[];
   orders: JsonCowOrder[];
+  // Tokens whose decimals could not be read now (RPC failure): left out of
+  // `tokens`. A failed check of a transaction involving one of them is not a
+  // verdict (verify/context-rule.ts). Absent = none.
+  unreadable?: { key: string; address: Address }[];
 };
 
 export type TxMismatch =

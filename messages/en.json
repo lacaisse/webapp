@@ -2807,7 +2807,8 @@
             "tooMany": "You can add at most {max} custom tokens.",
             "notFound": "This token is no longer in the list.",
             "addressChecksum": "The address has a wrong capital letter (checksum). Check it, or paste it in lowercase.",
-            "symbolCollides": "The symbol \"{symbol}\" is already the fund token's or a built-in token's; it would be confusing."
+            "symbolCollides": "The symbol \"{symbol}\" is already the fund token's or a built-in token's; it would be confusing.",
+            "tooManyDecimals": "This token uses more than {max} decimals. La Caisse cannot check its amounts, so it cannot be added."
           }
         }
       },

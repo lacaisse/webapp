@@ -2735,7 +2735,8 @@
             "tooMany": "Puedes añadir como máximo {max} tokens personalizados.",
             "notFound": "Este token ya no está en la lista.",
             "addressChecksum": "La dirección tiene una mayúscula incorrecta (suma de verificación). Compruébela o péguela en minúsculas.",
-            "symbolCollides": "El símbolo «{symbol}» ya es el del token del fondo o de un token integrado; sería confuso."
+            "symbolCollides": "El símbolo «{symbol}» ya es el del token del fondo o de un token integrado; sería confuso.",
+            "tooManyDecimals": "Este token usa más de {max} decimales. La Caisse no puede comprobar sus importes, así que no se puede añadir."
           }
         }
       },

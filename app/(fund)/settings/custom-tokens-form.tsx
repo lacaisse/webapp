@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useOptimistic, useState, useTransition } from "react";
 
 import { CopyButton } from "@/components/copy-button";
+import { useStepUp } from "@/components/reauth-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,29 +32,42 @@ const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 // registered to show next to its fund token on the Accounts pages. Adding
 // reads symbol / name / decimals from the contract server-side; the list
 // comes back from the server (the actions revalidate /settings), removal
-// hides the row optimistically.
-export function CustomTokensForm({ tokens }: { tokens: CustomDisplayToken[] }) {
+// hides the row optimistically. Both ask for a recent sign-in (step-up): the
+// token list feeds the Safe transaction checks.
+export function CustomTokensForm({
+  tokens,
+  hasPasskey,
+}: {
+  tokens: CustomDisplayToken[];
+  hasPasskey: boolean;
+}) {
   const t = useTranslations("fund.settings.token.customTokens");
   const [address, setAddress] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [adding, startAdding] = useTransition();
+  const stepUp = useStepUp(hasPasskey);
   const [optimistic, hide] = useOptimistic(tokens, (rows, id: string) =>
     rows.filter((row) => row.id !== id),
   );
 
-  const onAdd = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    const value = address.trim();
-    if (!value) return;
+  const add = (value: string) => {
     startAdding(async () => {
       const result = await addDisplayTokenAction({ address: value });
+      if (stepUp.check(result, () => add(value))) return;
       if ("error" in result) {
         setError(result.error);
         return;
       }
       setAddress("");
     });
+  };
+
+  const onAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const value = address.trim();
+    if (!value) return;
+    add(value);
   };
 
   return (
@@ -84,7 +98,12 @@ export function CustomTokensForm({ tokens }: { tokens: CustomDisplayToken[] }) {
                   <span>{t("decimals", { decimals: tok.decimals })}</span>
                 </div>
               </div>
-              <RemoveTokenButton token={tok} onRemoved={hide} onError={setError} />
+              <RemoveTokenButton
+                token={tok}
+                hasPasskey={hasPasskey}
+                onRemoved={hide}
+                onError={setError}
+              />
             </li>
           ))}
         </ul>
@@ -106,7 +125,7 @@ export function CustomTokensForm({ tokens }: { tokens: CustomDisplayToken[] }) {
             className="font-mono text-xs"
             disabled={adding}
           />
-          <Button type="submit" disabled={adding || address.trim() === ""}>
+          <Button type="submit" disabled={adding || stepUp.pending || address.trim() === ""}>
             {adding ? <Loader2 className="animate-spin" /> : <Plus />}
             {adding ? t("adding") : t("add")}
           </Button>
@@ -118,16 +137,19 @@ export function CustomTokensForm({ tokens }: { tokens: CustomDisplayToken[] }) {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
+      {stepUp.dialog}
     </div>
   );
 }
 
 function RemoveTokenButton({
   token,
+  hasPasskey,
   onRemoved,
   onError,
 }: {
   token: CustomDisplayToken;
+  hasPasskey: boolean;
   onRemoved: (id: string) => void;
   onError: (message: string | null) => void;
 }) {
@@ -135,12 +157,15 @@ function RemoveTokenButton({
   const tCommon = useTranslations("common");
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
+  const stepUp = useStepUp(hasPasskey);
 
   const onConfirm = () => {
     onError(null);
     startTransition(async () => {
       onRemoved(token.id);
       const result = await removeDisplayTokenAction({ id: token.id });
+      // Asked for a recent sign-in: the dialog stays open and retries.
+      if (stepUp.check(result, onConfirm)) return;
       setOpen(false);
       if ("error" in result) onError(result.error);
     });
@@ -172,10 +197,11 @@ function RemoveTokenButton({
           <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
             {tCommon("cancel")}
           </Button>
-          <Button variant="destructive" onClick={onConfirm} disabled={pending}>
+          <Button variant="destructive" onClick={onConfirm} disabled={pending || stepUp.pending}>
             {t("remove")}
           </Button>
         </DialogFooter>
+        {stepUp.dialog}
       </DialogContent>
     </Dialog>
   );

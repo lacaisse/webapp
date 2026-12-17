@@ -42,6 +42,7 @@ import {
   type PasskeySignerRow,
 } from "./passkey-signers";
 import { txContextFor } from "./verify/context";
+import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "./verify/context-rule";
 import { checkSafeTx, type RawSafeTx, type TxCheck, type TxContext, type TxMismatch } from "./verify/types";
 import { onConversionProposalGone, onConversionTxExecuted } from "@/services/convert/progress";
 
@@ -247,20 +248,17 @@ function requireOwnerChangeRules(
 // Checks shared by creation, owner changes, signing and execution
 // ---------------------------------------------------------------------------
 
-// Kinds whose check reads nothing from the TxContext (owner calls, the empty
-// self-call). Any other kind, including one added later, gets the full
-// context.
-const NO_CONTEXT_KINDS: readonly string[] = ["REJECTION", ...OWNER_CHANGE_KINDS];
-const EMPTY_CONTEXT: TxContext = { tokens: [], orders: [] };
-
-/** The context a kind's check needs. Throws when it cannot be loaded (e.g. an RPC failure). */
+/**
+ * The context a kind's check needs (verify/context-rule.ts: owner changes and
+ * rejections need none). Throws when it cannot be loaded (e.g. the fund is gone).
+ */
 async function contextFor(
   fundId: string,
   chainId: number,
   kind: string,
   conversionId: string | null,
 ): Promise<TxContext> {
-  if (NO_CONTEXT_KINDS.includes(kind)) return EMPTY_CONTEXT;
+  if (!kindNeedsContext(kind)) return EMPTY_TX_CONTEXT;
   return txContextFor({ fundId, chainId, conversionId });
 }
 
@@ -275,7 +273,10 @@ type CheckedFields = {
   summary: unknown;
 };
 
-/** checkSafeTx on a row's stored fields (never throws). */
+/**
+ * checkSafeTx on a row's stored fields. Throws relayer_failed (never a
+ * mismatch) when the check involves a token the context could not read now.
+ */
 function checkFields(chainId: number, safeAddress: Address, row: CheckedFields, ctx: TxContext): TxCheck {
   if (row.operation !== 0 && row.operation !== 1) return { ok: false, reason: "operation", decoded: null };
   const raw: RawSafeTx = {
@@ -287,13 +288,18 @@ function checkFields(chainId: number, safeAddress: Address, row: CheckedFields, 
     operation: row.operation,
     nonce: row.nonce,
   };
-  return checkSafeTx({
+  const check = checkSafeTx({
     raw,
     safeTxHash: row.safeTxHash as Hex,
     kind: row.kind as FundSafeTxKind,
     summary: row.summary as SafeTxSummary,
     ctx,
   });
+  // A token of this transaction could not be read now: no verdict either way.
+  if (checkNotPossible(check, { raw, summary: row.summary, ctx })) {
+    throw new SafeError("relayer_failed", "A token of this transaction could not be read now; try again later");
+  }
+  return check;
 }
 
 function mismatchError(reason: TxMismatch): SafeError {
@@ -1828,6 +1834,7 @@ export async function tryExecute(a: {
   if (!row || row.status !== "EXECUTING") return { executed: false, txHash: null, reason: "not_pending" };
 
   let ctx: TxContext;
+  let check: TxCheck;
   try {
     assertAllowedOperation(safe.chainId, row);
   } catch (e) {
@@ -1843,12 +1850,12 @@ export async function tryExecute(a: {
       return { executed: false, txHash: null, reason: "config" };
     }
     ctx = await contextFor(a.fundId, safe.chainId, row.kind, row.conversionId);
+    check = checkFields(safe.chainId, safeAddress, row, ctx);
   } catch (e) {
     console.warn("[safe] pre-send checks unavailable", tx.id, errorMessageOf(e));
     await release(`${UNAVAILABLE_ERROR_PREFIX} ${errorMessageOf(e)}`);
     return { executed: false, txHash: null, reason: "unavailable" };
   }
-  const check = checkFields(safe.chainId, safeAddress, row, ctx);
   if (!check.ok) {
     console.warn("[safe] transaction does not match its proposal, not executed", tx.id, check.reason);
     await release(`${MISMATCH_ERROR_PREFIX} ${check.reason}`);

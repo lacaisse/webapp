@@ -24,8 +24,11 @@ export type Erc20Metadata = {
   decimals: number;
 };
 
+/** The most decimals a registered token may have. */
+export const MAX_TOKEN_DECIMALS = 36;
+
 export class Erc20MetadataError extends Error {
-  readonly code: "not_erc20" | "unsupported_chain";
+  readonly code: "not_erc20" | "unsupported_chain" | "too_many_decimals";
   constructor(code: Erc20MetadataError["code"], message: string) {
     super(message);
     this.name = "Erc20MetadataError";
@@ -60,6 +63,11 @@ export async function readErc20Metadata(
 
   const decimals = decodeDecimals(decimalsRaw);
   if (decimals == null) throw new Erc20MetadataError("not_erc20", "decimals() failed");
+  // The Safe checks read amounts with these decimals; more than any real
+  // token uses is refused (services/safe/verify/context.ts leaves it out).
+  if (decimals > MAX_TOKEN_DECIMALS) {
+    throw new Erc20MetadataError("too_many_decimals", `decimals() is ${decimals}`);
+  }
   const symbol = decodeText(symbolRaw, MAX_SYMBOL);
   if (!symbol) throw new Erc20MetadataError("not_erc20", "symbol() failed");
   const name = decodeText(nameRaw, MAX_NAME) || symbol;

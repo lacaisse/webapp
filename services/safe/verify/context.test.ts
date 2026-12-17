@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { getAddress } from "viem";
+import { ContractFunctionExecutionError, ContractFunctionZeroDataError, getAddress } from "viem";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -45,13 +45,36 @@ describe("txContextFor", () => {
     expect(ctx.orders).toEqual([]);
   });
 
-  it("fails closed when a decimals read fails or is out of range", async () => {
-    readContract.mockRejectedValueOnce(new Error("rpc down"));
-    await expect(txContextFor({ fundId: "f", chainId: 100, conversionId: null })).rejects.toMatchObject({
-      code: "relayer_failed",
+  it("leaves out a token with unusable decimals instead of failing the whole context", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    readContract.mockImplementation(async ({ address }: { address: string }) => (address === CUSTOM ? 200 : 6));
+    const ctx = await txContextFor({ fundId: "f", chainId: 100, conversionId: null });
+    expect(ctx.tokens.map((t) => t.key)).toEqual(["native", "eure", "fund", `custom:${EURE.toLowerCase()}`]);
+    expect(ctx.unreadable).toBeUndefined();
+
+    // The token's own answer (no data / revert): left out, not "unreadable".
+    readContract.mockImplementation(async ({ address }: { address: string }) => {
+      if (address === CUSTOM) {
+        throw new ContractFunctionExecutionError(new ContractFunctionZeroDataError({ functionName: "decimals" }), {
+          abi: [], functionName: "decimals", contractAddress: CUSTOM,
+        });
+      }
+      return 6;
     });
-    readContract.mockResolvedValue(200);
-    await expect(txContextFor({ fundId: "f", chainId: 100, conversionId: null })).rejects.toThrow();
+    const ctx2 = await txContextFor({ fundId: "f", chainId: 100, conversionId: null });
+    expect(ctx2.tokens.some((t) => t.address === CUSTOM)).toBe(false);
+    expect(ctx2.unreadable).toBeUndefined();
+  });
+
+  it("lists a token the RPC could not read now as unreadable (fund token included)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    readContract.mockRejectedValue(new Error("rpc down"));
+    const ctx = await txContextFor({ fundId: "f", chainId: 100, conversionId: null });
+    expect(ctx.tokens.map((t) => t.key)).toEqual(["native", "eure", `custom:${EURE.toLowerCase()}`]);
+    expect(ctx.unreadable).toEqual([
+      { key: "fund", address: FUND_TOKEN },
+      { key: `custom:${CUSTOM.toLowerCase()}`, address: CUSTOM },
+    ]);
   });
 
   it("leaves out the fund's tokens on another chain, and takes the conversion's posted orders", async () => {

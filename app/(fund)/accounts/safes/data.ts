@@ -25,6 +25,7 @@ import {
 } from "@/services/safe/transfers";
 import type { Address, Hex, SafeTxSummary } from "@/services/safe/types";
 import { txContextFor } from "@/services/safe/verify/context";
+import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "@/services/safe/verify/context-rule";
 import {
   checkSafeTx,
   decodeSafeTx,
@@ -230,13 +231,6 @@ const MISMATCH_REASONS: readonly TxMismatch[] = [
   "hash", "operation", "unknown_call", "kind", "recipient", "amount", "token", "owner", "threshold", "order",
 ];
 
-// Kinds whose check reads nothing from the context (same list as the server's
-// services/safe/proposals.ts): they never wait for a context load.
-const NO_CONTEXT_KINDS: readonly string[] = [
-  "REJECTION", "ADD_OWNER", "REMOVE_OWNER", "SWAP_OWNER", "CHANGE_THRESHOLD",
-];
-const EMPTY_CONTEXT: TxContext = { tokens: [], orders: [] };
-
 export function rawFromRow(
   chainId: number,
   safeAddress: string,
@@ -292,6 +286,12 @@ export function txCheckView(a: {
     summary: row.summary as SafeTxSummary,
     ctx: a.ctx,
   });
+  // A token of this transaction could not be read now: no verdict.
+  if (checkNotPossible(check, { raw, summary: row.summary, ctx: a.ctx })) {
+    return stored
+      ? { state: "mismatch", reason: stored, decoded: check.decoded, stored: true }
+      : { state: "unavailable", decoded: check.decoded };
+  }
   if (!check.ok) return { state: "mismatch", reason: check.reason, decoded: check.decoded, stored: stored !== null };
   // A refusal the server recorded stands even if this read passes.
   if (stored) return { state: "mismatch", reason: stored, decoded: check.decoded, stored: true };
@@ -417,7 +417,7 @@ export const getSafe = cache(
     // that fails makes those rows "unavailable", never ok.
     const contexts = new Map<string, Promise<TxContext | "unavailable">>();
     const contextFor = (kind: string, conversionId: string | null) => {
-      if (NO_CONTEXT_KINDS.includes(kind)) return Promise.resolve(EMPTY_CONTEXT);
+      if (!kindNeedsContext(kind)) return Promise.resolve(EMPTY_TX_CONTEXT);
       const key = conversionId ?? "";
       let p = contexts.get(key);
       if (!p) {
@@ -437,7 +437,7 @@ export const getSafe = cache(
         return {
           raw,
           ctx: ctx === "unavailable" ? null : ctx,
-          check: txCheckView({ raw, row: tx, open, ctx: ctx ?? EMPTY_CONTEXT }),
+          check: txCheckView({ raw, row: tx, open, ctx: ctx ?? EMPTY_TX_CONTEXT }),
         };
       }),
     );

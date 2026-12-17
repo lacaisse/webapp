@@ -32,6 +32,7 @@ import { PasskeyAssertionResponseSchema } from "@/services/safe/schemas";
 import { SafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
 import { checkSafeTx } from "@/services/safe/verify/check";
 import { txContextFor } from "@/services/safe/verify/context";
+import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "@/services/safe/verify/context-rule";
 import type { RawSafeTx, TxContext } from "@/services/safe/verify/types";
 
 export type SignableTx = {
@@ -129,7 +130,11 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
 
   const raw = rawOf(tx);
   if (!raw) throw new SafeError("tx_mismatch", "Stored transaction fields are malformed");
-  const ctx = await txContextFor({ fundId, chainId: tx.safe.chainId, conversionId: tx.conversionId });
+  // Owner changes and rejections need no context (verify/context-rule.ts):
+  // a token that cannot be read never holds them up.
+  const ctx = kindNeedsContext(tx.kind)
+    ? await txContextFor({ fundId, chainId: tx.safe.chainId, conversionId: tx.conversionId })
+    : EMPTY_TX_CONTEXT;
   const check = checkSafeTx({
     raw,
     safeTxHash: tx.safeTxHash as Hex,
@@ -137,6 +142,9 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
     summary: tx.summary as unknown as SafeTxSummary,
     ctx,
   });
+  if (checkNotPossible(check, { raw, summary: tx.summary, ctx })) {
+    throw new SafeError("relayer_failed", "A token of this transaction could not be read now; try again later");
+  }
   if (!check.ok) {
     throw new SafeError("tx_mismatch", `Transaction ${tx.id} does not match its proposal (${check.reason})`);
   }

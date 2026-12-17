@@ -2740,7 +2740,8 @@
             "tooMany": "Je kunt maximaal {max} eigen tokens toevoegen.",
             "notFound": "Deze token staat niet meer in de lijst.",
             "addressChecksum": "Het adres bevat een verkeerde hoofdletter (controlesom). Controleer het of plak het in kleine letters.",
-            "symbolCollides": "Het symbool \"{symbol}\" is al dat van het fondstoken of van een ingebouwd token; dat zou verwarrend zijn."
+            "symbolCollides": "Het symbool \"{symbol}\" is al dat van het fondstoken of van een ingebouwd token; dat zou verwarrend zijn.",
+            "tooManyDecimals": "Deze token gebruikt meer dan {max} decimalen. La Caisse kan de bedragen niet controleren, dus hij kan niet worden toegevoegd."
           }
         }
       },
