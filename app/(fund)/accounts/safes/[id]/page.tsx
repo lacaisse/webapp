@@ -31,6 +31,7 @@ import { pollSafeConversions } from "@/services/convert/progress";
 import { offeredPairs } from "@/services/convert/registry";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
 import { getActivationView } from "@/services/safe/activation";
+import { getDrift, getPairs, type Drift } from "@/services/safe/paired";
 import { safeMigrationRows } from "@/services/safe/migration";
 import { signingPasskeyRpId } from "@/services/safe/passkey-rp";
 import { syncSafe } from "@/services/safe/sync";
@@ -77,6 +78,7 @@ import { CeloActivation } from "./celo-activation";
 import { ChainSwitch } from "./chain-switch";
 import { ConversionsCard } from "./conversions-card";
 import { ConvertDialog, type ConvertPairOption } from "./convert-dialog";
+import { DriftWarning } from "./drift-warning";
 import { HistoryList } from "./history-list";
 import { MigrationBanner } from "./migration-banner";
 import { OwnersCard } from "./owners-card";
@@ -304,6 +306,12 @@ async function SafeDetailView({
   }
   if (deployed) transferNames[safe.address.toLowerCase()] = name;
 
+  // Open changes made on both networks: the other side of each.
+  const pairIds = safe.pending.flatMap((tx) => (tx.pairId ? [tx.pairId] : []));
+  const txPairs = pairIds.length > 0 ? await getPairs(fund.id, pairIds, user.id) : null;
+  // Only an account active on both networks can have different signers.
+  const celoSafeId = isCelo ? safe.id : route.celo?.status === "ACTIVE" ? route.celo.id : null;
+
   // Nonces that already have a competing rejection in flight.
   const rejectedNonces = new Set(
     safe.pending.filter((tx) => tx.kind === "REJECTION").map((tx) => tx.nonce),
@@ -419,6 +427,19 @@ async function SafeDetailView({
             {t("detail.configWarningBody", { drift: safe.configWarning })}
           </AlertDescription>
         </Alert>
+      )}
+      {active && celoSafeId && (
+        // Read on chain: it streams in, the page does not wait for it.
+        <Suspense fallback={null}>
+          <DriftSlot
+            fundId={fund.id}
+            primarySafeId={account.id}
+            celoSafeId={celoSafeId}
+            onCelo={isCelo}
+            hasPasskey={hasPasskey}
+            me={passkeyHandle}
+          />
+        </Suspense>
       )}
       {active && migrationRows.length > 0 && (
         <MigrationBanner
@@ -582,6 +603,7 @@ async function SafeDetailView({
               <PendingTxCard
                 nextNonce={nextNonce}
                 key={tx.id}
+                pair={tx.pairId ? txPairs?.get(tx.pairId) : undefined}
                 safeId={safe.id}
                 chainId={safe.chainId}
                 tx={tx}
@@ -704,6 +726,30 @@ async function SafeDetailView({
     </div>
     </SignTxHost>
   );
+}
+
+// The warning when Gnosis and Celo have different signers. A failed read
+// shows nothing.
+async function DriftSlot({
+  fundId,
+  primarySafeId,
+  ...rest
+}: {
+  fundId: string;
+  primarySafeId: string;
+  celoSafeId: string;
+  onCelo: boolean;
+  hasPasskey: boolean;
+  me: SigningPasskeyHandle | null;
+}) {
+  let drift: Drift | null = null;
+  try {
+    drift = await getDrift(fundId, primarySafeId);
+  } catch (e) {
+    console.warn("[safes] drift read failed", e instanceof Error ? e.name : "unknown");
+  }
+  if (!drift?.differs) return null;
+  return <DriftWarning {...rest} primarySafeId={primarySafeId} explained={drift.explainedByOpenPair} />;
 }
 
 async function syncQuietly(fundId: string, safeId: string) {

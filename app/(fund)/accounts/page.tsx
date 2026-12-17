@@ -22,6 +22,7 @@ import {
   CELO_CHAIN_ID,
   chainLabel,
   explorerAddressUrl,
+  nativeSymbol,
   safeWalletUrl,
 } from "@/services/safe/config";
 import { getDisplayTokens } from "@/services/token/display-tokens";
@@ -75,10 +76,11 @@ export default async function AccountsPage() {
 
 async function AccountsHeader() {
   const t = await getTranslations("fund.accounts");
-  const tSafes = await getTranslations("fund.safes");
   const [user, fund] = await Promise.all([requireUser(), requireCurrentFund()]);
   const chainId = fund.tokenChainId ?? DEFAULT_CHAIN_ID;
   const relayer = await getRelayerStatus(chainId);
+  // The same address pays on Celo. Read on its own (streams in below).
+  const celoOn = fund.celoEnabledAt !== null && chainId !== CELO_CHAIN_ID;
 
   // A fund-key account is derived from the minter EOA + CP's Safe factory;
   // a Safe needs the fund token (it holds it) and the platform relayer.
@@ -136,6 +138,11 @@ async function AccountsHeader() {
             {t("relayer.summary", {
               balance: relayer.balanceWei ? formatNative(relayer.balanceWei) : "—",
             })}
+            {celoOn && (
+              <Suspense fallback={<span className="animate-pulse"> · …</span>}>
+                <CeloRelayerBalance />
+              </Suspense>
+            )}
           </summary>
           <div className="mt-2 space-y-1 pl-6">
             <p>{t("relayer.notDeposit")}</p>
@@ -150,6 +157,16 @@ async function AccountsHeader() {
 
       {canCreateSafe && <SigningKeyCard status={signingPasskey} hasPasskey={hasPasskey} />}
     </>
+  );
+}
+
+async function CeloRelayerBalance() {
+  const { balanceWei } = await getRelayerStatus(CELO_CHAIN_ID);
+  return (
+    <span className="whitespace-nowrap">
+      {" · "}
+      {balanceWei ? formatNative(balanceWei) : "—"} {nativeSymbol(CELO_CHAIN_ID)}
+    </span>
   );
 }
 

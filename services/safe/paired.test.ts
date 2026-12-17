@@ -491,6 +491,37 @@ describe("reject, withdraw and retry on a pair", () => {
     expect(rejections.every((t) => (t.summary as { rejectsNonce: number }).rejectsNonce === 0)).toBe(true);
   });
 
+  it("gives the rejections of one pair one new shared pairId, never the target's", async () => {
+    const { g } = await openPair();
+    await proposeRejection({ fund: FUND, safeId: G, userId: "u-b", transactionId: String(g.id) });
+    const rejections = db.fundSafeTransaction.filter((t) => t.kind === "REJECTION");
+    expect(rejections).toHaveLength(2);
+    const id = rejections[0].pairId;
+    expect(typeof id).toBe("string");
+    expect(rejections[1].pairId).toBe(id);
+    expect(id).not.toBe(g.pairId);
+    // getPairs shows both rejections as a pair.
+    const pair = (await getPairs(FUND.id, [String(id)], "u-b")).get(String(id))!;
+    expect(pair.map((s) => s.chainId)).toEqual([100, CELO_CHAIN_ID]);
+  });
+
+  it("a rejection of a single transaction has no pairId", async () => {
+    seedPair();
+    const sent = await proposeTokenTransfer({ fund: FUND, safeId: G, userId: "u-a", input: { safeId: G, recipient: RECIPIENT, amount: "1", token: "native" } });
+    await proposeRejection({ fund: FUND, safeId: G, userId: "u-b", transactionId: sent.transactionId });
+    expect(db.fundSafeTransaction.filter((t) => t.kind === "REJECTION").map((t) => t.pairId ?? null)).toEqual([null]);
+  });
+
+  it("withdrawing one rejection of a pair withdraws both, and leaves the change", async () => {
+    const { g } = await openPair();
+    await proposeRejection({ fund: FUND, safeId: G, userId: "u-b", transactionId: String(g.id) });
+    const rej = db.fundSafeTransaction.find((t) => t.kind === "REJECTION" && t.safeId === G)!;
+    const res = await withdrawProposal({ fundId: FUND.id, safeId: G, transactionId: String(rej.id), userId: "u-b", isFundOwner: false });
+    expect(res.sides!.map((s) => s.withdrawn)).toEqual([true, true]);
+    expect(db.fundSafeTransaction.filter((t) => t.kind === "REJECTION")).toHaveLength(0);
+    expect(db.fundSafeTransaction).toHaveLength(2);
+  });
+
   it("leaves an executed side alone and rejects the other", async () => {
     const { g, c } = await openPair();
     g.status = "EXECUTED";
@@ -506,6 +537,9 @@ describe("reject, withdraw and retry on a pair", () => {
     setChain(CELO_CHAIN_ID, ALL, 2, 5);
     const res = await proposeRejection({ fund: FUND, safeId: G, userId: "u-b", transactionId: String(g.id) });
     expect(res.pair!.map((s) => s.safeId)).toEqual([G]);
+    // One-sided: the rejection may keep its id; getPairs then returns one side.
+    const lone = db.fundSafeTransaction.find((t) => t.kind === "REJECTION")!;
+    expect((await getPairs(FUND.id, [String(lone.pairId)], "u-b")).get(String(lone.pairId))).toHaveLength(1);
     expect(res.pairFailures).toEqual([
       expect.objectContaining({ safeId: C, chainId: CELO_CHAIN_ID, code: "nonce" }),
     ]);

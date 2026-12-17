@@ -852,17 +852,22 @@
           "step": "Ce changement s'applique à Gnosis et à Celo. Approuvez-le une fois pour chaque réseau. Vous pouvez vous arrêter après le premier et approuver l'autre plus tard.",
           "withdrawBoth": "Le changement est retiré sur Gnosis et sur Celo, partout où il est encore ouvert. Les approbations qui y ont été données sont perdues. Les signataires restent les mêmes sur ces réseaux.",
           "withdrawOneWarning": "Ce changement est déjà effectué sur un réseau et ne peut pas y être annulé. Si vous l'arrêtez sur l'autre, Gnosis et Celo auront des signataires différents.",
-          "rejectBoth": "Un rejet est proposé sur Gnosis et sur Celo, partout où le changement est encore ouvert. Sur chaque réseau, il doit être approuvé comme toute transaction ; ensuite, le changement ne peut plus y avoir lieu."
+          "rejectBoth": "Un rejet est proposé sur Gnosis et sur Celo, partout où le changement est encore ouvert. Sur chaque réseau, il doit être approuvé comme toute transaction ; ensuite, le changement ne peut plus y avoir lieu.",
+          "doneWaiting": "Effectué sur {done}, en attente sur {waiting}",
+          "withdrawnOn": "Retiré sur {chain}",
+          "notDoneOn": "Non effectué sur {chain} : {error}"
         },
         "drift": {
           "title": "Les signataires diffèrent entre Gnosis et Celo",
           "body": "Les signataires, ou le nombre d'approbations nécessaires, ne sont pas les mêmes sur les deux réseaux. Alignez Celo sur Gnosis avant de modifier à nouveau les signataires.",
-          "waiting": "Un changement pour aligner Celo sur Gnosis attend des approbations.",
+          "waiting": "Un changement de signataires est encore ouvert. Une fois effectué sur les deux réseaux, vérifiez ici que les signataires sont les mêmes.",
           "match": "Aligner Celo sur Gnosis",
           "matchConfirm": "Ceci propose de donner à Celo les mêmes signataires et le même nombre d'approbations que Gnosis. Les signataires actuels de Celo doivent l'approuver. Ensuite, toute personne absente de la liste de Gnosis ne pourra plus approuver sur Celo. Gnosis et l'argent du compte ne sont pas touchés."
         },
         "tx": {
-          "matchOwners": "Mettre les signataires de Celo à jour d'après Gnosis"
+          "matchOwners": "Mettre les signataires de Celo à jour d'après Gnosis",
+          "added": "Ajoutés : {names}",
+          "removed": "Retirés : {names}"
         }
       },
       "errors": {

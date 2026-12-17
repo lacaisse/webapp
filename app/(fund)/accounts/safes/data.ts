@@ -240,6 +240,7 @@ export type SafeTxView = {
   createdAt: string;
   proposedBy: { id: string; name: string } | null;
   signatures: SafeSignatureView[];
+  pairId: string | null; // shared with the same change on the other network
   // The fields the safeTxHash commits to (null when the stored operation is
   // not 0 or 1), the context the check used and its result. Open rows are
   // checked; settled rows are only decoded.
@@ -488,6 +489,7 @@ export const getSafe = cache(
       summary: parseSummary(tx.summary),
       note: tx.note,
       safeTxHash: tx.safeTxHash,
+      pairId: tx.pairId,
       txHash: tx.txHash,
       executedAt: tx.executedAt?.toISOString() ?? null,
       executedBy: tx.executedBy,

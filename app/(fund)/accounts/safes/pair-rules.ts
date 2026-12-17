@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Pure rules of the pair screens: what a row's stored error means for the
+// reader, the state of one network's side of a paired change, and which button
+// that side offers. No React here, so they are unit-tested.
+
+import type { FundSafeTxStatus } from "@/services/db/generated/enums";
+
+/** Errors the service stores on a row (errorMessage) that have a text of their own. */
+export type RowErrorKind = "match_stale" | "chains_differ" | "relayer_no_gas";
+
+/**
+ * Which of those a row's errorMessage is. The service writes `match_stale: …`
+ * and `chains_differ: …` as prefixes; the relayer's refusal is stored as its
+ * message ("Relayer holds … wei, needs …"), or may carry the code.
+ */
+export function rowErrorKind(message: string | null | undefined): RowErrorKind | null {
+  const m = message?.trim();
+  if (!m) return null;
+  if (m.startsWith("match_stale:")) return "match_stale";
+  if (m.startsWith("chains_differ:")) return "chains_differ";
+  if (m.startsWith("relayer_no_gas") || m.includes("relayer_no_gas") || m.startsWith("Relayer holds ")) {
+    return "relayer_no_gas";
+  }
+  return null;
+}
+
+/** A stale match or a lone change can only be withdrawn or rejected, never approved. */
+export function refusesApproval(kind: RowErrorKind | null): boolean {
+  return kind === "match_stale" || kind === "chains_differ";
+}
+
+/** How the viewer approves; null when they can't. */
+export type PairSigner = "passkey" | "server_key" | null;
+
+export type SideState = "done" | "approved" | "open" | "executing" | "failed" | "replaced";
+
+export function sideState(a: {
+  status: FundSafeTxStatus;
+  signedByMe: boolean;
+  localSigned?: boolean;
+  localExecuted?: boolean;
+}): SideState {
+  if (a.localExecuted || a.status === "EXECUTED") return "done";
+  if (a.status === "SUPERSEDED") return "replaced";
+  if (a.status === "EXECUTING") return "executing";
+  if (a.status === "FAILED") return "failed";
+  return a.localSigned || a.signedByMe ? "approved" : "open";
+}
+
+/**
+ * The button of one side: approve with the passkey, approve with a server key
+ * (the card's own side, in its dialog) or by a link to the other network's
+ * card, or retry a failed execution. `ownBlocked`: this card's side may not be
+ * signed or retried (mismatch, stale match, lone change).
+ */
+export type SideAction = "approve" | "approve_server_key" | "approve_link" | "retry" | null;
+
+export function sideAction(a: {
+  state: SideState;
+  canAct: boolean;
+  signer: PairSigner;
+  own: boolean; // the side of the card this sits on
+  ownBlocked: boolean;
+}): SideAction {
+  if (!a.canAct || (a.own && a.ownBlocked)) return null;
+  if (a.state === "failed") return "retry";
+  if (a.state !== "open") return null;
+  if (a.signer === "passkey") return "approve";
+  if (a.signer === "server_key") return a.own ? "approve_server_key" : "approve_link";
+  return null;
+}

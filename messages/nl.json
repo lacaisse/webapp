@@ -835,17 +835,22 @@
           "step": "Deze wijziging geldt voor Gnosis én Celo. Keur ze voor elk netwerk één keer goed. Je kunt na het eerste stoppen en het andere later goedkeuren.",
           "withdrawBoth": "De wijziging wordt op Gnosis en op Celo ingetrokken, waar ze nog openstaat. Goedkeuringen die daar al zijn gegeven, gaan verloren. De ondertekenaars blijven op die netwerken ongewijzigd.",
           "withdrawOneWarning": "Deze wijziging is op één netwerk al uitgevoerd en kan daar niet ongedaan worden gemaakt. Stop je ze op het andere, dan krijgen Gnosis en Celo verschillende ondertekenaars.",
-          "rejectBoth": "Op Gnosis en op Celo wordt een afwijzing voorgesteld, waar de wijziging nog openstaat. Op elk netwerk moet die worden goedgekeurd zoals elke transactie; daarna kan de wijziging daar niet meer doorgaan."
+          "rejectBoth": "Op Gnosis en op Celo wordt een afwijzing voorgesteld, waar de wijziging nog openstaat. Op elk netwerk moet die worden goedgekeurd zoals elke transactie; daarna kan de wijziging daar niet meer doorgaan.",
+          "doneWaiting": "Uitgevoerd op {done}, wacht op {waiting}",
+          "withdrawnOn": "Ingetrokken op {chain}",
+          "notDoneOn": "Niet uitgevoerd op {chain}: {error}"
         },
         "drift": {
           "title": "De ondertekenaars verschillen tussen Gnosis en Celo",
           "body": "De ondertekenaars, of het aantal nodige goedkeuringen, zijn niet op beide netwerken gelijk. Stem Celo af op Gnosis voordat je de ondertekenaars opnieuw wijzigt.",
-          "waiting": "Een wijziging om Celo op Gnosis af te stemmen wacht op goedkeuringen.",
+          "waiting": "Er staat nog een wijziging van ondertekenaars open. Controleer hier, zodra ze op beide netwerken is uitgevoerd, of de ondertekenaars gelijk zijn.",
           "match": "Celo afstemmen op Gnosis",
           "matchConfirm": "Hiermee stel je voor om Celo dezelfde ondertekenaars en hetzelfde aantal goedkeuringen te geven als Gnosis. De huidige ondertekenaars op Celo moeten dit goedkeuren. Daarna kan wie niet op de Gnosis-lijst staat niet meer goedkeuren op Celo. Gnosis en het geld op de rekening blijven ongemoeid."
         },
         "tx": {
-          "matchOwners": "Ondertekenaars op Celo bijwerken volgens Gnosis"
+          "matchOwners": "Ondertekenaars op Celo bijwerken volgens Gnosis",
+          "added": "Toegevoegd: {names}",
+          "removed": "Verwijderd: {names}"
         }
       },
       "errors": {
