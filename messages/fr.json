@@ -419,8 +419,8 @@
         "configWarningTitle": "Configuration non standard",
         "configWarningBody": "Ce Safe n'est plus un Safe 1.4.1 standard : {drift}. Un module peut exécuter sans signature et un guard peut bloquer ou filtrer les transactions. La Caisse n'exécute plus rien tant que cela n'est pas corrigé dans Safe'{Wallet}'.",
         "addressDiffersTitle": "Cette adresse ne correspond pas au Safe créé",
-        "addressDiffersBody": "L'adresse enregistrée pour ce Safe n'est pas celle que donnent ses propriétaires et son seuil à la création. N'y déposez rien. Proposer, signer et exécuter sont bloqués. Vérifiez le Safe dans Safe{Wallet} et contactez l'équipe La Caisse.",
-        "addressUnproven": "La Caisse n'a pas pu confirmer cette adresse : comparez-la dans Safe{Wallet} avant de déposer."
+        "addressDiffersBody": "L'adresse enregistrée pour ce Safe n'est pas celle que donnent ses propriétaires et son seuil à la création. N'y déposez rien. Proposer, signer et exécuter sont bloqués. Vérifiez le Safe dans Safe'{Wallet}' et contactez l'équipe La Caisse.",
+        "addressUnproven": "La Caisse n'a pas pu confirmer cette adresse : comparez-la dans Safe'{Wallet}' avant de déposer."
       },
       "tabs": {
         "transactions": "Transactions",

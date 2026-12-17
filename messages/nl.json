@@ -402,8 +402,8 @@
         "configWarningTitle": "Niet-standaard configuratie",
         "configWarningBody": "Dit is geen standaard Safe 1.4.1 meer: {drift}. Een module kan uitvoeren zonder handtekeningen en een guard kan transacties blokkeren of filteren. La Caisse voert niets uit tot dit in Safe'{Wallet}' is hersteld.",
         "addressDiffersTitle": "Dit adres komt niet overeen met de aangemaakte Safe",
-        "addressDiffersBody": "Het opgeslagen adres van deze Safe is niet het adres dat de eigenaars en de drempel bij het aanmaken geven. Stort er niets op. Voorstellen, ondertekenen en uitvoeren zijn geblokkeerd. Controleer de Safe in Safe{Wallet} en neem contact op met het La Caisse-team.",
-        "addressUnproven": "La Caisse kon dit adres niet bevestigen: vergelijk het in Safe{Wallet} voordat je stort."
+        "addressDiffersBody": "Het opgeslagen adres van deze Safe is niet het adres dat de eigenaars en de drempel bij het aanmaken geven. Stort er niets op. Voorstellen, ondertekenen en uitvoeren zijn geblokkeerd. Controleer de Safe in Safe'{Wallet}' en neem contact op met het La Caisse-team.",
+        "addressUnproven": "La Caisse kon dit adres niet bevestigen: vergelijk het in Safe'{Wallet}' voordat je stort."
       },
       "tabs": {
         "transactions": "Transacties",

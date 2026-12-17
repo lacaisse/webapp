@@ -397,8 +397,8 @@
         "configWarningTitle": "Configuración no estándar",
         "configWarningBody": "Este ya no es un Safe 1.4.1 estándar: {drift}. Un módulo puede ejecutar sin firmas y un guard puede bloquear o filtrar transacciones. La Caisse no ejecuta nada hasta que se corrija en Safe'{Wallet}'.",
         "addressDiffersTitle": "Esta dirección no corresponde al Safe creado",
-        "addressDiffersBody": "La dirección guardada para este Safe no es la que dan sus propietarios y su umbral al crearlo. No deposites en ella. Proponer, firmar y ejecutar están bloqueados. Revisa el Safe en Safe{Wallet} y contacta con el equipo de La Caisse.",
-        "addressUnproven": "La Caisse no pudo confirmar esta dirección: compárala en Safe{Wallet} antes de depositar."
+        "addressDiffersBody": "La dirección guardada para este Safe no es la que dan sus propietarios y su umbral al crearlo. No deposites en ella. Proponer, firmar y ejecutar están bloqueados. Revisa el Safe en Safe'{Wallet}' y contacta con el equipo de La Caisse.",
+        "addressUnproven": "La Caisse no pudo confirmar esta dirección: compárala en Safe'{Wallet}' antes de depositar."
       },
       "tabs": {
         "transactions": "Transacciones",
