@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Drift and "match Celo to Gnosis" through the services (the page does not
 // show the warning yet). Usage: tsx drift-match.mts <gnosisSafeId> <email> [--propose]
+import "./lib/rig-guard.mjs";
+
 import { prisma } from "@/services/db/prisma";
 import { getDrift } from "@/services/safe/paired";
 import { proposeMatchOwners } from "@/services/safe/proposals";

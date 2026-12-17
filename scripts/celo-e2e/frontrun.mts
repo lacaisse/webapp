@@ -6,6 +6,8 @@
 //          execTransaction signed by founding EOAs (keys given; throwaway)
 //          that enables a module of the attacker's.
 // Sends straight to the local Celo anvil ($E2E_CELO_RPC) from a fresh key.
+import "./lib/rig-guard.mjs";
+
 import { createWalletClient, createPublicClient, encodeFunctionData, getAddress, http, parseAbi, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { celo } from "viem/chains";

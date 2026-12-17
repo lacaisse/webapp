@@ -13,12 +13,16 @@ PG_BIN=${E2E_PG_BIN:-/opt/homebrew/opt/postgresql@17/bin}
 GNOSIS_PORT=${E2E_GNOSIS_PORT:-8645} CELO_PORT=${E2E_CELO_PORT:-8646} PG_PORT=${E2E_PG_PORT:-55460} APP_PORT=${E2E_APP_PORT:-3000}
 GNOSIS_FORK=${E2E_GNOSIS_FORK_URL:-https://rpc.gnosischain.com} CELO_FORK=${E2E_CELO_FORK_URL:-https://forno.celo.org}
 
+case ${DIR:A} in /tmp/?*|/private/tmp/?*) ;; *) echo "refusing: E2E_DIR must be a folder under /tmp"; exit 1;; esac
+[[ -d $DIR && -n "$(ls -A $DIR)" ]] && { echo "refusing: $DIR is not empty (run down.sh, or pick another E2E_DIR)"; exit 1; }
 [[ -e $DIR/env.sh ]] && { echo "already up ($DIR/env.sh); run down.sh first"; exit 1; }
 for p in $GNOSIS_PORT $CELO_PORT $PG_PORT $APP_PORT; do
   lsof -iTCP:$p -sTCP:LISTEN >/dev/null && { echo "port $p is busy"; exit 1; }
 done
 ls $REPO/.env* 2>/dev/null | grep -v '\.env\.example$' && { echo "refusing: an .env file would leak into the app"; exit 1; }
 mkdir -p $DIR
+# down.sh deletes $DIR only when this marker is in it; the scripts check it too.
+echo "celo-e2e rig $$ $(date -u +%FT%TZ)" >$DIR/.celo-e2e-rig
 cast=$FOUNDRY/cast
 
 # Forks: reads go to the public RPC, every write stays on 127.0.0.1.
@@ -44,7 +48,7 @@ export DATABASE_URL="$DB" DIRECT_URL="$DB"
 export BETTER_AUTH_SECRET=$(openssl rand -hex 32) APP_CRED_KEY=$(openssl rand -hex 32) APP_DOMAIN=localhost
 export ALCHEMY_API_KEY=e2e-not-a-key SAFE_RELAYER_PRIVATE_KEY=$RELAYER_KEY CRON_SECRET=$(openssl rand -hex 16) CRON_ALLOW_NONPROD=true
 export NEXT_TELEMETRY_DISABLED=1 CHECKPOINT_DISABLE=1 NO_UPDATE_NOTIFIER=1 npm_config_update_notifier=false
-export E2E_DIR=$DIR E2E_FOUNDRY=$FOUNDRY E2E_APP_PORT=$APP_PORT E2E_FUND_URL=http://alpha.localhost:$APP_PORT
+export E2E_DIR=$DIR E2E_FOUNDRY=$FOUNDRY E2E_APP_PORT=$APP_PORT E2E_PG_PORT=$PG_PORT E2E_FUND_URL=http://alpha.localhost:$APP_PORT
 export E2E_GNOSIS_RPC=http://127.0.0.1:$GNOSIS_PORT E2E_CELO_RPC=http://127.0.0.1:$CELO_PORT
 export E2E_GNOSIS_FORK_BLOCK=$(forkBlock $GNOSIS_PORT) E2E_CELO_FORK_BLOCK=$(forkBlock $CELO_PORT)
 export NODE_OPTIONS="--require $REPO/scripts/celo-e2e/preload.cjs"
