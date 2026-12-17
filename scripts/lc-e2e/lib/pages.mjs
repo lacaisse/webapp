@@ -144,6 +144,27 @@ const T = {
   confirmAddressSubmit: '[data-testid="confirm-address-submit"]',
   depositCheck: '[data-testid="deposit-check"]',
   copyLabel: () => msg("common.copy.label"),
+  // signing host (app/(sign-host)/signing/**) and the fund pages' links to it (signing-host.tsx)
+  signOnHost: '[data-testid="sign-on-host"]',
+  signOnHostLink: '[data-testid="sign-on-host-link"]',
+  keyOnHost: '[data-testid="key-on-host"]',
+  moveKeyNote: '[data-testid="move-key-note"]',
+  keyTabHint: '[data-testid="key-tab-hint"]',
+  signingReady: '[data-testid="signing-ready"]',
+  signingSigned: '[data-testid="signing-signed"]',
+  signingExecuted: '[data-testid="signing-executed"]',
+  signingProblem: '[data-testid^="signing-problem-"]',
+  signingBack: 'a[data-testid="signing-back"]',
+  signingHostLine: '[data-testid="signing-host-line"]',
+  stateHeading: "h1#signing-state-heading",
+  keyStart: '[data-testid="key-start"]',
+  keyDone: '[data-testid="key-done"]',
+  keyQuorum: '[data-testid="key-quorum"]',
+  keyQuorumCheck: "input#replace-quorum-confirm",
+  keyPage: '[data-testid^="key-page-"]',
+  keyNotFound: '[data-testid="key-not-found"]',
+  keyDeployFailed: '[data-testid="key-deploy-failed"]',
+  keyError: '[data-testid="key-error"]',
   // team (app/(fund)/team)
   invite: /invite co-administrator/i,
   inviteEmail: "#invite-email",
@@ -170,6 +191,8 @@ export class Ui {
     this.stepUps = 0;
     /** Facts read in the signing dialog by the last signature (see readSignDialog). */
     this.lastSign = null;
+    /** The signing host while it is on (set by run.mjs per phase): keys and signatures go there. */
+    this.signHost = null;
   }
 
   act(what) {
@@ -256,6 +279,13 @@ export class Ui {
     this.act(replace ? "replace signing key" : "register signing key");
     const { page } = this;
     await this.accounts();
+    if (this.signHost) {
+      // The key card links to /key/<fundId> on the signing host (followed, not built).
+      const link = page.locator(T.keyOnHost).or(page.locator(`${T.moveKeyNote} a`)).first();
+      await link.waitFor({ timeout: 30_000 });
+      await link.click();
+      return this.registerOnKeyPage({ replace });
+    }
     await page.getByRole("button", { name: replace ? T.replaceKey : T.createSigningKey }).first().click();
     const dialog = page.locator("[role=dialog]").last();
     let quorumAck = false;
@@ -418,6 +448,14 @@ export class Ui {
     let text = null;
     let error = null;
     while (Date.now() < end) {
+      // With the signing host on, proposing navigates there (useProposeAndSign).
+      if (this.signHost && this.onSignHost()) {
+        const r = await this.signHere({ sign });
+        facts = r.facts;
+        if (r.error && sign && facts.state === "ready") facts.signError = r.error;
+        text = facts.state;
+        break;
+      }
       if (!facts && (await signDialog.count())) {
         facts = await this.readSignDialog();
         if (facts.state === "ready" && sign) {
@@ -496,6 +534,12 @@ export class Ui {
     await btn.waitFor({ timeout: 10_000 });
     await btn.click();
     const stepped = await this.answerStepUp(5_000);
+    if (this.signHost) {
+      await this.waitSignHost(/^\/t\//, 60_000);
+      const r = await this.signHere();
+      if (r.error) throw new Error(`swap signing on the signing host: ${r.error}`);
+      return { stepped, sign: r.facts };
+    }
     const signDialog = page.locator("[role=dialog]").filter({ hasText: T.signTitle });
     let facts = null;
     try {
@@ -511,6 +555,139 @@ export class Ui {
     return { stepped, sign: facts };
   }
 
+
+  // ---------- signing host ----------
+
+  /** Is the page on the signing host (optionally on a path matching `re`)? */
+  onSignHost(re) {
+    try {
+      const u = new URL(this.page.url());
+      return u.host === this.signHost && (!re || re.test(u.pathname));
+    } catch {
+      return false;
+    }
+  }
+
+  async waitSignHost(re, timeout = 60_000) {
+    await this.page.waitForURL((u) => u.host === this.signHost && re.test(u.pathname), { timeout });
+  }
+
+  /**
+   * On /key/<fundId>: register (or replace) the key there, answer step-up, read the
+   * done state, follow the back link. Returns what registerSigningKey returns.
+   */
+  async registerOnKeyPage({ replace = false } = {}) {
+    const { page } = this;
+    await this.waitSignHost(/^\/key\//);
+    await page.locator(T.keyPage).or(page.locator(T.keyNotFound)).first().waitFor({ timeout: 60_000 });
+    if (await page.locator(T.keyNotFound).count()) throw new Error(`key page: not found / not allowed for ${this.p.email}`);
+    const start = page.locator(T.keyStart);
+    await start.waitFor({ timeout: 30_000 });
+    let quorumAck = false;
+    // A replacement loads its risks first; when there are some, the box must be ticked.
+    const end = Date.now() + 20_000;
+    while (Date.now() < end) {
+      if ((await page.locator(T.keyQuorum).count()) && !(await page.locator(T.keyQuorumCheck).isChecked())) {
+        await page.locator(T.keyQuorumCheck).check();
+        quorumAck = true;
+      }
+      if (await start.isEnabled()) break;
+      await sleep(300);
+    }
+    await start.click();
+    const stepped = await this.answerStepUp(10_000);
+    const done = page.locator(T.keyDone);
+    const err = page.locator(T.keyError).or(page.locator('[data-testid="key-network"]')).or(page.locator('[data-testid="key-cancelled"]'));
+    await Promise.race([done.waitFor({ timeout: 180_000 }), err.first().waitFor({ timeout: 180_000 })]);
+    if (!(await done.count())) throw new Error(`key ${replace ? "replacement" : "registration"} on the signing host refused: ${flat(await err.first().innerText())}`);
+    const address = flat(await done.locator('[data-testid="key-address"]').first().innerText()).match(/0x[0-9a-fA-F]{40}/)?.[0] ?? null;
+    const heading = flat(await page.locator(T.stateHeading).or(done.locator("h1, h2")).first().innerText().catch(() => ""));
+    const titleKind = msgRe("signing.key.done.titleReplace").test(heading) ? "replace" : msgRe("signing.key.done.titleRegister").test(heading) ? "register" : "?";
+    const deployed = !(await page.locator(T.keyDeployFailed).count());
+    await this.backFromSignHost();
+    return { address, deployed, stepped, quorumAck, title: heading, titleKind, onHost: true };
+  }
+
+  /**
+   * Reads /t/<id>: state ready / blocked / done / problem:<name>, the nonce from
+   * the heading, the safeTxHash and the facts block (same shape as readSignDialog).
+   */
+  async readSignPage() {
+    const { page } = this;
+    const any = page
+      .locator(T.signConfirm)
+      .or(page.locator(T.signBlocked))
+      .or(page.locator(T.signingProblem))
+      .or(page.locator(T.signingSigned))
+      .or(page.locator(T.signingExecuted));
+    await any.first().waitFor({ timeout: 60_000 });
+    const main = page.locator("main").first();
+    const text = flat(await main.innerText());
+    let state = "error";
+    let problem = null;
+    if (await page.locator(T.signConfirm).count()) state = "ready";
+    else if (await page.locator(T.signBlocked).count()) state = "blocked";
+    else if (await page.locator(T.signingProblem).count()) {
+      problem = (await page.locator(T.signingProblem).first().getAttribute("data-testid")).replace("signing-problem-", "");
+      state = problem === "serverBlocked" ? "blocked" : `problem:${problem}`;
+    } else if (await page.locator(T.signingExecuted).count()) state = "done:executed";
+    else if (await page.locator(T.signingSigned).count()) state = "done:signed";
+    const heading = flat(await page.locator(T.stateHeading).first().innerText().catch(() => ""));
+    const nonce = Number(heading.match(/#(\d+)/)?.[1] ?? text.match(/#(\d+)/)?.[1] ?? NaN);
+    const factsText = flat(await page.locator(T.txFacts).first().innerText().catch(() => ""));
+    const hash = (factsText || text).match(new RegExp(`${T.hashLabel}\\s*(0x[0-9a-fA-F]{64})`))?.[1]?.toLowerCase() ?? null;
+    this.lastSign = { state, problem, nonce, hash, facts: factsText, text, legacy: false, onHost: true, url: page.url() };
+    return this.lastSign;
+  }
+
+  /** Clicks Sign on /t/<id> and waits for the outcome: { ok, executed } or { error, problem }. */
+  async confirmSignPage() {
+    const { page } = this;
+    await page.locator(T.signConfirm).click();
+    const outcome = page
+      .locator(T.signingSigned)
+      .or(page.locator(T.signingExecuted))
+      .or(page.locator(T.signingProblem))
+      .or(page.locator('[data-testid="signing-cancelled"]'))
+      .or(page.locator("main [role=alert]"));
+    await outcome.first().waitFor({ timeout: 180_000 });
+    if (await page.locator(T.signingExecuted).count()) return { ok: true, executed: true };
+    if (await page.locator(T.signingSigned).count()) return { ok: true, executed: false };
+    const problem = (await page.locator(T.signingProblem).first().getAttribute("data-testid").catch(() => null))?.replace("signing-problem-", "") ?? null;
+    const error = flat(await outcome.first().innerText().catch(() => "")) || "signing failed";
+    return { error, problem };
+  }
+
+  /** Follows the signing host's back link (or, without one, goes to the fund's accounts). */
+  async backFromSignHost() {
+    const { page } = this;
+    const back = page.locator(T.signingBack).first();
+    if (await back.count()) {
+      await back.click();
+      await page.waitForURL((u) => u.host !== this.signHost, { timeout: 60_000 });
+    } else {
+      await page.goto(this.urls.fund("/accounts"));
+    }
+    await page.waitForLoadState("networkidle").catch(() => {});
+  }
+
+  /**
+   * On /t/<id>: read the facts, run `verify(facts)`, sign (unless `sign` is false),
+   * go back. Returns { facts, ok, executed } or { facts, error, blocked, problem }.
+   */
+  async signHere({ sign = true, verify, stay = false } = {}) {
+    await this.waitSignHost(/^\/t\//);
+    const facts = await this.readSignPage();
+    if (facts.state !== "ready" || !sign) {
+      if (!stay) await this.backFromSignHost();
+      return facts.state === "ready" ? { facts } : { facts, error: facts.text.slice(0, 300), blocked: facts.state === "blocked", problem: facts.problem };
+    }
+    if (verify) await verify(facts);
+    const r = await this.confirmSignPage();
+    if (!stay) await this.backFromSignHost();
+    return { facts, ...r };
+  }
+
   /**
    * The card of the pending list for `#nonce`: the innermost block showing the
    * number and an action button. Two cards can share a nonce (a transfer and
@@ -519,7 +696,7 @@ export class Ui {
    */
   pendingCard(nonce, match) {
     const page = this.page;
-    const action = page.getByRole("button", { name: /^(sign|reject|withdraw|retry)$/i });
+    const action = page.getByRole("button", { name: /^(sign|reject|withdraw|retry)$/i }).or(page.locator(T.signOnHost));
     const blocks = () => page.locator("#pending").locator("li, article, div").filter({ hasText: nonceRe(nonce) }).filter({ has: action });
     const cards = blocks().filter({ hasNot: page.locator("li, article, div").filter({ hasText: nonceRe(nonce) }).filter({ has: action }) });
     if (match) return cards.filter({ hasText: match }).first();
@@ -601,6 +778,12 @@ export class Ui {
     await this.openSafe(safeId);
     const card = this.pendingCard(nonce, match);
     if (!(await card.count())) return { error: `no pending #${nonce}`, noButton: true };
+    if (this.signHost && (await card.locator(T.signOnHost).count())) {
+      // The card's Sign is a link to /t/<id> on the signing host.
+      await card.locator(T.signOnHost).first().click();
+      const r = await this.signHere({ verify });
+      return r;
+    }
     const open = (await card.locator(T.signOpen).count()) ? card.locator(T.signOpen) : card.getByRole("button", { name: T.sign });
     if (!(await open.count())) {
       const mismatch = (await card.locator(T.txMismatch).count()) > 0;
@@ -627,7 +810,7 @@ export class Ui {
     return {
       text: flat(await card.innerText()),
       mismatch: (await card.locator(T.txMismatch).count()) > 0,
-      canSign: (await card.locator(T.signOpen).count()) + (await card.getByRole("button", { name: T.sign }).count()) > 0,
+      canSign: (await card.locator(T.signOpen).count()) + (await card.getByRole("button", { name: T.sign }).count()) + (await card.locator(T.signOnHost).count()) > 0,
       canReject: (await card.getByRole("button", { name: T.reject }).count()) > 0,
       canWithdraw: (await card.getByRole("button", { name: T.withdraw }).count()) > 0,
     };
