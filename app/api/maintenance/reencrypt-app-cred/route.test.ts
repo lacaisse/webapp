@@ -126,14 +126,42 @@ const SAFE = {
 };
 
 describe("POST /api/maintenance/reencrypt-app-cred", () => {
-  it("re-seals Safe address seals under the new key; a seal neither key made blocks the run", async () => {
+  it("re-seals Safe address seals under the new key", async () => {
     seed(1, 0, OLD);
     db.state.safes = [{ ...SAFE, addressSeal: sealWith(OLD, SAFE) }];
     const res = await POST(req());
-    expect(await res.json()).toEqual({ done: true, reencrypted: 3, remaining: 0 });
+    expect(await res.json()).toEqual({ done: true, reencrypted: 3, remaining: 0, skippedSeals: 0 });
     expect(sealMatches(NEW, SAFE, db.state.safes[0]!.addressSeal!)).toBe(true);
     expect(sealMatches(OLD, SAFE, db.state.safes[0]!.addressSeal!)).toBe(false);
+  });
 
+  it("leaves a seal neither key made untouched, rotates the rest and counts it", async () => {
+    seed(2, 1, OLD);
+    const stray = sealWith(randomBytes(32), { ...SAFE, id: "safe2" });
+    db.state.safes = [
+      { ...SAFE, addressSeal: sealWith(OLD, SAFE) },
+      { ...SAFE, id: "safe2", addressSeal: stray },
+    ];
+    const warn = vi.mocked(console.warn);
+    const res = await POST(req());
+    expect(res.status).toBe(200);
+    // 2 minter keys + 1 api key + 1 signer + 1 seal.
+    expect(await res.json()).toEqual({ done: true, reencrypted: 5, remaining: 0, skippedSeals: 1 });
+    expect(db.state.safes[1]!.addressSeal).toBe(stray);
+    expect(sealMatches(NEW, SAFE, db.state.safes[0]!.addressSeal!)).toBe(true);
+    expect(decryptWith(NEW, db.state.signers[0]!.privateKeyEnc!, "signer:f000:u0")).toBe("signer-0");
+    // Logged by row id, never the seal itself.
+    const logged = warn.mock.calls.map((c) => c.join(" ")).join("\n");
+    expect(logged).toContain("id=safe2");
+    expect(logged).not.toContain(stray);
+    expect(logged).not.toContain(stray.slice(3, 20));
+    // Later calls are no-ops that keep reporting it.
+    expect(await (await POST(req())).json()).toEqual({ done: true, reencrypted: 0, remaining: 0, skippedSeals: 1 });
+  });
+
+  it("a stray seal does not hide an unreadable cell: still 409, nothing written", async () => {
+    seed(1, 0, OLD);
+    db.state.funds[0]!.citizenPayApiKeyEnc = encryptWith(randomBytes(32), "x", "v1");
     db.state.safes = [{ ...SAFE, addressSeal: sealWith(randomBytes(32), SAFE) }];
     const before = JSON.stringify(db.state);
     expect((await POST(req())).status).toBe(409);
@@ -151,21 +179,21 @@ describe("POST /api/maintenance/reencrypt-app-cred", () => {
       if (body.done) break;
     }
     expect(answers).toEqual([
-      { done: false, reencrypted: REENCRYPT_BATCH_SIZE, remaining: 93 - REENCRYPT_BATCH_SIZE },
-      { done: true, reencrypted: 93 - REENCRYPT_BATCH_SIZE, remaining: 0 },
+      { done: false, reencrypted: REENCRYPT_BATCH_SIZE, remaining: 93 - REENCRYPT_BATCH_SIZE, skippedSeals: 0 },
+      { done: true, reencrypted: 93 - REENCRYPT_BATCH_SIZE, remaining: 0, skippedSeals: 0 },
     ]);
     // Every cell now opens with the new key, same plaintext, same binding.
     expect(decryptWith(NEW, db.state.funds[7]!.tokenMinterPrivateKeyEnc!)).toBe("minter-7");
     expect(decryptWith(NEW, db.state.signers[2]!.privateKeyEnc!, "signer:f000:u2")).toBe("signer-2");
 
     const again = await POST(req());
-    expect(await again.json()).toEqual({ done: true, reencrypted: 0, remaining: 0 });
+    expect(await again.json()).toEqual({ done: true, reencrypted: 0, remaining: 0, skippedSeals: 0 });
   });
 
   it("done at once without a previous key when everything is current", async () => {
     seed(2, 1, NEW);
     vi.stubEnv("APP_CRED_KEY_PREVIOUS", "");
-    expect(await (await POST(req())).json()).toEqual({ done: true, reencrypted: 0, remaining: 0 });
+    expect(await (await POST(req())).json()).toEqual({ done: true, reencrypted: 0, remaining: 0, skippedSeals: 0 });
   });
 
   it("409 and nothing written when a cell opens with neither key", async () => {
