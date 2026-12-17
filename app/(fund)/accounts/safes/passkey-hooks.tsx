@@ -63,6 +63,35 @@ export function signTxActions(safeId: string, links: SigningLinks | null = null)
 }
 
 /**
+ * Calls `restored` when the page comes back from the back/forward cache
+ * (`pageshow` with `persisted`). Returns the cleanup.
+ */
+export function onPageRestored(
+  target: Pick<Window, "addEventListener" | "removeEventListener">,
+  restored: () => void,
+): () => void {
+  const listener = (e: Event) => {
+    if ((e as PageTransitionEvent).persisted) restored();
+  };
+  target.addEventListener("pageshow", listener);
+  return () => target.removeEventListener("pageshow", listener);
+}
+
+/**
+ * The pair dialog's watch for Back: only while the signing host is on and the
+ * dialog is open (with the host off nothing is listened to).
+ */
+export function closePairOnRestore(
+  links: SigningLinks | null,
+  pairOpen: boolean,
+  target: Pick<Window, "addEventListener" | "removeEventListener">,
+  close: () => void,
+): (() => void) | undefined {
+  if (!links || !pairOpen) return undefined;
+  return onPageRestored(target, close);
+}
+
+/**
  * Hosts the signing dialog for the dialogs below it that propose and then
  * sign (useProposeAndSign), so they need not render it themselves.
  */
@@ -100,6 +129,18 @@ export function SignTxHost({
 
   const links = useSigningLinks();
   const actions = current ? signTxActions(current.safeId, links) : null;
+  // With the signing host on, the pair's rows link away; Back brings the
+  // page out of the back/forward cache with the dialog as it was, though a
+  // side may be signed now. Close it and read the page again.
+  const pairOpen = pair !== null;
+  useEffect(
+    () =>
+      closePairOnRestore(links, pairOpen, window, () => {
+        setPair(null);
+        router.refresh();
+      }),
+    [links, pairOpen, router],
+  );
   return (
     <SignTxHostContext.Provider value={api}>
       {children}

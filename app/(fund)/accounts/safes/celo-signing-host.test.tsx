@@ -34,7 +34,7 @@ import type { ActivationView } from "@/services/safe/activation-rule";
 
 import { activationSigningCalls, CeloActivation } from "./[id]/celo-activation";
 import { PairSign, type PairSignSide } from "./[id]/pair-sign";
-import { SignTxHost, useProposeAndSign, type ProposalOutcome } from "./passkey-hooks";
+import { closePairOnRestore, SignTxHost, useProposeAndSign, type ProposalOutcome } from "./passkey-hooks";
 import { SigningLinksProvider, type SigningLinks } from "./signing-host";
 
 const links: SigningLinks = {
@@ -256,5 +256,35 @@ describe("the Celo branch of the account page (R4-4 a)", () => {
     expect(open).toBeGreaterThan(0);
     expect(panel).toBeGreaterThan(open);
     expect(close).toBeGreaterThan(panel);
+  });
+});
+
+describe("the pair dialog after Back (R4-5)", () => {
+  function fakeWindow() {
+    const listeners = new Map<string, (e: Event) => void>();
+    return {
+      listeners,
+      addEventListener: vi.fn((type: string, l: (e: Event) => void) => void listeners.set(type, l)),
+      removeEventListener: vi.fn((type: string) => void listeners.delete(type)),
+      show: (persisted: boolean) => listeners.get("pageshow")?.({ persisted } as unknown as Event),
+    };
+  }
+  it("host on, dialog open: a page restored from the back/forward cache closes it", () => {
+    const w = fakeWindow();
+    const close = vi.fn();
+    const cleanup = closePairOnRestore(links, true, w as never, close);
+    w.show(false); // an ordinary load
+    expect(close).not.toHaveBeenCalled();
+    w.show(true);
+    expect(close).toHaveBeenCalledTimes(1);
+    cleanup?.();
+    expect(w.listeners.size).toBe(0);
+  });
+  it("host off, or no dialog: nothing is listened to", () => {
+    for (const [l, open] of [[null, true], [links, false], [null, false]] as const) {
+      const w = fakeWindow();
+      expect(closePairOnRestore(l, open, w as never, vi.fn())).toBeUndefined();
+      expect(w.addEventListener).not.toHaveBeenCalled();
+    }
   });
 });
