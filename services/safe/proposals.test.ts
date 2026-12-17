@@ -370,11 +370,6 @@ describe("passkey owners", () => {
       threshold: 2,
     });
     expect(db.fundSigner).toHaveLength(0);
-    // Stored for a later activation on Celo: what the address derives from.
-    expect(db.fundSafe[0]).toMatchObject({
-      foundingOwners: [PA, PB, PC].sort((x, y) => (x.toLowerCase() < y.toLowerCase() ? -1 : 1)),
-      foundingThreshold: 2,
-    });
     // The setup the address is proven from is recorded, in deployment order.
     const row = db.fundSafe.find((x) => x.id === id)!;
     expect(row.setupOwners).toEqual(relayer.deploySafe.mock.calls[0][0].owners);

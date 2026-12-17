@@ -7,7 +7,6 @@ import { getAddress } from "viem";
 import { prisma } from "@/services/db/prisma";
 import {
   activationPhase,
-  findFoundingSet,
   founderState,
   ownerTransitionCalls,
   sameOwnerSet,
@@ -22,10 +21,9 @@ import {
   decodeSetupOwners,
   foundingInitializer,
   headBlock,
-  predictFoundingAddress,
   prepareActivationSend,
   proveFoundingStorage,
-  proxyCreationCode,
+  assertProxyFactoryCode,
   readActivationChainState,
   isOurActivationCalldata,
   ownerCodeKind,
@@ -54,6 +52,7 @@ import {
   type PasskeySignerRow,
 } from "@/services/safe/passkey-signers";
 import { redactRpcKey } from "@/services/safe/redact";
+import { findSafeSetup, proveSafeAddress, safeAddressFor, sortSafeOwners } from "@/services/safe/safe-address";
 import {
   describeSafeConfigDrift,
   hasContractCode,
@@ -133,8 +132,9 @@ const primarySelect = {
   configWarning: true,
   threshold: true,
   deployTxHash: true,
-  foundingOwners: true,
-  foundingThreshold: true,
+  setupOwners: true,
+  setupThreshold: true,
+  createdAt: true,
   activationBroadcasts: true,
 } as const;
 
@@ -150,8 +150,10 @@ type Primary = {
   configWarning: string | null;
   threshold: number;
   deployTxHash: string | null;
-  foundingOwners: string[];
-  foundingThreshold: number | null;
+  // The setup the address was created with (lc2's record, safe-address.ts).
+  setupOwners: string[];
+  setupThreshold: number | null;
+  createdAt: Date;
   activationBroadcasts: number; // sends spent on this Safe's activation, kept across Cancel
 };
 
@@ -256,56 +258,74 @@ async function ownerChangeOpen(primaryId: string): Promise<boolean> {
 // ---------------------------------------------------------------------------
 
 /**
- * The owners (in the setup's order) and threshold the Gnosis Safe was created
- * with: the stored set, else a search of its owner rows, else the calldata of
- * its deployment (a direct createProxyWithNonce on our factory with our
- * singleton). Whatever the source, it is accepted only if CREATE2 with it
- * gives the Safe's address. Null when nothing does.
+ * The owners (ascending) and threshold the Gnosis Safe was created with:
+ * lc2's recorded setup (FundSafe.setupOwners / setupThreshold), proven again
+ * against the address on every call; else a search of its owner rows
+ * (findSafeSetup, as sync does), else the calldata of its deployment (a
+ * direct createProxyWithNonce on our factory with our singleton). Every
+ * source is accepted only if CREATE2 with the pinned proxy code gives the
+ * Safe's address (safeAddressFor); a found setup is recorded for both tasks.
+ * A recorded setup that gives another address is address_mismatch: the Safe
+ * is blocked everywhere (safe-address.ts) and is never activated. Null when
+ * nothing proves a setup.
  */
 export async function resolveFounding(primary: Primary): Promise<OwnerSet | null> {
-  const code = await proxyCreationCode(GNOSIS_CHAIN_ID);
-  const saltNonce = BigInt(primary.saltNonce);
-  const predict = (s: OwnerSet) =>
-    predictFoundingAddress({ chainId: GNOSIS_CHAIN_ID, founding: s, saltNonce, proxyCreationCode: code });
-  const gives = (s: OwnerSet) => sameAddress(predict(s), primary.address);
-
-  if (primary.foundingOwners.length > 0 && primary.foundingThreshold) {
-    const stored = { owners: primary.foundingOwners.map((o) => getAddress(o)), threshold: primary.foundingThreshold };
-    if (gives(stored)) return stored;
-    console.warn("[safe-celo] stored founding set does not give the address", primary.id);
+  const proof = proveSafeAddress({ ...primary, chainId: GNOSIS_CHAIN_ID });
+  if (proof === "differs") {
+    throw new SafeError("address_mismatch", "The Safe's address does not match the setup it was created with");
   }
+  if (proof === "proven") {
+    return { owners: sortSafeOwners(primary.setupOwners), threshold: primary.setupThreshold! };
+  }
+
+  const saltNonce = BigInt(primary.saltNonce);
+  const gives = (set: OwnerSet) =>
+    sameAddress(
+      safeAddressFor({ chainId: GNOSIS_CHAIN_ID, saltNonce, owners: set.owners, threshold: set.threshold }),
+      primary.address,
+    );
 
   let found: OwnerSet | null = null;
   const rows = await prisma.fundSafeOwner.findMany({
-    where: { safeId: primary.id },
+    where: { safeId: primary.id, safe: { fundId: primary.fundId } },
     select: { address: true, addedAt: true },
+    orderBy: { addedAt: "asc" },
   });
   if (rows.length > 0) {
-    const candidate = findFoundingSet({ rows, address: getAddress(primary.address), predict });
-    if (candidate && gives(candidate)) found = candidate;
+    // The owners written with the Safe are the likeliest setup.
+    const createdBy = primary.createdAt.getTime() + 60 * 60 * 1000;
+    const hit = findSafeSetup({
+      chainId: GNOSIS_CHAIN_ID,
+      address: primary.address,
+      saltNonce,
+      candidates: rows.map((r) => r.address),
+      likely: rows.filter((r) => r.addedAt.getTime() <= createdBy).map((r) => r.address),
+    });
+    if (hit && gives(hit)) found = hit;
   }
 
   if (!found && primary.deployTxHash && /^0x[0-9a-fA-F]{64}$/.test(primary.deployTxHash)) {
     const call = await readFoundingCalldata({ chainId: GNOSIS_CHAIN_ID, txHash: primary.deployTxHash as Hex });
     const set = call && call.saltNonce === saltNonce ? decodeSetupOwners(call.initializer) : null;
-    // Our batch rebuilds the initializer, so it must come out byte for byte.
+    // Our batch rebuilds the initializer, so it must come out byte for byte
+    // (owners ascending, as La Caisse deploys).
     if (
       set &&
       foundingInitializer(GNOSIS_CHAIN_ID, set).toLowerCase() === call!.initializer.toLowerCase() &&
       gives(set)
     ) {
-      found = set;
+      found = { owners: sortSafeOwners(set.owners), threshold: set.threshold };
     }
   }
 
   if (found) {
     try {
       await prisma.fundSafe.updateMany({
-        where: { id: primary.id, fundId: primary.fundId },
-        data: { foundingOwners: found.owners, foundingThreshold: found.threshold },
+        where: { id: primary.id, fundId: primary.fundId, setupThreshold: null },
+        data: { setupOwners: found.owners, setupThreshold: found.threshold },
       });
     } catch (e) {
-      console.warn("[safe-celo] founding set not stored", primary.id, messageOf(e));
+      console.warn("[safe-celo] setup not stored", primary.id, messageOf(e));
     }
   }
   return found;
@@ -695,6 +715,10 @@ export async function startActivation(a: {
             chainId: CELO_CHAIN_ID,
             saltNonce: primary.saltNonce,
             address: getAddress(primary.address),
+            // The same setup and salt give the same address on Celo: its own
+            // address is then proven too (safe-address.ts, the differs-check).
+            setupOwners: founding.owners,
+            setupThreshold: founding.threshold,
             threshold: founding.threshold,
             status: "ACTIVATING",
             primarySafeId: primary.id,
@@ -755,13 +779,17 @@ async function createActivationTx(
   }
 }
 
-/** The Celo factory must give the same address for the founding setup. */
+/**
+ * The Celo factory answers the pinned proxy code (as deploySafe requires)
+ * and the founding setup, proven on Gnosis, gives the same address on Celo.
+ */
 async function assertSameCeloAddress(primary: Primary, founding: OwnerSet): Promise<void> {
-  const predicted = predictFoundingAddress({
+  await assertProxyFactoryCode(CELO_CHAIN_ID);
+  const predicted = safeAddressFor({
     chainId: CELO_CHAIN_ID,
-    founding,
     saltNonce: BigInt(primary.saltNonce),
-    proxyCreationCode: await proxyCreationCode(CELO_CHAIN_ID),
+    owners: founding.owners,
+    threshold: founding.threshold,
   });
   if (!sameAddress(predicted, primary.address)) {
     throw new SafeError("founding_unknown", "The founding setup gives another address on Celo");
@@ -1368,6 +1396,8 @@ async function send(
   if (primary.activationBroadcasts >= MAX_ACTIVATION_BROADCASTS) {
     throw new SafeError("celo_limit", "Too many sends for this activation");
   }
+  // A Safe created now comes from the factory's code: it must be the pinned one.
+  if (batch.createProxy) await assertProxyFactoryCode(CELO_CHAIN_ID);
   const end = await simulateActivationBatch(batch);
   if (!end.deployed || !sameOwnerSet(end, expected) || end.nonce !== expected.nonce) {
     throw new SafeError("invalid_state", "The simulated batch does not give the expected signers");
@@ -1606,7 +1636,7 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
     founding = await resolveFounding(primary);
   } catch (e) {
     console.warn("[safe-celo] founding lookup failed", primary.id, messageOf(e));
-    error = error ?? "relayer_failed";
+    error = error ?? (isSafeError(e) ? e.code : "relayer_failed");
   }
   let today: OwnerSet;
   let chainRead = true;

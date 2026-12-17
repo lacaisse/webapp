@@ -495,9 +495,6 @@ export async function createSafe(a: {
       saltNonce: saltNonce.toString(),
       address: `pending:${saltNonce.toString()}`,
       threshold: input.threshold,
-      // What the address is derived from, needed to create it on Celo later.
-      foundingOwners: sortAddresses(all),
-      foundingThreshold: input.threshold,
       // The setup the address is proven from (safe-address.ts).
       setupOwners: sortAddresses(all),
       setupThreshold: input.threshold,

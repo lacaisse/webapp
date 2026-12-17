@@ -64,8 +64,10 @@ async function setup(foundingKeys: P256[], threshold: number) {
     threshold,
   };
   const saltNonce = st.randomSaltNonce();
-  const code = await ar.proxyCreationCode(CELO);
-  const safeAddress = ar.predictFoundingAddress({ chainId: CELO, founding, saltNonce, proxyCreationCode: code });
+  // The factory on Celo answers the pinned proxy code (read-only eth_call).
+  await ar.assertProxyFactoryCode(CELO);
+  const { safeAddressFor } = await import("./safe-address");
+  const safeAddress = safeAddressFor({ chainId: CELO, saltNonce, owners: founding.owners, threshold });
   return { founding, saltNonce, safeAddress };
 }
 
@@ -359,7 +361,8 @@ describe.skipIf(!RUN)("Celo address taken before us (state override, eth_call on
     const founding = { owners: [founder.address], threshold: 1 };
     const today = { owners: [n1, n2], threshold: 2 };
     const saltNonce = st.randomSaltNonce();
-    const safe = ar.predictFoundingAddress({ chainId: CELO, founding, saltNonce, proxyCreationCode: await ar.proxyCreationCode(CELO) });
+    await ar.assertProxyFactoryCode(CELO);
+    const safe = (await import("./safe-address")).safeAddressFor({ chainId: CELO, saltNonce, owners: founding.owners, threshold: 1 });
     // modules[Multicall3] = 1 (Multicall3 is the caller inside this eth_call)
     const slot = keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [ar.MULTICALL3, BigInt(1)]));
     const helperCode = a.writeNonceBack

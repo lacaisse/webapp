@@ -3,6 +3,7 @@ import "server-only";
 
 import { prisma } from "@/services/db/prisma";
 import { CELO_CHAIN_ID, GNOSIS_CHAIN_ID } from "@/services/safe/config";
+import { proveSafeAddress } from "@/services/safe/safe-address";
 
 // Server-held founding keys kept for a Celo activation (plan decision d).
 // retireServerKeys (migration.ts) erases a legacy key once no Safe lists it;
@@ -12,7 +13,7 @@ import { CELO_CHAIN_ID, GNOSIS_CHAIN_ID } from "@/services/safe/config";
 //   - the key's address founded an ACTIVE, unarchived Gnosis Safe of the fund,
 //   - and that Safe is not ACTIVE on Celo yet.
 // Once one of these stops holding, the next sync erases it as before. When a
-// Safe's founding set is not known, every server key that was ever one of its
+// Safe's founding set is not known (no recorded setup that proves its address), every server key that was ever one of its
 // owners is held. Any failure here throws, and the caller then erases nothing.
 
 /** Ids of this fund's FundSigner rows whose key must not be erased now. */
@@ -20,7 +21,7 @@ export async function serverKeysHeldForCelo(fundId: string): Promise<Set<string>
   const held = new Set<string>();
   const primaries = await prisma.fundSafe.findMany({
     where: { fundId, chainId: GNOSIS_CHAIN_ID, primarySafeId: null, status: "ACTIVE", archivedAt: null },
-    select: { id: true, foundingOwners: true },
+    select: { id: true, chainId: true, address: true, saltNonce: true, setupOwners: true, setupThreshold: true },
   });
   if (primaries.length === 0) return held;
   const fund = await prisma.fund.findUnique({ where: { id: fundId }, select: { celoEnabledAt: true } });
@@ -35,8 +36,11 @@ export async function serverKeysHeldForCelo(fundId: string): Promise<Set<string>
   if (waiting.length === 0) return held;
 
   const addresses = new Set<string>();
-  const unknown = waiting.filter((p) => p.foundingOwners.length === 0).map((p) => p.id);
-  for (const p of waiting) for (const a of p.foundingOwners) addresses.add(a.toLowerCase());
+  // The recorded setup counts only where it proves the address
+  // (safe-address.ts); otherwise every key that ever owned the Safe is held.
+  const proven = (p: (typeof waiting)[number]) => proveSafeAddress(p) === "proven";
+  const unknown = waiting.filter((p) => !proven(p)).map((p) => p.id);
+  for (const p of waiting) if (proven(p)) for (const a of p.setupOwners) addresses.add(a.toLowerCase());
   if (unknown.length > 0) {
     const everOwners = await prisma.fundSafeOwner.findMany({
       where: { safeId: { in: unknown } },
