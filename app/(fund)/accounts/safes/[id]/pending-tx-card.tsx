@@ -141,17 +141,31 @@ export function PendingTxCard({
     canAct && !blocked && !noApprove && tx.status === "PENDING" && Boolean(me) && !signatureFor(me!.address);
   // Withdraw deletes a proposal nobody ran (services/safe/withdraw-rule.ts):
   // the proposer always; an owner of the Safe or a fund OWNER only while
-  // nobody but the proposer signed. The server decides again.
-  const withdrawAs =
-    canAct && (tx.status === "PENDING" || tx.status === "FAILED")
+  // nobody but the proposer signed. The server decides again. A paired
+  // change: the button withdraws every open side the viewer has a right on
+  // (each side's own signatures; paired changes start from equal signer
+  // sets, so owning this Safe means owning the other), so it shows when
+  // any side allows it; a side that does not is reported.
+  const withdrawOn = (status: string, signerUserIds: (string | null)[]) =>
+    canAct && (status === "PENDING" || status === "FAILED")
       ? withdrawRight({
           userId: currentUserId,
           proposerId: tx.proposedBy?.id ?? null,
           isSafeOwner: mine.length > 0,
           isFundOwner,
-          signerUserIds: tx.signatures.map((s) => s.userId),
+          signerUserIds,
         })
       : null;
+  const withdrawAs =
+    pair && pair.length > 1
+      ? (pair
+          .map((s) =>
+            s.transactionId === tx.id
+              ? withdrawOn(tx.status, tx.signatures.map((x) => x.userId))
+              : withdrawOn(s.status, s.signerUserIds),
+          )
+          .find((r) => r !== null) ?? null)
+      : withdrawOn(tx.status, tx.signatures.map((s) => s.userId));
   const canWithdraw = withdrawAs !== null;
   const canReject =
     canAct &&

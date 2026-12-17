@@ -48,6 +48,7 @@ export type PairSideView = {
   signatures: number; // signatures stored (not all may count on chain)
   threshold: number; // the Safe's cached threshold
   iSigned: boolean; // the viewer (viewerUserId) signed this side
+  signerUserIds: (string | null)[]; // who signed this side (withdraw-rule.ts on each side)
 };
 
 /** Signer sets of a Gnosis Safe and its active Celo Safe, read on chain. */
@@ -90,6 +91,7 @@ export async function getPairs(
       signatures: row.signatures.length,
       threshold: row.safe.threshold,
       iSigned: Boolean(viewerUserId) && row.signatures.some((s) => s.userId === viewerUserId),
+      signerUserIds: row.signatures.map((s) => s.userId ?? null),
     });
     out.set(row.pairId, list);
   }

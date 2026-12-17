@@ -627,6 +627,54 @@ describe("reject, withdraw and retry on a pair", () => {
     expect(db.fundSafeTransaction).toHaveLength(2);
   });
 
+  it("a Safe owner after someone else signed one side: only the side nobody else signed goes, each row locked first", async () => {
+    const { g, c } = await openPair();
+    // u-c signed the Celo side: from then on only the proposer withdraws it.
+    db.fundSafeSignature.push({ id: "sig-c-c", transactionId: c.id, ownerAddress: Cc, signature: sigFor("c1"), source: "LACAISSE", userId: "u-c" });
+    const who = { fundId: FUND.id, safeId: G, transactionId: String(g.id), userId: "u-b", isFundOwner: false };
+    expect(await withdrawNeedsStepUpFor(who)).toBe(true);
+    const locks: unknown[][] = [];
+    const raw = fake.prisma.$queryRaw;
+    const q = vi.spyOn(fake.prisma, "$queryRaw").mockImplementation(async (sql: TemplateStringsArray, ...v: unknown[]) => {
+      expect(sql.join("?")).toBe('SELECT id FROM "FundSafeTransaction" WHERE id = ? FOR UPDATE');
+      locks.push(v);
+      return raw(sql, ...v);
+    });
+    const res = await withdrawProposal(who);
+    q.mockRestore();
+    expect(res.sides!.map((s) => [s.safeId, s.withdrawn, s.code])).toEqual([
+      [G, true, null],
+      [C, false, "not_owner"],
+    ]);
+    expect(rowsOf(C)).toHaveLength(1);
+    // Each side: its own row lock before its signatures are read.
+    expect(locks).toEqual([[g.id], [c.id]]);
+    // The proposer still withdraws the side others signed, without step-up.
+    const proposer = { ...who, safeId: C, transactionId: String(c.id), userId: "u-a" };
+    expect(await withdrawNeedsStepUpFor(proposer)).toBe(false);
+    await withdrawProposal(proposer);
+    expect(db.fundSafeTransaction).toHaveLength(0);
+  });
+
+  it("a signature arriving on one side between the check and the delete keeps that side", async () => {
+    const { g, c } = await openPair();
+    const del = fake.prisma.fundSafeTransaction.deleteMany;
+    const spy = vi.spyOn(fake.prisma.fundSafeTransaction, "deleteMany").mockImplementation(async (args) => {
+      const id = (args as { where: { id: string } }).where.id;
+      if (id === c.id && !db.fundSafeSignature.some((x) => x.id === "sig-late")) {
+        db.fundSafeSignature.push({ id: "sig-late", transactionId: c.id, ownerAddress: Cc, signature: sigFor("c1"), source: "LACAISSE", userId: "u-c" });
+      }
+      return del(args);
+    });
+    const res = await withdrawProposal({ fundId: FUND.id, safeId: G, transactionId: String(g.id), userId: "u-b", isFundOwner: false });
+    expect(res.sides!.map((s) => [s.safeId, s.withdrawn, s.code])).toEqual([
+      [G, true, null],
+      [C, false, "invalid_state"],
+    ]);
+    expect(rowsOf(C)).toHaveLength(1);
+    spy.mockRestore();
+  });
+
   it("a fund owner who owns no Safe: step-up, and only the side nobody else signed", async () => {
     const { g, c } = await openPair();
     db.user.push({ id: "u-o", name: "User u-o", email: "o@x.test" });
