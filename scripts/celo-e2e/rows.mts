@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The database side of an account, for pairs.mjs: its Safe rows by name and
 // their transactions, newest first. Usage: tsx rows.mts <safe name>
+import "./lib/rig-guard.mjs";
+
 import { prisma } from "@/services/db/prisma";
 
 const [name] = process.argv.slice(2);
