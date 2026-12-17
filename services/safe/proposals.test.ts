@@ -342,6 +342,10 @@ describe("passkey owners", () => {
       threshold: 2,
     });
     expect(db.fundSigner).toHaveLength(0);
+    // The setup the address is proven from is recorded, in deployment order.
+    const row = db.fundSafe.find((x) => x.id === id)!;
+    expect(row.setupOwners).toEqual(relayer.deploySafe.mock.calls[0][0].owners);
+    expect(row.setupThreshold).toBe(2);
   });
 
   it("createSafe enforces the recovery rules", async () => {
@@ -1385,6 +1389,22 @@ describe("a row that does not match its proposal (H1)", () => {
     expect(exec.reason).toBe("unavailable");
     expect(row.status).toBe("PENDING");
     expect(row.errorMessage).toMatch(/^check_unavailable: /);
+    expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses proposing, signing and executing on a Safe whose address differs from its setup", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    const res = await transfer("u-a");
+    const row = db.fundSafeTransaction[0];
+    db.fundSafeSignature.push({ id: "sig-b", transactionId: row.id, ownerAddress: B, signature: sigFor("1b"), source: "LACAISSE" });
+    // A recorded setup that gives another address than the stored one.
+    Object.assign(db.fundSafe[0], { setupOwners: [A, B, C], setupThreshold: 2 });
+    await expect(transfer("u-a", "2")).rejects.toMatchObject({ code: "address_mismatch" });
+    await expect(
+      signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-c" }),
+    ).rejects.toMatchObject({ code: "address_mismatch" });
+    const exec = await tryExecute({ fundId: FUND.id, transactionId: res.transactionId });
+    expect(exec.executed).toBe(false);
     expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
   });
 

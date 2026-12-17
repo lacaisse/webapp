@@ -23,6 +23,7 @@ import {
   type SafeTransfersFund,
   type SafeTransfersPage,
 } from "@/services/safe/transfers";
+import { proveSafeAddress, type SafeAddressProof } from "@/services/safe/safe-address";
 import type { Address, Hex, SafeTxSummary } from "@/services/safe/types";
 import { txContextFor } from "@/services/safe/verify/context";
 import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "@/services/safe/verify/context-rule";
@@ -57,6 +58,17 @@ const OPEN_STATUSES: FundSafeTxStatus[] = ["PENDING", "EXECUTING", "FAILED"];
 // List
 // ---------------------------------------------------------------------------
 
+/** The address proof of a Safe row; a pending placeholder proves nothing yet. */
+function proofOf(r: {
+  chainId: number;
+  address: string;
+  saltNonce: string;
+  setupOwners: string[];
+  setupThreshold: number | null;
+}): SafeAddressProof {
+  return isDeployedAddress(r.address) ? proveSafeAddress(r) : "unproven";
+}
+
 export type SafeListRow = {
   id: string;
   name: string;
@@ -68,6 +80,7 @@ export type SafeListRow = {
   ownerCount: number;
   pendingCount: number;
   balance: string | null; // human token units, null when unavailable
+  addressProof: SafeAddressProof; // services/safe/safe-address.ts
 };
 
 async function balancesFor(
@@ -114,6 +127,9 @@ export const getSafes = cache(
         threshold: true,
         status: true,
         errorMessage: true,
+        saltNonce: true,
+        setupOwners: true,
+        setupThreshold: true,
         _count: {
           select: {
             owners: { where: { removedAt: null } },
@@ -144,6 +160,7 @@ export const getSafes = cache(
         ownerCount: r._count.owners,
         pendingCount: r._count.transactions,
         balance: byAddress.get(r.address.toLowerCase()) ?? null,
+        addressProof: proofOf(r),
       })),
       balancesError: error,
     };
@@ -313,6 +330,9 @@ export type SafeDetail = {
   deployTxHash: string | null;
   errorMessage: string | null;
   configWarning: string | null; // non-canonical wiring found by sync (review S6)
+  // The address against the setup it was created with: "differs" blocks
+  // every action and the address is not offered as a deposit address.
+  addressProof: SafeAddressProof;
   lastSyncedAt: string | null;
   owners: SafeOwnerView[]; // current (not removed)
   formerOwners: SafeOwnerView[]; // removed on chain, kept for labels
@@ -483,6 +503,7 @@ export const getSafe = cache(
       deployTxHash: safe.deployTxHash,
       errorMessage: safe.errorMessage,
       configWarning: safe.configWarning,
+      addressProof: proofOf(safe),
       lastSyncedAt: safe.lastSyncedAt?.toISOString() ?? null,
       owners: owners.filter((_, i) => safe.owners[i]!.removedAt == null),
       formerOwners: owners.filter((_, i) => safe.owners[i]!.removedAt != null),

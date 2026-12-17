@@ -160,3 +160,14 @@ describe("signing with one odd registered token", () => {
     expect(await sign()).toBe("relayer_failed");
   });
 });
+
+describe("signing on a Safe whose address differs from its setup", () => {
+  it("is refused with address_mismatch before anything is checked or signed", async () => {
+    const r = row("REJECTION");
+    db.fundSafeTransaction.findUnique.mockResolvedValue({
+      ...r,
+      safe: { ...r.safe, saltNonce: "1", setupOwners: [O1, O2], setupThreshold: 2 },
+    });
+    expect(await sign()).toBe("address_mismatch");
+  });
+});

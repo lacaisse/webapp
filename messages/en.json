@@ -417,7 +417,10 @@
         "pendingTitle": "Waiting for signatures",
         "pendingEmpty": "Nothing to sign right now.",
         "configWarningTitle": "Non-standard configuration",
-        "configWarningBody": "This is no longer a standard Safe 1.4.1: {drift}. A module can execute without signatures and a guard can block or filter transactions. La Caisse executes nothing until this is fixed in Safe'{Wallet}'."
+        "configWarningBody": "This is no longer a standard Safe 1.4.1: {drift}. A module can execute without signatures and a guard can block or filter transactions. La Caisse executes nothing until this is fixed in Safe'{Wallet}'.",
+        "addressDiffersTitle": "This address does not match the Safe that was created",
+        "addressDiffersBody": "The address stored for this Safe is not the one its owners and threshold at creation give. Do not deposit to it. Proposing, signing and executing are blocked. Check the Safe in Safe{Wallet} and contact the La Caisse team.",
+        "addressUnproven": "La Caisse could not confirm this address: compare it in Safe{Wallet} before depositing."
       },
       "tabs": {
         "transactions": "Transactions",
@@ -805,7 +808,8 @@
         "rate_limited": "Limit reached. Try again later (new Safes are limited per day).",
         "holderRequired": "Enter who holds this key.",
         "holderNameTooLong": "The name is too long (80 characters max).",
-        "acknowledgeRequired": "Confirm that you checked the address with the person who holds it."
+        "acknowledgeRequired": "Confirm that you checked the address with the person who holds it.",
+        "address_mismatch": "This Safe's address does not match the Safe that was created. Nothing can be proposed, signed or executed on it."
       },
       "archived": {
         "title": "Archived Safes",

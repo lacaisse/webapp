@@ -41,6 +41,7 @@ import {
   passkeySignerRowMismatch,
   type PasskeySignerRow,
 } from "./passkey-signers";
+import { proveSafeAddress, requireSafeAddressNotDiffering } from "./safe-address";
 import { txContextFor } from "./verify/context";
 import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "./verify/context-rule";
 import { checkSafeTx, type RawSafeTx, type TxCheck, type TxContext, type TxMismatch } from "./verify/types";
@@ -474,6 +475,9 @@ export async function createSafe(a: {
       saltNonce: saltNonce.toString(),
       address: `pending:${saltNonce.toString()}`,
       threshold: input.threshold,
+      // The setup the address is proven from (safe-address.ts).
+      setupOwners: sortAddresses(all),
+      setupThreshold: input.threshold,
       status: "DEPLOYING",
       createdById: a.userId,
       owners: {
@@ -571,6 +575,9 @@ async function deployAndActivate(a: {
     data: {
       status: "ACTIVE",
       address,
+      // Exactly the setup just deployed and read back.
+      setupOwners: a.owners,
+      setupThreshold: a.threshold,
       deployTxHash: sent ?? undefined,
       errorMessage: null,
       lastSyncedAt: new Date(),
@@ -969,6 +976,7 @@ async function propose(a: {
   conversionId?: string; // CONVERSION: the FundConversion this is a step of
 }): Promise<ProposeResult> {
   const { safe } = a;
+  requireSafeAddressNotDiffering(safe);
   const acting = await requireActingOwner(a.fundId, a.userId, safe.owners);
   const safeAddress = getAddress(safe.address);
   if (a.kind !== "REJECTION") await requireQueueRoom(safe.id, a.userId);
@@ -1548,6 +1556,7 @@ async function loadSignableTx(fundId: string, transactionId: string) {
   if (tx.safe.status !== "ACTIVE" || tx.safe.archivedAt) {
     throw new SafeError("invalid_state", "Safe is not active");
   }
+  requireSafeAddressNotDiffering(tx.safe);
   return tx;
 }
 
@@ -1812,6 +1821,8 @@ export async function tryExecute(a: {
   // guard, another singleton — review S6) is shown, never driven: the
   // relayer stops executing until sync sees it clean again.
   if (safe.configWarning) return { executed: false, txHash: null, reason: "config" };
+  // A Safe whose address is not the one its setup gives is never driven.
+  if (proveSafeAddress(safe) === "differs") return { executed: false, txHash: null, reason: "config" };
 
   const claim = await prisma.fundSafeTransaction.updateMany({
     where: { id: tx.id, safe: { fundId: a.fundId }, status: "PENDING" },

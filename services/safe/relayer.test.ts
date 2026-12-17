@@ -61,6 +61,7 @@ import {
   relayerAddress,
   simulateSafeTransaction,
 } from "@/services/safe/relayer";
+import { safeAddressFor, SAFE_PROXY_CREATION_CODE_1_4_1 } from "@/services/safe/safe-address";
 import { buildSafeTx } from "@/services/safe/safe-tx";
 import { derivePasskeySignerAddress } from "@/services/safe/signer-address";
 import { SafeError, type Address, type Hex } from "@/services/safe/types";
@@ -206,7 +207,7 @@ describe("readSafeState", () => {
 
 describe("deploySafe", () => {
   it("returns the predicted address without sending when code already exists", async () => {
-    mocks.publicClient.readContract.mockResolvedValue("0x6080");
+    mocks.publicClient.readContract.mockResolvedValue(SAFE_PROXY_CREATION_CODE_1_4_1);
     mocks.publicClient.getCode.mockResolvedValue("0x6080");
     const res = await deploySafe({
       chainId: 100,
@@ -215,7 +216,17 @@ describe("deploySafe", () => {
       saltNonce: BigInt(1),
     });
     expect(res.txHash).toBe("0x");
-    expect(res.address).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    // The address the offline proof gives for the same setup.
+    expect(res.address).toBe(safeAddressFor({ chainId: 100, saltNonce: BigInt(1), owners: [TEST_ADDR], threshold: 1 }));
+    expect(mocks.walletClient.writeContract).not.toHaveBeenCalled();
+  });
+
+  it("refuses a factory that returns other proxy creation code", async () => {
+    mocks.publicClient.readContract.mockResolvedValue("0x6080");
+    mocks.publicClient.getCode.mockResolvedValue("0x6080");
+    await expect(
+      deploySafe({ chainId: 100, owners: [TEST_ADDR], threshold: 1, saltNonce: BigInt(1) }),
+    ).rejects.toMatchObject({ code: "config" });
     expect(mocks.walletClient.writeContract).not.toHaveBeenCalled();
   });
 

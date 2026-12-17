@@ -417,7 +417,10 @@
         "pendingTitle": "En attente de signatures",
         "pendingEmpty": "Rien à signer pour le moment.",
         "configWarningTitle": "Configuration non standard",
-        "configWarningBody": "Ce Safe n'est plus un Safe 1.4.1 standard : {drift}. Un module peut exécuter sans signature et un guard peut bloquer ou filtrer les transactions. La Caisse n'exécute plus rien tant que cela n'est pas corrigé dans Safe'{Wallet}'."
+        "configWarningBody": "Ce Safe n'est plus un Safe 1.4.1 standard : {drift}. Un module peut exécuter sans signature et un guard peut bloquer ou filtrer les transactions. La Caisse n'exécute plus rien tant que cela n'est pas corrigé dans Safe'{Wallet}'.",
+        "addressDiffersTitle": "Cette adresse ne correspond pas au Safe créé",
+        "addressDiffersBody": "L'adresse enregistrée pour ce Safe n'est pas celle que donnent ses propriétaires et son seuil à la création. N'y déposez rien. Proposer, signer et exécuter sont bloqués. Vérifiez le Safe dans Safe{Wallet} et contactez l'équipe La Caisse.",
+        "addressUnproven": "La Caisse n'a pas pu confirmer cette adresse : comparez-la dans Safe{Wallet} avant de déposer."
       },
       "tabs": {
         "transactions": "Transactions",
@@ -805,7 +808,8 @@
         "rate_limited": "Limite atteinte. Réessayez plus tard (le nombre de nouveaux Safes est limité par jour).",
         "holderRequired": "Indiquez qui détient cette clé.",
         "holderNameTooLong": "Le nom est trop long (80 caractères max.).",
-        "acknowledgeRequired": "Confirmez que vous avez vérifié l'adresse avec la personne qui la détient."
+        "acknowledgeRequired": "Confirmez que vous avez vérifié l'adresse avec la personne qui la détient.",
+        "address_mismatch": "L'adresse de ce Safe ne correspond pas au Safe créé. Rien ne peut y être proposé, signé ni exécuté."
       },
       "archived": {
         "title": "Safes archivés",

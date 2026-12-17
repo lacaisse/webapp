@@ -49,6 +49,10 @@ export type SafeContracts = {
   singleton: Address;
   proxyFactory: Address;
   fallbackHandler: Address;
+  // keccak256 of SafeProxyFactory.proxyCreationCode(): the code the Safe's
+  // address is computed from (safe-address.ts keeps the bytes). Deployment
+  // refuses a factory answering anything else.
+  proxyCreationCodeHash: Hex;
 };
 
 // Canonical Safe 1.4.1 deployments (safe-global/safe-deployments). Verified to
@@ -60,6 +64,7 @@ export const SAFE_CONTRACTS_BY_CHAIN: Record<number, SafeContracts> = {
     singleton: "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762",
     proxyFactory: "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67",
     fallbackHandler: "0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99",
+    proxyCreationCodeHash: "0x1856e0ee08399d74e0ea0b03adca210aeade6f748969ac023cdcb4dd62dcaf5f",
   },
 };
 

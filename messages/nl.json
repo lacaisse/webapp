@@ -400,7 +400,10 @@
         "pendingTitle": "Wacht op handtekeningen",
         "pendingEmpty": "Op dit moment niets te tekenen.",
         "configWarningTitle": "Niet-standaard configuratie",
-        "configWarningBody": "Dit is geen standaard Safe 1.4.1 meer: {drift}. Een module kan uitvoeren zonder handtekeningen en een guard kan transacties blokkeren of filteren. La Caisse voert niets uit tot dit in Safe'{Wallet}' is hersteld."
+        "configWarningBody": "Dit is geen standaard Safe 1.4.1 meer: {drift}. Een module kan uitvoeren zonder handtekeningen en een guard kan transacties blokkeren of filteren. La Caisse voert niets uit tot dit in Safe'{Wallet}' is hersteld.",
+        "addressDiffersTitle": "Dit adres komt niet overeen met de aangemaakte Safe",
+        "addressDiffersBody": "Het opgeslagen adres van deze Safe is niet het adres dat de eigenaars en de drempel bij het aanmaken geven. Stort er niets op. Voorstellen, ondertekenen en uitvoeren zijn geblokkeerd. Controleer de Safe in Safe{Wallet} en neem contact op met het La Caisse-team.",
+        "addressUnproven": "La Caisse kon dit adres niet bevestigen: vergelijk het in Safe{Wallet} voordat je stort."
       },
       "tabs": {
         "transactions": "Transacties",
@@ -788,7 +791,8 @@
         "rate_limited": "Limiet bereikt. Probeer het later opnieuw (het aantal nieuwe Safes per dag is beperkt).",
         "holderRequired": "Geef aan wie deze sleutel beheert.",
         "holderNameTooLong": "De naam is te lang (max. 80 tekens).",
-        "acknowledgeRequired": "Bevestig dat je het adres bij de beheerder hebt nagekeken."
+        "acknowledgeRequired": "Bevestig dat je het adres bij de beheerder hebt nagekeken.",
+        "address_mismatch": "Het adres van deze Safe komt niet overeen met de aangemaakte Safe. Er kan niets op worden voorgesteld, ondertekend of uitgevoerd."
       },
       "archived": {
         "title": "Gearchiveerde Safes",

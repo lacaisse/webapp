@@ -28,6 +28,7 @@ import {
   type PasskeySignerRow,
 } from "@/services/safe/passkey-signers";
 import { signTransactionWithPasskey } from "@/services/safe/proposals";
+import { requireSafeAddressNotDiffering } from "@/services/safe/safe-address";
 import { PasskeyAssertionResponseSchema } from "@/services/safe/schemas";
 import { SafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
 import { checkSafeTx } from "@/services/safe/verify/check";
@@ -102,6 +103,9 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
           address: true,
           status: true,
           archivedAt: true,
+          saltNonce: true,
+          setupOwners: true,
+          setupThreshold: true,
           fund: { select: { domain: true } },
         },
       },
@@ -127,6 +131,7 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
   if (tx.safe.status !== "ACTIVE" || tx.safe.archivedAt) {
     throw new SafeError("invalid_state", "Safe is not active");
   }
+  requireSafeAddressNotDiffering(tx.safe);
 
   const raw = rawOf(tx);
   if (!raw) throw new SafeError("tx_mismatch", "Stored transaction fields are malformed");
