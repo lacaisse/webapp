@@ -277,3 +277,27 @@ describe("Celo on the signing page", () => {
     expect(render(ready)).not.toContain(en.fund.safes.celo.tx.matchOwners);
   });
 });
+
+describe("done: stored but not sent (R4-1, R4-2)", () => {
+  const base = { kind: "done" as const, executed: false, txHash: null, backUrl: transferTx.backUrl, fundDomain: "fund.example.org", chainId: 42220 };
+
+  it("a signature stored whose sending failed: not an error, the reason, the way back, the other side", () => {
+    const html = render({ ...base, notSent: { reason: "no_gas", activation: false }, next: { url: "https://sign.example.org/t/tx1", chainId: 100 } });
+    expect(html).toContain('data-testid="signing-not-sent"');
+    expect(html).toContain(en.signing.tx.notSent.title);
+    expect(html).toContain(en.signing.tx.notSent.noGas);
+    expect(html).toContain("fund.example.org");
+    expect(html).toContain(en.signing.tx.next.gnosis);
+    expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain(en.signing.tx.signed.body);
+    expect(render({ ...base, notSent: { reason: "failed", activation: false } })).not.toContain(en.signing.tx.notSent.noGas);
+  });
+
+  it("an activation whose deployment failed: its own text, pointing to Try again on the fund page", () => {
+    const html = render({ ...base, notSent: { reason: "failed", activation: true } });
+    expect(html).toContain(en.signing.tx.notSent.activationTitle);
+    expect(html).toContain(en.signing.tx.notSent.activationBody);
+    expect(html).toContain("Try again");
+    expect(html).not.toContain(en.signing.tx.signed.body);
+  });
+});

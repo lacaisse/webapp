@@ -5818,6 +5818,15 @@
         "celo": "Sign on Celo too",
         "gnosis": "Sign on Gnosis too",
         "body": "This change is made on Gnosis and Celo together. The other network needs your signature too."
+      },
+      "notSent": {
+        "title": "Signed, not sent yet",
+        "body": "Your signature is stored. Sending the transaction to the network failed.",
+        "noGas": "The account that pays the network fees has run out of funds.",
+        "retry": "Your fund can send it again from its page on {domain}.",
+        "activationTitle": "Approved, account not created yet",
+        "activationBody": "Your approval is stored and enough owners approved. Creating the account on Celo failed.",
+        "activationRetry": "Open the fund's page on {domain} and choose Try again."
       }
     },
     "key": {

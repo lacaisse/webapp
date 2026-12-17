@@ -11,6 +11,7 @@ const db = vi.hoisted(() => ({
     fundMember: { findUnique: vi.fn() },
     fundSafeOwner: { findMany: vi.fn() },
     fundPasskeySigner: { updateMany: vi.fn() },
+    fundSafeSignature: { findFirst: vi.fn(async () => null) },
   },
 }));
 vi.mock("@/services/db/prisma", () => ({ prisma: db.prisma }));
@@ -47,6 +48,7 @@ import { GNOSIS_CHAIN_ID, passkeyVerifiersFor } from "@/services/safe/config";
 import { signingChallenge } from "@/services/safe/passkey-signers";
 import { derivePasskeySignerAddress } from "@/services/safe/signer-address";
 import { submitSignature } from "@/services/safe/signing-core";
+import { SafeError } from "@/services/safe/types";
 import { safeTxHashes } from "@/services/safe/verify/decode";
 import type { RawSafeTx } from "@/services/safe/verify/types";
 
@@ -259,5 +261,56 @@ describe("submitSignature: the other side of a pair (signing host)", () => {
     const res = await submitSignature({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN, response: assertion(key) });
     expect(res.next).toBeNull();
     expect(paired.getPairs).not.toHaveBeenCalled();
+  });
+});
+
+// R4-1: the signature is stored, then sending fails (no gas, relayer down).
+describe("submitSignature: stored but not sent", () => {
+  const sendFails = (code: string) =>
+    proposals.signTransactionWithPasskey.mockRejectedValueOnce(new SafeError(code as never, code));
+
+  beforeEach(() => {
+    vi.stubEnv("APP_DOMAIN", "lacaisse.eu");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    paired.getPairs.mockResolvedValue(new Map([["pair1", [side({ transactionId: "tx1", safeId: "safe1", chainId: 100 }), side()]]]));
+    pairRows();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+  const sign = () => submitSignature({ ...onSign, response: assertion(key, { origin: SIGN_ORIGIN, rpId: RP_ID }) });
+
+  it("signing host: answers signed, not sent, with the reason, and still offers the other side", async () => {
+    db.prisma.fundSafeSignature.findFirst.mockResolvedValue({ id: "sig1" } as never);
+    sendFails("relayer_no_gas");
+    expect(await sign()).toMatchObject({
+      executed: false,
+      txHash: null,
+      notSent: { reason: "no_gas", activation: false },
+      next: { url: "https://sign.lacaisse.eu/t/tx2", chainId: 42220 },
+    });
+    expect((db.prisma.fundSafeSignature.findFirst.mock.calls[0] as unknown[])[0]).toMatchObject({ where: { transactionId: "tx1", passkeyId: "pk1" } });
+    sendFails("relayer_failed");
+    expect((await sign()).notSent).toEqual({ reason: "failed", activation: false });
+  });
+
+  it("a refusal before the signature is stored stays an error", async () => {
+    db.prisma.fundSafeSignature.findFirst.mockResolvedValue(null);
+    sendFails("invalid_signature");
+    await expect(sign()).rejects.toMatchObject({ code: "invalid_signature" });
+    expect(paired.getPairs).not.toHaveBeenCalled();
+    // A failing lookup is not taken as stored either.
+    db.prisma.fundSafeSignature.findFirst.mockRejectedValue(new Error("db down"));
+    sendFails("relayer_no_gas");
+    await expect(sign()).rejects.toMatchObject({ code: "relayer_no_gas" });
+  });
+
+  it("the fund host (signing host off) answers as before: the error", async () => {
+    vi.stubEnv("SIGNING_HOST", "");
+    db.prisma.fundSafeSignature.findFirst.mockResolvedValue({ id: "sig1" } as never);
+    sendFails("relayer_no_gas");
+    await expect(
+      submitSignature({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN, response: assertion(key) }),
+    ).rejects.toMatchObject({ code: "relayer_no_gas" });
+    expect(db.prisma.fundSafeSignature.findFirst).not.toHaveBeenCalled();
   });
 });

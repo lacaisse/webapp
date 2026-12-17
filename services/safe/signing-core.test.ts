@@ -295,7 +295,7 @@ describe("submitSignature", () => {
 
   it("stores a valid signature for the transaction's own fund", async () => {
     const res = await submitSignature({ ...base, response: assertion(key) });
-    expect(res).toEqual({ executed: false, txHash: null, backUrl: "http://acme.lacaisse.eu:3000/accounts/safes/safe1", next: null });
+    expect(res).toEqual({ executed: false, txHash: null, backUrl: "http://acme.lacaisse.eu:3000/accounts/safes/safe1", next: null, notSent: null });
     expect(proposals.signTransactionWithPasskey).toHaveBeenCalledTimes(1);
     const call = proposals.signTransactionWithPasskey.mock.calls[0] as unknown as [
       { fundId: string; transactionId: string; userId: string; dynamicPart: Hex },

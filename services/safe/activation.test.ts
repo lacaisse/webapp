@@ -1707,7 +1707,7 @@ describe("approval on the signing host", () => {
   it("two founders approve there: stored with the signing origin, deployed at the threshold", async () => {
     const txId = String(activationTx()!.id);
     const first = await core.submitSignature({ userId: "u1", transactionId: txId, response: hostResponse("pk1"), expectedOrigin: SIGN });
-    expect(first).toEqual({ executed: false, txHash: null, backUrl: "http://acme.example.test:3000/accounts/safes/g1?chain=celo", next: null });
+    expect(first).toEqual({ executed: false, txHash: null, backUrl: "http://acme.example.test:3000/accounts/safes/g1?chain=celo", next: null, notSent: null });
     expect(verify.mock.calls[0][0]).toMatchObject({ expectedOrigin: SIGN, rpID: "example.test", chainId: 42220 });
     expect(db.fundSafeSignature).toMatchObject([{ ownerAddress: P1, passkeyId: "pk1", userId: "u1" }]);
     // the same founder again: nothing left to sign
@@ -1716,6 +1716,17 @@ describe("approval on the signing host", () => {
     expect(second.executed).toBe(true);
     expect(celoRow()!.status).toBe("ACTIVE");
     expect(chain.sends).toHaveLength(1);
+  });
+
+  it("the last approval stored but the deployment failed: passed on as not sent, for the panel's Try again", async () => {
+    const txId = String(activationTx()!.id);
+    await core.submitSignature({ userId: "u1", transactionId: txId, response: hostResponse("pk1"), expectedOrigin: SIGN });
+    chain.noGas = true;
+    const res = await core.submitSignature({ userId: "u2", transactionId: txId, response: hostResponse("pk2"), expectedOrigin: SIGN });
+    chain.noGas = false;
+    expect(res).toMatchObject({ executed: false, notSent: { reason: "no_gas", activation: true }, backUrl: expect.stringContaining("?chain=celo") });
+    expect(db.fundSafeSignature).toHaveLength(2);
+    expect(celoRow()).toMatchObject({ status: "ACTIVATING", errorMessage: "relayer_no_gas" });
   });
 
   it("refused: a fund origin while the host is on, from the panel's own functions too", async () => {

@@ -5732,6 +5732,15 @@
         "celo": "Ook op Celo ondertekenen",
         "gnosis": "Ook op Gnosis ondertekenen",
         "body": "Deze wijziging gebeurt samen op Gnosis en Celo. Het andere netwerk heeft ook jouw handtekening nodig."
+      },
+      "notSent": {
+        "title": "Ondertekend, nog niet verstuurd",
+        "body": "Je handtekening is opgeslagen. Het versturen van de transactie naar het netwerk is mislukt.",
+        "noGas": "Het account dat de netwerkkosten betaalt, heeft geen tegoed meer.",
+        "retry": "Je fonds kan haar opnieuw versturen vanaf zijn pagina op {domain}.",
+        "activationTitle": "Goedgekeurd, account nog niet aangemaakt",
+        "activationBody": "Je goedkeuring is opgeslagen en genoeg ondertekenaars hebben goedgekeurd. Het aanmaken van het account op Celo is mislukt.",
+        "activationRetry": "Open de pagina van het fonds op {domain} en kies Opnieuw proberen."
       }
     },
     "key": {

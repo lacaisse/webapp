@@ -5590,6 +5590,15 @@
         "celo": "Firmar también en Celo",
         "gnosis": "Firmar también en Gnosis",
         "body": "Este cambio se hace en Gnosis y Celo a la vez. La otra red también necesita tu firma."
+      },
+      "notSent": {
+        "title": "Firmada, aún no enviada",
+        "body": "Tu firma está guardada. El envío de la transacción a la red ha fallado.",
+        "noGas": "La cuenta que paga las comisiones de la red se ha quedado sin fondos.",
+        "retry": "Tu fondo puede enviarla de nuevo desde su página en {domain}.",
+        "activationTitle": "Aprobado, cuenta aún no creada",
+        "activationBody": "Tu aprobación está guardada y han aprobado suficientes firmantes. La creación de la cuenta en Celo ha fallado.",
+        "activationRetry": "Abre la página del fondo en {domain} y elige Reintentar."
       }
     },
     "key": {

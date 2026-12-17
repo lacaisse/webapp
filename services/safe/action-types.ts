@@ -105,6 +105,8 @@ export type HostSignResult =
       backUrl: string;
       // A pair: the other network's signing page, when this person can sign it too.
       next?: { url: string; chainId: number } | null;
+      // Stored, but sending (or the activation's deployment) failed: not an error.
+      notSent?: { reason: "no_gas" | "failed"; activation: boolean } | null;
     };
 export type HostKeyStartResult =
   | HostActionError

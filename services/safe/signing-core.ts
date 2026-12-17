@@ -65,7 +65,7 @@ import {
   prepareActivationSigningOnHost,
 } from "@/services/safe/activation";
 import { FinishPasskeyRegistrationSchema, PasskeyAssertionResponseSchema } from "@/services/safe/schemas";
-import { SafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
+import { SafeError, isSafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
 import { checkSafeTx } from "@/services/safe/verify/check";
 import { txContextFor } from "@/services/safe/verify/context";
 import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "@/services/safe/verify/context-rule";
@@ -333,7 +333,7 @@ export async function submitSignature(a: {
   response: unknown;
   expectedOrigin: string;
   fundId?: string;
-}): Promise<{ executed: boolean; txHash: Hex | null; backUrl: string; next: NextPairSide | null }> {
+}): Promise<SubmitResult> {
   const parsed = PasskeyAssertionResponseSchema.safeParse(a.response);
   if (!parsed.success) throw new SafeError("invalid_signature", "Malformed passkey assertion");
 
@@ -346,7 +346,11 @@ export async function submitSignature(a: {
     });
     // Enough approvals deployed it (or it is being sent): as from the panel.
     const executed = res.deploy?.outcome === "active" || res.deploy?.outcome === "deploying";
-    return { executed, txHash: null, backUrl: res.backUrl, next: null };
+    // The approval is stored but the deployment it started failed: say so
+    // (the panel behind backUrl has "Try again").
+    const notSent: NotSent | null =
+      res.deploy?.outcome === "failed" ? { reason: notSentReason(res.deploy.code), activation: true } : null;
+    return { executed, txHash: null, backUrl: res.backUrl, next: null, notSent };
   }
 
   const tx = await load(a);
@@ -363,12 +367,24 @@ export async function submitSignature(a: {
     chainId: tx.raw.chainId,
   });
 
-  const res = await signTransactionWithPasskey({
-    fundId: tx.fundId,
-    transactionId: tx.transactionId,
-    userId: a.userId,
-    dynamicPart: encodeWebAuthnSignature(verified.signature),
-  });
+  let res: { executed: boolean; txHash: Hex | null };
+  let notSent: NotSent | null = null;
+  try {
+    res = await signTransactionWithPasskey({
+      fundId: tx.fundId,
+      transactionId: tx.transactionId,
+      userId: a.userId,
+      dynamicPart: encodeWebAuthnSignature(verified.signature),
+    });
+  } catch (e) {
+    // On the signing host only: the signature may be stored and only the
+    // sending after it failed (no gas, the relayer). Then this is a stored
+    // signature, not an error. Every refusal before the store stays an error,
+    // and the fund pages answer as before.
+    if (!onSigningHost(a.expectedOrigin) || !(await signatureStored(tx.transactionId, tx.row))) throw e;
+    res = { executed: false, txHash: null };
+    notSent = { reason: notSentReason(isSafeError(e) ? e.code : null), activation: false };
+  }
   // A pair: the other network's side, when this person can sign it too.
   const next = await nextPairSide({
     userId: a.userId,
@@ -377,7 +393,38 @@ export async function submitSignature(a: {
     pairId: tx.pairId,
     expectedOrigin: a.expectedOrigin,
   }).catch(() => null);
-  return { executed: res.executed, txHash: res.txHash, backUrl: tx.backUrl, next };
+  return { executed: res.executed, txHash: res.txHash, backUrl: tx.backUrl, next, notSent };
+}
+
+/**
+ * Signed but not sent: `reason` "no_gas" when the relayer lacks the network's
+ * coin, else "failed"; `activation` for a Celo activation's deployment.
+ */
+export type NotSent = { reason: "no_gas" | "failed"; activation: boolean };
+
+export type SubmitResult = {
+  executed: boolean;
+  txHash: Hex | null;
+  backUrl: string;
+  next: NextPairSide | null;
+  notSent?: NotSent | null;
+};
+
+function notSentReason(code: string | null | undefined): NotSent["reason"] {
+  return code === "relayer_no_gas" ? "no_gas" : "failed";
+}
+
+/** This key's signature on the transaction is in the database (load() found none before). */
+async function signatureStored(transactionId: string, row: PasskeySignerRow): Promise<boolean> {
+  try {
+    const found = await prisma.fundSafeSignature.findFirst({
+      where: { transactionId, passkeyId: row.id, ownerAddress: { equals: row.address, mode: "insensitive" } },
+      select: { id: true },
+    });
+    return found !== null;
+  } catch {
+    return false;
+  }
 }
 
 

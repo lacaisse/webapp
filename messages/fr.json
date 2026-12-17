@@ -5818,6 +5818,15 @@
         "celo": "Signer aussi sur Celo",
         "gnosis": "Signer aussi sur Gnosis",
         "body": "Ce changement est fait sur Gnosis et Celo ensemble. L'autre réseau attend aussi votre signature."
+      },
+      "notSent": {
+        "title": "Signée, pas encore envoyée",
+        "body": "Votre signature est enregistrée. L'envoi de la transaction au réseau a échoué.",
+        "noGas": "Le compte qui paie les frais du réseau n'a plus de fonds.",
+        "retry": "Votre caisse peut la renvoyer depuis sa page sur {domain}.",
+        "activationTitle": "Approuvé, compte pas encore créé",
+        "activationBody": "Votre approbation est enregistrée et assez de signataires ont approuvé. La création du compte sur Celo a échoué.",
+        "activationRetry": "Ouvrez la page de la caisse sur {domain} et choisissez Réessayer."
       }
     },
     "key": {

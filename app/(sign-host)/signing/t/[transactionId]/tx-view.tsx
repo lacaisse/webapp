@@ -38,6 +38,9 @@ export type TxState =
       chainId: number;
       // A pair: the other network's signing page (server-decided, same origin).
       next?: { url: string; chainId: number } | null;
+      // Stored, but not sent: the relayer failed or lacked the coin, or the
+      // activation's deployment failed. The fund page has Retry / Try again.
+      notSent?: { reason: "no_gas" | "failed"; activation: boolean } | null;
     }
   | { kind: "problem"; problem: Problem; message?: string; back?: { url: string; domain: string } };
 
@@ -207,6 +210,17 @@ export function TxView({
           </a>
         </p>
       ) : null;
+      if (state.notSent) {
+        const n = state.notSent;
+        return (
+          <StatePanel tone="warning" title={n.activation ? t("tx.notSent.activationTitle") : t("tx.notSent.title")} actions={back} testId="signing-not-sent">
+            <p>{n.activation ? t("tx.notSent.activationBody") : t("tx.notSent.body")}</p>
+            {n.reason === "no_gas" && <p>{t("tx.notSent.noGas")}</p>}
+            <p>{n.activation ? t("tx.notSent.activationRetry", { domain: state.fundDomain }) : t("tx.notSent.retry", { domain: state.fundDomain })}</p>
+            {next}
+          </StatePanel>
+        );
+      }
       if (!state.executed) {
         return (
           <StatePanel tone="success" title={t("tx.signed.title")} actions={back} testId="signing-signed">
