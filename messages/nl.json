@@ -5507,6 +5507,7 @@
       "signing": "Wachten op uw passkey…",
       "cancelled": "Het passkeyvenster werd gesloten. Er is niets ondertekend. U kunt opnieuw ondertekenen.",
       "ceremonyFailed": "De passkey heeft niet ondertekend. Probeer het opnieuw.",
+      "unknownToken": "Token onbekend voor deze pagina: vergelijk het contractadres hieronder met het adres dat u verwacht.",
       "blocked": {
         "title": "Niet ondertekenen",
         "server": "De ruwe velden van deze transactie komen niet overeen met het voorstel. Niemand kan ze ondertekenen en ze wordt niet uitgevoerd. Op de pagina van uw fonds kan ze worden afgewezen of ingetrokken."
@@ -5561,7 +5562,7 @@
       "titleReplace": "Uw ondertekensleutel vervangen",
       "intro": "Uw ondertekensleutel ondertekent de Safe-transacties van het fonds op {domain}. Het is een passkey op uw toestel of in uw wachtwoordbeheerder, alleen hiervoor gemaakt.",
       "onlyHere": "De sleutel werkt alleen op dit adres, <b>{host}</b>. De pagina's van uw fonds sturen u hierheen telkens als u ondertekent.",
-      "loss": "Als u hem verliest, kan dat alleen met de andere eigenaars worden hersteld: alleen zij kunnen een nieuwe sleutel in elke Safe zetten.",
+      "loss": "Als u deze ondertekensleutel verliest, kan dat alleen met de andere eigenaars worden hersteld: alleen zij kunnen een nieuwe sleutel in elke Safe zetten.",
       "replaceExplain": "Vervangen maakt een nieuwe sleutel. Uw oude sleutel blijft ondertekenen tot de eigenaarswijziging die hem door de nieuwe vervangt op elke Safe is uitgevoerd.",
       "current": {
         "title": "Uw huidige sleutel",

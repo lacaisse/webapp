@@ -88,6 +88,7 @@ export function TxView({
             safeTxHash={decision.hash}
             decoded={decision.decoded}
             ctx={displayContext(tx.ctx)}
+            pinnedTokens={{ unknownText: t("tx.unknownToken") }}
             labels={labels}
             currentThreshold={threshold}
             technicalOpen
@@ -156,6 +157,7 @@ export function TxView({
             safeTxHash={decision.decoded?.safeTxHash ?? tx.safeTxHash}
             decoded={decision.decoded}
             ctx={displayContext(tx.ctx)}
+            pinnedTokens={{ unknownText: t("tx.unknownToken") }}
             currentThreshold={tx.currentThreshold ?? null}
             failed
             className="rounded-xl border bg-card p-3"

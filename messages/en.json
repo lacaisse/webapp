@@ -5593,6 +5593,7 @@
       "signing": "Waiting for your passkey…",
       "cancelled": "The passkey prompt was closed. Nothing was signed. You can sign again.",
       "ceremonyFailed": "The passkey did not sign. Try again.",
+      "unknownToken": "Token not known to this page: compare the contract address below with the one you expect.",
       "blocked": {
         "title": "Do not sign",
         "server": "The raw fields of this transaction do not match its proposal. Nobody can sign it and it will not run. On your fund's page it can be rejected or withdrawn."
@@ -5647,7 +5648,7 @@
       "titleReplace": "Replace your signing key",
       "intro": "Your signing key signs the Safe transactions of the fund at {domain}. It is a passkey kept on your device or in your password manager, made only for this.",
       "onlyHere": "The key works only at this address, <b>{host}</b>. Your fund's pages send you here whenever you sign.",
-      "loss": "If you lose it, this cannot be undone without the other owners: only they can swap a new key into each Safe.",
+      "loss": "If you lose this signing key, it cannot be undone without the other owners: only they can swap a new key into each Safe.",
       "replaceExplain": "Replacing creates a new key. Your old key keeps signing until the owner change that swaps it for the new one has been executed on each Safe.",
       "current": {
         "title": "Your current key",
