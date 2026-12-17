@@ -11,6 +11,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 import { dealErc20, erc20TransferData, rpc, safeTxHash } from "./lib/chain.mjs";
 import { COW, EURE, filledAmount, preSignature, settleOnFork } from "./lib/cow.mjs";
+import { matchesAnyLocale, msgRe } from "./lib/pages.mjs";
 import { sleep, waitFor } from "./lib/proc.mjs";
 
 export const WXDAI = "0xe91D153E0b41518A2Ce8Dd3D7944Fa863463a97d";
@@ -140,6 +141,33 @@ const alertEvents = (ctx) => {
   return rows ? rows.split("\n").map((l) => l.split("|")) : [];
 };
 
+
+/** FundSafe address-proof columns. */
+function proofRow(ctx, safeId) {
+  const [address, seal, owners, threshold] = ctx.sql(`SELECT address, coalesce("addressSeal", ''), array_to_string("setupOwners", ','), coalesce("setupThreshold"::text, '') FROM "FundSafe" WHERE id = ${q(safeId)}`).split("|");
+  return { address, seal, setupOwners: owners ? owners.split(",") : [], setupThreshold: threshold ? Number(threshold) : null };
+}
+
+/** Is the error the server's address_mismatch refusal (looked up by message key)? */
+const isAddressMismatch = (text) => msgRe("fund.safes.errors.address_mismatch").test(text ?? "");
+
+/** Pending card of #nonce: shown, and which actions it offers (no actions = no card from pendingCard). */
+async function cardActions(ctx, who, safeId, nonce) {
+  const shown = (await ctx.ui[who].pendingNonces(safeId)).includes(nonce);
+  const st = await ctx.ui[who].pendingCardState(safeId, nonce);
+  return { shown, canSign: !!st?.canSign, canWithdraw: !!st?.canWithdraw, canReject: !!st?.canReject };
+}
+
+const logSize = (ctx) => (ctx.appLog ? readFileSync(ctx.appLog, "utf8").length : 0);
+const logSince = (ctx, from) => (ctx.appLog ? readFileSync(ctx.appLog, "utf8").slice(from) : "");
+
+/** Mails the sink received (`sinceMs`, 0 = the whole run) whose subject is the alert message at `key` (any locale) and names `safeName`. */
+function mailsWithSubject(ctx, key, sinceMs, safeName) {
+  return ctx.mocks.mail.mails.filter(
+    (m) => m.at >= sinceMs && matchesAnyLocale(`fund.emails.safeAlert.event.${key}.subject`, m.subject) && (!safeName || m.subject.includes(safeName)),
+  ).length;
+}
+
 export const FLOWS = [
   {
     id: "keys",
@@ -155,7 +183,16 @@ export const FLOWS = [
         await ui.forgetStepUp();
         const r = await ui.registerSigningKey();
         expect(r.deployed, `${who}: owner contract not deployed`);
-        notes.push(`${who}: ${r.address}${r.stepped ? " (step-up asked)" : ""}`);
+        let titleNote = "";
+        if (r.title && ctx.phase.startsWith("old")) {
+          // The old code switches the title after a first registration (fixed since): noted only.
+          titleNote = msgRe("fund.safes.passkey.replaceTitle").test(r.title) ? ", old code: title switches to the replace one" : "";
+        } else if (r.title) {
+          expect(!msgRe("fund.safes.passkey.replaceTitle").test(r.title), `${who}: the dialog of a first registration is titled "${r.title}"`);
+          expect(msgRe("fund.safes.passkey.registerTitle").test(r.title), `${who}: unexpected dialog title "${r.title}" after a first registration`);
+          titleNote = ", title kept";
+        }
+        notes.push(`${who}: ${r.address}${r.stepped ? " (step-up asked)" : ""}${titleNote}`);
         stepUp(ctx, who, "register and deploy key", r.stepped);
       }
       for (const who of ["A", "B", "C"]) {
@@ -201,6 +238,229 @@ export const FLOWS = [
       expect(ctx.chain.read.balance(safe) === parseEther("2"), "xDAI not arrived");
       expect(ctx.chain.read.tokenBalance(EURE, safe) === parseEther("20"), "EURe not arrived");
       return "10 WXDAI + 2 xDAI + 20 EURe";
+    },
+  },
+  {
+    id: "address-seal",
+    title: "a Safe created in the app is sealed at activation: seal and setup stored, no notice, copy offered",
+    async run(ctx) {
+      needSafe(ctx);
+      const row = proofRow(ctx, ctx.state.safeId);
+      expect(row.seal, "FundSafe.addressSeal is empty after activation");
+      const chainOwners = ctx.chain.read.owners(ctx.state.safeAddress);
+      expect(sameSet(lower(row.setupOwners), lower(chainOwners)), `setupOwners ${row.setupOwners} ≠ owners on chain ${chainOwners}`);
+      expect(row.setupThreshold === ctx.chain.read.threshold(ctx.state.safeAddress), `setupThreshold ${row.setupThreshold}`);
+      const st = await ctx.ui.B.addressState(ctx.state.safeId);
+      expect(!st.differs && !st.unproven, `notice shown on a sealed Safe: ${JSON.stringify(st)}`);
+      expect(st.copy, "no copy button next to a sealed address");
+      expect(st.depositCheck, "no deposit note on a sealed Safe");
+      return `seal ${row.seal.slice(0, 10)}…, setup ${row.setupOwners.length} owners / ${row.setupThreshold}; no notice, copy and deposit note shown`;
+    },
+  },
+  {
+    id: "address-confirm",
+    title: "a Safe without a seal: amber notice, no copy, still proposes and signs; a non-owner admin cannot confirm; an owner confirms (step-up, chain facts) and the seal is back",
+    async run(ctx) {
+      needSafe(ctx);
+      const old = ctx.state.oldSafe;
+      if (ctx.phase === "upgraded" && !old) throw new Blocked("no Safe from the old code (its flows did not pass)");
+      const safe = old ?? S(ctx);
+      const since = Date.now();
+      if (!old) ctx.sql(`UPDATE "FundSafe" SET "addressSeal" = NULL WHERE id = ${q(safe.safeId)}`);
+      expect(!proofRow(ctx, safe.safeId).seal, "the Safe still has a seal");
+      const notes = [old ? "the old code's Safe" : "seal removed in the database"];
+      // Amber, no copy, no deposit note.
+      const st = await ctx.ui.B.addressState(safe.safeId);
+      expect(st.unproven && !st.differs, `expected the amber notice only: ${JSON.stringify(st)}`);
+      expect(!st.copy, "copy button offered for an unconfirmed address");
+      expect(!st.depositCheck, "deposit note shown for an unconfirmed address");
+      expect(st.confirmButton, "B (an owner of the Safe) gets no confirm button");
+      // Still proposes and signs.
+      const to = randomAddress();
+      const { nonce } = await proposeTransfer(ctx, "A", { to, amount: "0.1", token: "WXDAI", safe });
+      await signAndExpectExecuted(ctx, "B", nonce, { amount: "0.1 WXDAI", recipient: to }, safe);
+      notes.push(`#${nonce} proposed, signed and executed while unconfirmed`);
+      // D: an admin, neither an owner of this Safe nor a fund OWNER.
+      expect(!lower(ctx.chain.read.owners(safe.safeAddress)).includes(activeSigner(ctx, ctx.people.D.email)?.address?.toLowerCase() ?? "-"), "D is an owner here");
+      const d = await ctx.ui.D.addressState(safe.safeId);
+      expect(d.unproven && !d.confirmButton, `D (admin, not an owner) ${d.confirmButton ? "gets a confirm button" : "sees no amber notice"}`);
+      notes.push("D (admin, not an owner): no confirm button");
+      // The "please confirm" mail: at least one (sent by sync).
+      await ctx.ui.A.refreshSafe(safe.safeId);
+      let asked = 0;
+      // One mail per Safe, ever: for the old code's Safe it may have gone out at an earlier sync of this run.
+      const safeName = ctx.sql(`SELECT name FROM "FundSafe" WHERE id = ${q(safe.safeId)}`);
+      await waitFor("address mail", () => (asked = mailsWithSubject(ctx, "config_drift.address_unconfirmed", 0, safeName)) > 0, { timeoutMs: 30_000, everyMs: 1_000 }).catch(() => {});
+      const got = ctx.mocks.mail.mails.filter((m) => m.at >= since).map((m) => m.subject);
+      const rows = ctx.sql(`SELECT "idempotencyKey" FROM "Email" WHERE type::text = 'SAFE_ALERT' AND "idempotencyKey" LIKE 'SAFE_ALERT:config_drift:%'`);
+      expect(asked > 0, `no 'please confirm the address' mail after a sync of an unconfirmed Safe (sink since: ${got.slice(0, 6).join(" / ") || "nothing"}; config_drift rows: ${rows ? rows.split("\n").length : 0})`);
+      notes.push(`confirm mail(s): ${asked}`);
+      // B confirms: step-up, the chain's facts.
+      await ctx.ui.B.forgetStepUp();
+      const c = await ctx.ui.B.confirmAddress(safe.safeId);
+      stepUp(ctx, "B", "confirm a Safe's address", c.stepped);
+      expect(!c.error, `confirmation refused: ${c.error}`);
+      expect(c.stepped, "no step-up asked to confirm the address");
+      expect(getAddress(c.address) === getAddress(safe.safeAddress), `dialog shows ${c.address}, the Safe is ${safe.safeAddress}`);
+      const chainOwners = ctx.chain.read.owners(safe.safeAddress);
+      const threshold = ctx.chain.read.threshold(safe.safeAddress);
+      expect(sameSet(lower(c.owners), lower(chainOwners)), `dialog owners ${c.owners} ≠ chain ${chainOwners}`);
+      const nums = (c.thresholdText ?? "").match(/\d+/g)?.map(Number) ?? [];
+      expect(nums.includes(threshold) && nums.includes(chainOwners.length), `dialog threshold line "${c.thresholdText}" ≠ chain ${threshold} of ${chainOwners.length}`);
+      await waitFor("seal written", () => !!proofRow(ctx, safe.safeId).seal, { timeoutMs: 15_000, everyMs: 500 }).catch(() => {});
+      expect(proofRow(ctx, safe.safeId).seal, "no seal after the confirmation");
+      const after = await ctx.ui.B.addressState(safe.safeId);
+      expect(!after.unproven && !after.differs && after.copy, `after confirming: ${JSON.stringify(after)}`);
+      notes.push(`confirmed by B (step-up asked; dialog: address, ${chainOwners.length} owners, ${threshold} of ${chainOwners.length}); sealed, notice gone, copy offered`);
+      return notes.join("; ");
+    },
+  },
+  {
+    id: "address-differs",
+    title: "stored address or seal changed: red notice, Propose / Sign / execute unavailable and refused by the server; restored: works again",
+    async run(ctx) {
+      needSafe(ctx);
+      await withdrawOpen(ctx);
+      const safe = S(ctx);
+      const orig = proofRow(ctx, safe.safeId);
+      expect(orig.seal, "the Safe has no seal to start from");
+      const setAddress = (a) => ctx.sql(`UPDATE "FundSafe" SET address = ${q(a)} WHERE id = ${q(safe.safeId)}`);
+      const setSeal = (v) => ctx.sql(`UPDATE "FundSafe" SET "addressSeal" = ${q(v)} WHERE id = ${q(safe.safeId)}`);
+      const badSeal = `v1:${Buffer.alloc(32, 7).toString("base64")}`;
+      const restore = () => {
+        setAddress(orig.address);
+        setSeal(orig.seal);
+      };
+      const notes = [];
+      try {
+        const n = ctx.chain.read.nonce(safe.safeAddress);
+        // A pending transfer signed by A (1 of 2).
+        const to1 = randomAddress();
+        const { nonce } = await proposeTransfer(ctx, "A", { to: to1, amount: "0.1", token: "WXDAI" });
+        expect(nonce === n, `the proposal took #${nonce}, the chain is at ${n}`);
+
+        // 1. The stored address changes under a filled transfer form: the server refuses the proposal.
+        const before = Number(ctx.sql(`SELECT count(*) FROM "FundSafeTransaction" WHERE "safeId" = ${q(safe.safeId)}`));
+        let refused = null;
+        let shown = false;
+        const logFrom = logSize(ctx);
+        try {
+          await ctx.ui.A.proposeTransfer(safe.safeId, { to: randomAddress(), amount: "0.1", token: "WXDAI", beforeSubmit: async () => setAddress(randomAddress()) });
+        } catch (e) {
+          refused = e.message;
+        }
+        expect(Number(ctx.sql(`SELECT count(*) FROM "FundSafeTransaction" WHERE "safeId" = ${q(safe.safeId)}`)) === before, "a row was written");
+        if (refused) {
+          expect(isAddressMismatch(refused), `propose with a changed address refused with: ${refused}`);
+          shown = true;
+        } else {
+          // The page re-renders red and unmounts the form: the refusal is only in the server's answer.
+          const line = logSince(ctx, logFrom).split("\n").find((l) => /address_mismatch/.test(l));
+          expect(line, "propose with a changed address: no row, but no refusal shown and none in the server log");
+        }
+        let st = await ctx.ui.B.addressState(safe.safeId);
+        expect(st.differs && !st.unproven && !st.copy && !st.canPropose && !st.depositCheck, `page with a changed address: ${JSON.stringify(st)}`);
+        let card = await cardActions(ctx, "B", safe.safeId, nonce);
+        expect(card.shown && !card.canSign && !card.canWithdraw && !card.canReject, `#${nonce} with a changed address: ${JSON.stringify(card)}`);
+        notes.push(`address changed: propose refused (address_mismatch${shown ? ", shown" : ", server log; the form closed without showing it"}), page red, no Propose / Sign / Withdraw / Reject`);
+        restore();
+
+        // 2. The seal changes under B's open signing dialog: the server refuses the signature.
+        const signFrom = logSize(ctx);
+        const s = await ctx.ui.B.signPendingAfter(safe.safeId, nonce, async () => setSeal(badSeal));
+        let signShown = false;
+        if (s.error) {
+          expect(isAddressMismatch(s.error), `sign with a changed seal refused with: ${s.error}`);
+          signShown = true;
+        } else {
+          const line = logSince(ctx, signFrom).split("\n").find((l) => /sign[^\n]*address_mismatch/.test(l));
+          expect(line, "sign with a changed seal: the dialog closed, but no refusal in the server log");
+        }
+        const bSigs = Number(ctx.sql(`SELECT count(*) FROM "FundSafeSignature" g JOIN "FundSafeTransaction" t ON t.id = g."transactionId" WHERE t."safeId" = ${q(safe.safeId)} AND t.nonce = ${nonce} AND g."userId" = ${q(ctx.people.B.userId)}`));
+        expect(bSigs === 0, "B's signature was stored");
+        expect(ctx.chain.read.nonce(safe.safeAddress) === n, "something executed");
+        st = await ctx.ui.B.addressState(safe.safeId);
+        expect(st.differs && !st.canPropose && !st.copy, `page with a changed seal: ${JSON.stringify(st)}`);
+        card = await cardActions(ctx, "A", safe.safeId, nonce);
+        expect(card.shown && !card.canSign && !card.canWithdraw && !card.canReject, `#${nonce} with a changed seal: ${JSON.stringify(card)}`);
+        notes.push(`seal changed: signature refused (address_mismatch${signShown ? ", shown" : ", server log; the dialog closed without showing it"}), nothing stored or executed, page red`);
+        restore();
+
+        // 3. Execution: #n+1 gets both signatures but waits for its nonce; the
+        //    Safe's nonce is then moved on the fork (as if #n ran elsewhere).
+        const to2 = randomAddress();
+        const p2 = await proposeTransfer(ctx, "A", { to: to2, amount: "0.2", token: "WXDAI" });
+        expect(p2.nonce === n + 1, `second proposal took #${p2.nonce}`);
+        await signChecked(ctx, "B", p2.nonce, { amount: "0.2 WXDAI", recipient: to2 });
+        expect(ctx.chain.read.nonce(safe.safeAddress) === n, "executed out of order");
+        await rpc(ctx.chain.url, "anvil_setStorageAt", [safe.safeAddress, "0x5", `0x${(n + 1).toString(16).padStart(64, "0")}`]);
+        expect(ctx.chain.read.nonce(safe.safeAddress) === n + 1, "could not move the nonce on the fork");
+        await ctx.ui.B.openSafe(safe.safeId, "signers");
+        setSeal(badSeal);
+        const r = await ctx.ui.B.clickRefreshHere();
+        await sleep(5_000);
+        expect(ctx.chain.read.nonce(safe.safeAddress) === n + 1, `#${n + 1} executed with a changed seal`);
+        expect(ctx.chain.read.tokenBalance(WXDAI, to2) === 0n, "recipient paid with a changed seal");
+        notes.push(`fully signed #${n + 1} not executed by a sync with a changed seal${r.mismatchShown ? " (refusal shown)" : ""}`);
+
+        // 4. Restored: the page is clean and the waiting transaction executes.
+        restore();
+        st = await ctx.ui.B.addressState(safe.safeId);
+        expect(!st.differs && !st.unproven && st.copy && st.canPropose, `after restoring: ${JSON.stringify(st)}`);
+        await ctx.ui.B.refreshSafe(safe.safeId);
+        await waitNonce(ctx, safe.safeAddress, n + 2);
+        expect(ctx.chain.read.tokenBalance(WXDAI, to2) === parseEther("0.2"), "recipient not paid after restoring");
+        notes.push(`restored: page clean, #${n + 1} executed`);
+      } finally {
+        restore();
+      }
+      return notes.join("; ");
+    },
+  },
+  {
+    id: "withdraw-rule",
+    title: "withdraw: another owner while only the proposer signed (step-up), not once someone else signed; the proposer always",
+    async run(ctx) {
+      needSafe(ctx);
+      await withdrawOpen(ctx);
+      const safe = S(ctx);
+      const rowGone = (nonce) => !ctx.sql(`SELECT id FROM "FundSafeTransaction" WHERE "safeId" = ${q(safe.safeId)} AND nonce = ${nonce} AND status = 'PENDING'`);
+      const notes = [];
+      // 1. A proposes and signs; B (an owner, not the proposer) may withdraw, with step-up.
+      const { nonce: a } = await proposeTransfer(ctx, "A", { to: randomAddress(), amount: "0.1", token: "WXDAI" });
+      const dCard = await cardActions(ctx, "D", safe.safeId, a);
+      const dOwner = lower(ctx.chain.read.owners(safe.safeAddress)).includes(activeSigner(ctx, ctx.people.D.email)?.address?.toLowerCase() ?? "-");
+      if (!dOwner) {
+        expect(!dCard.canWithdraw, `D (admin, not an owner) is offered Withdraw on #${a}`);
+        notes.push("D (not an owner): no Withdraw");
+      }
+      let card = await cardActions(ctx, "B", safe.safeId, a);
+      expect(card.canWithdraw, `B gets no Withdraw on #${a} signed only by its proposer`);
+      await ctx.ui.B.forgetStepUp();
+      const w1 = await ctx.ui.B.withdrawPending(safe.safeId, a);
+      stepUp(ctx, "B", "withdraw someone else's proposal", w1.stepped);
+      expect(w1.withdrawn, `B's withdrawal refused: ${w1.refused}`);
+      expect(w1.stepped, "no step-up asked to withdraw someone else's proposal");
+      expect(rowGone(a), `#${a} still pending`);
+      notes.push(`#${a}: B withdrew it (step-up asked)`);
+      // 2. A proposes without signing, C signs: B no longer may; A still may.
+      const p = await ctx.ui.A.proposeTransfer(safe.safeId, { to: randomAddress(), amount: "0.1", token: "WXDAI", sign: false });
+      const b = p.sign?.nonce ?? Number(ctx.sql(`SELECT max(nonce) FROM "FundSafeTransaction" WHERE "safeId" = ${q(safe.safeId)} AND status = 'PENDING'`));
+      await signChecked(ctx, "C", b);
+      expect(!rowGone(b) && ctx.chain.read.nonce(safe.safeAddress) <= b, `#${b} executed with one signature`);
+      card = await cardActions(ctx, "B", safe.safeId, b);
+      expect(!card.canWithdraw, `B is offered Withdraw on #${b} after C signed it`);
+      expect(card.canReject, `B can neither withdraw nor reject #${b}`);
+      card = await cardActions(ctx, "A", safe.safeId, b);
+      expect(card.canWithdraw, `the proposer A gets no Withdraw on #${b}`);
+      await ctx.ui.A.forgetStepUp();
+      const w2 = await ctx.ui.A.withdrawPending(safe.safeId, b);
+      stepUp(ctx, "A", "withdraw own proposal", w2.stepped);
+      expect(w2.withdrawn, `A's withdrawal refused: ${w2.refused}`);
+      expect(!w2.stepped, "step-up asked of the proposer");
+      expect(rowGone(b), `#${b} still pending`);
+      notes.push(`#${b} (signed by C): B no Withdraw, Reject offered; A (proposer) withdrew it without step-up`);
+      return notes.join("; ");
     },
   },
   {
@@ -689,6 +949,8 @@ export const POST_UPGRADE = [
     id: "upgrade-sessions",
     title: "sessions from the old code (no host) still work after the upgrade and get a host on use",
     async run(ctx) {
+      // The Safe the old code created (address-confirm uses it after the new create flow).
+      if (ctx.state.safeId) ctx.state.oldSafe = S(ctx);
       const users = ["A", "B", "C"].map((w) => q(ctx.people[w].userId)).join(",");
       const nullRows = () => Number(ctx.sql(`SELECT count(*) FROM "Session" WHERE host IS NULL AND "userId" IN (${users})`));
       const before = nullRows();
@@ -718,22 +980,39 @@ export const OLD_SMOKE = ["keys", "create", "fund", "transfer-token"];
 export const OLD_SMOKE_FLOWS = [
   {
     id: "old-reads-alert-row",
-    title: "old code lists e-mails and accounts while a SAFE_ALERT row exists",
+    title: "rollback procedure: the old code cannot list e-mails with a SAFE_ALERT row; after the documented deletion it can",
     async run(ctx) {
+      // The procedure is taken from the repository's README ("Before rolling back …"), not copied here.
+      const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+      const para = readme.split(/\n\s*\n/).find((p) => /roll(ing)? back/i.test(p) && /SAFE_ALERT/.test(p));
+      const sqlText = para?.match(/`(DELETE FROM[^`]+)`/)?.[1];
+      expect(sqlText, "README.md documents no DELETE of SAFE_ALERT rows before a rollback");
       ctx.sql(`INSERT INTO "Email" (id, "fundId", type, "toEmail", "idempotencyKey", status, subject, "bodyText", "sentAt", "updatedAt")
                VALUES ('e2e-alert-row', ${q(ctx.fundId)}, 'SAFE_ALERT', ${q(ctx.people.A.email)}, 'SAFE_ALERT:e2e:smoke', 'SENT', 'Safe', 'e2e', now(), now())
                ON CONFLICT DO NOTHING`);
-      const out = [];
-      const logStart = ctx.appLog ? readFileSync(ctx.appLog, "utf8").length : 0;
-      for (const path of ["/accounts", "/emails"]) {
-        const r = await ctx.ui.A.visit(path);
-        out.push(`${path}: ${r.status}${r.broken ? " error page" : ""}`);
-      }
-      expect(out.every((o) => /: [23]\d\d$/.test(o)), out.join(", "));
-      // A streamed page answers 200 even when a server component throws.
-      const serverErr = ctx.appLog ? readFileSync(ctx.appLog, "utf8").slice(logStart).match(/Invalid `prisma\.[^\n]*\n(?:[^\n]*\n){0,4}?[^\n]*(not found in enum[^\n]*)/) : null;
-      expect(!serverErr, `${out.join(", ")} but the old server failed rendering: ${serverErr?.[0].replace(/\s+/g, " ").trim()}`);
-      return out.join(", ");
+      const enumError = /Invalid `prisma\.[^\n]*\n(?:[^\n]*\n){0,4}?[^\n]*(not found in enum[^\n]*)/;
+      const visitEmails = async () => {
+        const start = ctx.appLog ? readFileSync(ctx.appLog, "utf8").length : 0;
+        const issues = ctx.ui.A.p.issues.length;
+        const r = await ctx.ui.A.visit("/emails");
+        await sleep(1_000);
+        const serverErr = ctx.appLog ? readFileSync(ctx.appLog, "utf8").slice(start).match(enumError) : null;
+        return { r, serverErr, pageErrors: ctx.ui.A.p.issues.slice(issues) };
+      };
+      // 1. With the row: the known limit of the old code.
+      const withRow = await visitEmails();
+      expect(withRow.serverErr || withRow.pageErrors.length || withRow.r.broken, "the old code listed e-mails with a SAFE_ALERT row: the documented limit no longer holds (update the README)");
+      // The page error of this step is the documented limit, not a finding of this flow.
+      ctx.ui.A.p.issues.splice(ctx.ui.A.p.issues.length - withRow.pageErrors.length);
+      // 2. The documented deletion, then the same page.
+      const rows = Number(ctx.sql(`SELECT count(*) FROM "Email" WHERE type::text = 'SAFE_ALERT'`));
+      ctx.sql(sqlText);
+      expect(Number(ctx.sql(`SELECT count(*) FROM "Email" WHERE type::text = 'SAFE_ALERT'`)) === 0, "SAFE_ALERT rows left after the documented deletion");
+      const after = await visitEmails();
+      expect(!after.serverErr && !after.pageErrors.length && !after.r.broken && /^[23]/.test(String(after.r.status)), `after the deletion /emails still fails: ${after.serverErr?.[1] ?? after.pageErrors[0] ?? after.r.status}`);
+      const acc = await ctx.ui.A.visit("/accounts");
+      expect(/^[23]/.test(String(acc.status)) && !acc.broken, `/accounts: ${acc.status}`);
+      return `known limit of the old code (README): with a SAFE_ALERT row /emails fails (${withRow.serverErr ? withRow.serverErr[1].trim() : withRow.pageErrors[0]?.slice(0, 80) ?? "error page"}); after the documented \`${sqlText}\` (${rows} row(s)) /emails and /accounts work`;
     },
   },
 ];
