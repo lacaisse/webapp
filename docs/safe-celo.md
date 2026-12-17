@@ -193,6 +193,46 @@ or the new signer's contract cannot be created on Celo, e.g. the relayer has no 
   Withdraw / Reject. While Celo is still activating, the Gnosis account changes alone and the
   pending activation goes stale (it is started again).
 
+## The signing host
+
+With `SIGNING_HOST` set ([safe-passkeys.md](./safe-passkeys.md#signing-host-signing_host)),
+passkeys sign on that host only. For Celo:
+
+- **Pairs.** The pair dialog (`pair-sign.tsx`) lists both networks; each Approve is a link to
+  `/t/<that side's id>` with the "You sign on …" note. Proposing a pair shows the dialog instead
+  of redirecting to one side. A single Celo transaction follows the normal redirect. On the
+  signing page, the done state of one side links to the other when that side is still
+  `PENDING` and the same person can sign it now: `submitSignature` asks `getPairs` for the
+  sides and runs the full `load()` gate (membership, Safe `ACTIVE`, the user's own passkey
+  owner, key place, already signed, the check) on each; a side that fails is never named.
+  The link is built from the configured signing URL, and the page shows it only for a
+  same-origin `/t/<id>`.
+- **Activation.** The panel links to `/t/<activation tx id>`. There, the signing core
+  recognises the nonce-0 `MATCH_OWNERS` of an `ACTIVATING` Celo row (`activationOfTransaction`)
+  and calls the activation functions with the signing origin: ADMIN or OWNER of the fund (else
+  `not_found`), the founder passkey chosen by the panel's own rule (`approvingFounderOf`: a
+  ready key first, else a replaced one), then every activation check as from the panel. Enough
+  approvals deploy it there, as from the panel. `signingKeyPlace` holds inside the activation
+  core: a fund origin while the host is on is `signing_moved`, a key whose rpID does not fit is
+  `signing_key_elsewhere` (also with the host off, for a key made for the signing host). The
+  fund actions `prepareActivationSigningAction` / `approveActivationAction` answer
+  `signing_moved` first. A server-held founding key still approves on the fund page (step-up),
+  and a one-click activation stays there. A replaced founding key gets "I no longer have this
+  passkey" next to the link, since its failed ceremony now happens on the other host. The way
+  back is `<Gnosis Safe>?chain=celo` while activating, the Celo row's own page once `ACTIVE`.
+- **Moving a key** to the signing host during an activation: the founder's old key stays a
+  founder (the founding set is fixed) and still approves on the signing host (an apex rpID
+  covers it). If the move's owner swap executes on Gnosis first, the activation goes stale
+  and is started again with the new owners.
+- **Sync** never runs for an `ACTIVATING` row (nothing is imported for an activation); an
+  `ACTIVE` Celo row imports a passkey confirmation only when it was made on the origin the fund
+  signs on now, as on Gnosis.
+- **Display.** Network Celo (42220), CELO, celoscan. No Celo ERC-20 is pinned
+  (`verify/chains.ts` has Celo's native decimals only), so tokens there show as unknown with
+  their address. A Gnosis-only change shows the fixed Gnosis-only warning, a Celo match
+  "Update Celo signers to match Gnosis". The Signers tab's "older key" mark and the quorum
+  warnings (with the network) cover Celo rows.
+
 ## What stays on Gnosis only
 
 The fund token, cards, mints, payouts and conversions. It is enforced by comparing the Safe's chain

@@ -169,6 +169,21 @@ used on the fund's own host.
   The quorum warning lists Safes by address.
 - A missing transaction and one the user may not see get the same answer.
 
+**Celo** ([safe-celo.md](./safe-celo.md#the-signing-host)). Every Celo signature goes through
+the same rule:
+
+- A **paired change** is shown on the fund page as one row per network, each a link to its own
+  `/t/<id>` (`pair-sign.tsx`; no local ceremony, nothing opens by itself). After one side is
+  signed there, the done state links to the other side ("Sign on Celo too" / "on Gnosis") only
+  when the server's own `load()` accepts it for the same user (`signing-core.ts::nextPairSide`).
+- The **activation approval** of an `ACTIVATING` Celo row is signed at `/t/<activation tx>`:
+  the core hands that transaction to `activation.ts` (`prepareActivationSigningOnHost`,
+  `approveActivationOnHost`). The fund panel's two passkey actions answer `signing_moved`, and
+  the activation core applies `signingKeyPlace` itself (`key-place.ts`).
+- The page names the network (Celo, 42220), CELO as its native coin and celoscan. No Celo
+  token is pinned: any ERC-20 there shows as "unknown token" with its address.
+- Quorum warnings name the network next to each address (`QuorumRisk.chainId`).
+
 **Moving an old key.** An apex key keeps signing on the signing host, but it has the
 protection of that host only once it has been moved and the swap has been executed (see
 above). On `/key/<fundId>` an older key that still works offers two ways: "Move to a key for
