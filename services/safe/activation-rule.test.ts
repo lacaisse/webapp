@@ -13,7 +13,6 @@ import { describe, expect, it } from "vitest";
 import { SAFE_ABI } from "@/services/safe/abi";
 import {
   activationPhase,
-  findFoundingSet,
   founderState,
   ownerTransitionCalls,
   sameOwnerSet,
@@ -24,9 +23,7 @@ import {
   SENTINEL_OWNERS,
   addOwnerWithThresholdData,
   changeThresholdData,
-  predictSafeAddress,
   removeOwnerData,
-  safeSetupData,
   swapOwnerData,
   type SafeCall,
 } from "@/services/safe/safe-tx";
@@ -309,73 +306,6 @@ describe("ownerTransitionCalls", () => {
       thresholdOnly: 200,
       mixed: 200,
     });
-  });
-});
-
-describe("findFoundingSet", () => {
-  const at = (day: number) => new Date(Date.UTC(2026, 0, day));
-  const row = (address: Address, day: number) => ({ address, addedAt: at(day) });
-  const predict = (s: OwnerSet): Address =>
-    getAddress(`0x${keccak256(toHex(`${s.owners.join()}:${s.threshold}`)).slice(-40)}`);
-  const safeOf = (owners: Address[], threshold: number) =>
-    predict({ owners: ascending(owners), threshold });
-
-  it("finds the founders despite later additions and removals", () => {
-    // Removed signers keep their row; input order is not the age order.
-    const rows = [row(D, 3), row(B, 1), row(E, 5), row(A, 1), row(C, 2)];
-    expect(findFoundingSet({ rows, address: safeOf([A, B], 2), predict })).toEqual({
-      owners: ascending([A, B]),
-      threshold: 2,
-    });
-  });
-
-  it("returns checksummed owners, ascending, from lower-case rows", () => {
-    const rows = [B, C, A].map((o) => ({ address: o.toLowerCase(), addedAt: at(1) }));
-    const address = safeOf([A, B, C], 2).toLowerCase() as Address;
-    expect(findFoundingSet({ rows, address, predict })).toEqual({
-      owners: ascending([A, B, C]),
-      threshold: 2,
-    });
-  });
-
-  it("counts a signer with two rows once", () => {
-    const rows = [row(A, 1), row(B, 1), row(A, 2), row(C, 1)];
-    expect(findFoundingSet({ rows, address: safeOf([A, B, C], 3), predict })).toEqual({
-      owners: ascending([A, B, C]),
-      threshold: 3,
-    });
-  });
-
-  it("is null when nothing matches", () => {
-    const rows = [row(A, 1), row(B, 2)];
-    // B alone is not a prefix by age.
-    expect(findFoundingSet({ rows, address: safeOf([B], 1), predict })).toBeNull();
-    expect(findFoundingSet({ rows: [], address: safeOf([A], 1), predict })).toBeNull();
-  });
-
-  it("searches 20 rows and gives up beyond", () => {
-    const rows = Array.from({ length: 21 }, (_, i) => row(addr(i + 1), i + 1));
-    const address = safeOf(rows.slice(0, 20).map((r) => r.address), 20);
-    expect(findFoundingSet({ rows: rows.slice(0, 20), address, predict })?.threshold).toBe(20);
-    expect(findFoundingSet({ rows, address: safeOf([addr(1)], 1), predict })).toBeNull();
-  });
-
-  it("works with the real CREATE2 prediction", () => {
-    const real = (s: OwnerSet) =>
-      predictSafeAddress({
-        proxyFactory: addr(2000),
-        singleton: addr(2001),
-        initializer: safeSetupData({
-          owners: s.owners,
-          threshold: BigInt(s.threshold),
-          fallbackHandler: addr(2002),
-        }),
-        saltNonce: BigInt(7),
-        proxyCreationCode: "0x6000",
-      });
-    const founding: OwnerSet = { owners: ascending([A, B, C]), threshold: 2 };
-    const rows = [row(C, 1), row(A, 1), row(B, 1), row(D, 2)];
-    expect(findFoundingSet({ rows, address: real(founding), predict: real })).toEqual(founding);
   });
 });
 

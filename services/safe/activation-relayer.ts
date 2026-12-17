@@ -32,6 +32,7 @@ import {
   safePasskeyContractsFor,
 } from "@/services/safe/config";
 import { redactRpcKey } from "@/services/safe/redact";
+import { safeProxyCreationCodeFor, sortSafeOwners } from "@/services/safe/safe-address";
 import {
   hasContractCode,
   mapSimulationError,
@@ -46,7 +47,6 @@ import {
 import {
   decodeMultiSendCallOnly,
   encodeMultiSendCallOnly,
-  predictSafeAddress,
   safeSetupData,
   sameAddress,
   type SafeCall,
@@ -109,29 +109,15 @@ function message(e: unknown): string {
 // Builders (pure)
 // ---------------------------------------------------------------------------
 
-/** The founding Safe's setup initializer (owners in the given order). */
+/**
+ * The founding Safe's setup initializer, owners ascending: the order La Caisse
+ * deploys with and safe-address.ts proves (safeAddressFor).
+ */
 export function foundingInitializer(chainId: number, founding: OwnerSet): Hex {
   return safeSetupData({
-    owners: founding.owners,
+    owners: sortSafeOwners(founding.owners),
     threshold: BigInt(founding.threshold),
     fallbackHandler: safeContractsFor(chainId).fallbackHandler,
-  });
-}
-
-/** Where createProxyWithNonce puts a Safe with this setup on `chainId`. */
-export function predictFoundingAddress(a: {
-  chainId: number;
-  founding: OwnerSet;
-  saltNonce: bigint;
-  proxyCreationCode: Hex;
-}): Address {
-  const contracts = safeContractsFor(a.chainId);
-  return predictSafeAddress({
-    proxyFactory: contracts.proxyFactory,
-    singleton: contracts.singleton,
-    initializer: foundingInitializer(a.chainId, a.founding),
-    saltNonce: a.saltNonce,
-    proxyCreationCode: a.proxyCreationCode,
   });
 }
 
@@ -199,24 +185,32 @@ export function activationBatchRequest(b: ActivationBatch): { to: Address; data:
 // Reads
 // ---------------------------------------------------------------------------
 
-const creationCodeCache = new Map<number, Hex>();
+const factoryCodeChecked = new Set<number>();
 
-/** SafeProxyFactory.proxyCreationCode() on `chainId` (cached per process). */
-export async function proxyCreationCode(chainId: number): Promise<Hex> {
-  const cached = creationCodeCache.get(chainId);
-  if (cached) return cached;
+/**
+ * The proxy factory on `chainId` answers the creation code pinned in
+ * config.ts (safe-address.ts keeps the bytes), as deploySafe requires: the
+ * address of a Safe it creates is then the one safeAddressFor computes. A
+ * factory answering other code is refused (config). Remembered per process
+ * once it matched.
+ */
+export async function assertProxyFactoryCode(chainId: number): Promise<void> {
+  if (factoryCodeChecked.has(chainId)) return;
+  let live: Hex;
   try {
-    const code = await publicClientFor(chainId).readContract({
+    live = await publicClientFor(chainId).readContract({
       address: safeContractsFor(chainId).proxyFactory,
       abi: SAFE_PROXY_FACTORY_ABI,
       functionName: "proxyCreationCode",
     });
-    creationCodeCache.set(chainId, code);
-    return code;
   } catch (e) {
     if (isSafeError(e)) throw e;
     throw new SafeError("relayer_failed", `proxyCreationCode read failed: ${message(e)}`);
   }
+  if (keccak256(live) !== keccak256(safeProxyCreationCodeFor(chainId))) {
+    throw new SafeError("config", `The proxy factory on chain ${chainId} returns unexpected creation code`);
+  }
+  factoryCodeChecked.add(chainId);
 }
 
 /** Owners, threshold, nonce and wiring of the Safe at `address` (config null when not deployed). */

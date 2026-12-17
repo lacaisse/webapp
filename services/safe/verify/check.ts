@@ -189,7 +189,8 @@ const rejection: Rule = (c) => {
 
 // ---------------------------------------------------------------------------
 // MATCH_OWNERS: the Celo activation's one update at nonce 0 (services/safe/
-// activation.ts), which brings the founding signers to today's set. One
+// activation.ts), which brings the founding signers to today's set, or a
+// later "match Celo to Gnosis" (summary `purpose: "match"`, any nonce). One
 // shape only: one owner call on the Safe (operation 0), or a MultiSendCallOnly
 // batch of owner calls on the Safe and nothing else. Its net effect must be
 // exactly the summary: the owners added, the owners removed (an address both
@@ -210,7 +211,14 @@ function ownerEntries(v: unknown): Address[] | null {
 }
 
 const matchOwners: Rule = (c) => {
-  if (c.raw.nonce !== 0) return "kind";
+  // Two uses. The activation's update (no `purpose`) is at nonce 0 only, so
+  // its signatures can never run later on the live Safe. "Match Celo to
+  // Gnosis" on an active Celo Safe (`purpose: "match"`, services/safe/
+  // proposals.ts proposeMatchOwners) takes the Safe's next nonce; the server
+  // also refuses it once Gnosis has moved on (stale).
+  const purpose = c.summary.purpose;
+  if (purpose !== undefined && purpose !== "match") return "kind";
+  if (purpose !== "match" && c.raw.nonce !== 0) return "kind";
   const calls = c.decoded.calls;
   if (calls.length === 0) return "kind";
   if (calls.length > 1 ? !c.decoded.batch : c.decoded.batch || c.raw.operation !== 0) return "operation";
@@ -315,6 +323,26 @@ function parseOrder(j: unknown): CowOrder | null {
     sellTokenBalance: "erc20",
     buyTokenBalance: "erc20",
   };
+}
+
+/**
+ * The CoW order among `orders` whose uid (hashed again here) is `uid`, for a
+ * Safe on a chain; null when none matches. For display: the check itself
+ * runs checkCowPair.
+ */
+export function matchedCowOrder(a: {
+  chainId: number;
+  safe: Address;
+  uid: string;
+  orders: readonly unknown[];
+}): CowOrder | null {
+  const cow = verifyChain(a.chainId)?.cow;
+  if (!cow || a.uid.length !== 2 + ORDER_UID_BYTES * 2) return null;
+  for (const j of a.orders) {
+    const o = parseOrder(j);
+    if (o && orderUid(a.chainId, cow.settlement, o, a.safe).toLowerCase() === a.uid.toLowerCase()) return o;
+  }
+  return null;
 }
 
 function conversionAmounts(c: Ctx): { from: bigint; minOut: bigint } | null {

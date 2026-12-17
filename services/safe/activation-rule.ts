@@ -21,10 +21,6 @@ import type { RawSafeTx } from "@/services/safe/verify/types";
 
 export type OwnerSet = { owners: Address[]; threshold: number };
 
-// The founding search tries every prefix with every threshold (210 CREATE2
-// computations at 20 rows).
-const MAX_FOUNDING_ROWS = 20;
-
 const lc = (a: string) => a.toLowerCase();
 
 function compareAddresses(x: string, y: string): number {
@@ -37,34 +33,6 @@ export function sameOwnerSet(a: OwnerSet, b: OwnerSet): boolean {
   const left = [...a.owners].sort(compareAddresses);
   const right = [...b.owners].sort(compareAddresses);
   return left.every((owner, i) => lc(owner) === lc(right[i]));
-}
-
-/**
- * The owners and threshold the Safe at `address` was created with, searched
- * among the oldest owner rows (removed ones included). `predict` receives the
- * owners ascending and checksummed and returns the CREATE2 address. Null when
- * nothing gives `address`, or there are too many rows to search.
- */
-export function findFoundingSet(a: {
-  rows: { address: string; addedAt: Date }[];
-  address: Address;
-  predict: (s: OwnerSet) => Address;
-}): OwnerSet | null {
-  if (a.rows.length > MAX_FOUNDING_ROWS) return null;
-  const sorted = [...a.rows].sort(
-    (x, y) => x.addedAt.getTime() - y.addedAt.getTime() || compareAddresses(x.address, y.address),
-  );
-  // A signer removed and added again may have two rows; it counts once.
-  const candidates = [...new Set(sorted.map((row) => getAddress(row.address)))];
-  for (let k = 1; k <= candidates.length; k++) {
-    const owners = candidates.slice(0, k).sort(compareAddresses);
-    for (let threshold = 1; threshold <= k; threshold++) {
-      if (lc(a.predict({ owners: [...owners], threshold })) === lc(a.address)) {
-        return { owners, threshold };
-      }
-    }
-  }
-  return null;
 }
 
 // What Safe 1.4.1 itself would refuse, so a bad input fails here and not on chain.

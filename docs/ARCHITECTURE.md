@@ -77,9 +77,8 @@ App code **never re-parses the host.** It reads the current fund through
 
 ## 3. Authentication & authorization
 
-> ⚠️ **Auth is [Better Auth](https://better-auth.com), not Supabase Auth.** Some
-> older notes (and parts of AGENTS.md) still describe a Supabase-Auth design;
-> the shipped code uses `better-auth` + `@better-auth/passkey` with Prisma as the
+> ⚠️ **Auth is [Better Auth](https://better-auth.com), not Supabase Auth.** The
+> code uses `better-auth` + `@better-auth/passkey` with Prisma as the
 > store. There is no Supabase dependency. This document reflects the code.
 
 ### Sessions
@@ -103,11 +102,10 @@ tables directly (Prisma store). The mounted handler is
 ### Two role systems
 - **`User.globalRole`** — `USER` | `ADMIN`. Platform-wide. Set via SQL/admin
   tooling; gates cross-fund operations.
-- **`FundMember.role`** — `OWNER` > `ADMIN` > `VIEWER` (ranked in the DAL).
+- **`FundMember.role`** — `OWNER` > `ADMIN` > `OPERATOR` > `VIEWER` (`services/auth/roles.ts`).
   Per-fund staff access. This is what `requireFundRole()` checks.
 
-> Note: `FundMember.role` has **three** levels (`OWNER`, `ADMIN`, `VIEWER`) —
-> there is no `MEMBER` staff role. A fund's _members_ (the people it supports)
+> Note: there is no `MEMBER` staff role. A fund's _members_ (the people it supports)
 > are a separate `Member` model entirely (see §5), not staff.
 
 ### Cross-host session bridge
@@ -121,7 +119,10 @@ swept nightly by the `auth-exchange-cleanup` cron.
 ### Passkeys
 WebAuthn via `@better-auth/passkey`. `rpID` is the apex domain, so a passkey
 registered on one fund subdomain works across all of them. Managed at
-`/(apex)/account/passkeys`.
+`/account/security`.
+
+Attempt limits, host-bound sessions, step-up and the Safe rules are summarised in
+[AGENTS.md](../AGENTS.md) and [safe-passkeys.md](./safe-passkeys.md).
 
 ---
 
@@ -357,7 +358,9 @@ From [`.env.example`](../.env.example):
 | `BETTER_AUTH_SECRET` | Better Auth session signing key. |
 | `APP_CRED_KEY` | AES-256-GCM key for `*Enc` secret columns (32 bytes / 64 hex). |
 | `APP_CRED_KEY_PREVIOUS` | Retiring key during a rotation (decrypt fallback only); see `.env.example` and `scripts/rotate-app-cred-key.ts`. |
-| `CRON_SECRET` | Authorizes Vercel cron requests. |
+| `CRON_SECRET` | Authorizes cron requests; required on every deployed instance. |
+| `CSP_REPORT_ONLY` | `1` = the script policy is only reported, not enforced (`lib/csp.ts`). |
+| `LOCAL_CHAIN_RPC_URL` / `LOCAL_CHAIN_ID` | Local node for tests only; never on a deployment. |
 | `RESEND_API_KEY` / `EMAIL_FROM` | Transactional email. |
 | `CITIZENPAY_API_BASE_URL` | Treasury API root (unset ⇒ mock mode). |
 | `CITIZENPAY_BUNDLER_URL` | 4337 bundler/paymaster for token mint/burn. |

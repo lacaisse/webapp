@@ -13,12 +13,14 @@ import {
   MISMATCH_ERROR_PREFIX,
   checkStoredTransaction,
   clearMirrorFailure,
+  clearStoredMismatch,
   isOwnerChangeKind,
   noteMirrorFailure,
   recordExecuted,
   tryExecute,
 } from "./proposals";
 import { redactRpcKey } from "./redact";
+import { findSafeSetup, proveSafeAddress, SETUP_SEARCH_MAX_CANDIDATES } from "./safe-address";
 import {
   describeSafeConfigDrift,
   findSafeExecution,
@@ -65,6 +67,73 @@ function messageOf(e: unknown): string {
 
 type SyncResult = { synced: boolean; executed: number; errors: number };
 
+// Setup searches that found nothing, per Safe and owner-row set: not run again
+// in this process until the owner rows change.
+const fruitlessSetupSearches = new Set<string>();
+
+/**
+ * Prove the Safe's address from its recorded setup. A Safe created before the
+ * setup was recorded gets it searched from its owner rows (removed ones
+ * included); a hit is a CREATE2 preimage and is stored. An address that
+ * differs from its recorded setup is reported as configuration drift (the
+ * pages, proposals, signing and execution refuse it on their own).
+ */
+async function checkSafeAddress(
+  fundId: string,
+  safe: {
+    id: string;
+    chainId: number;
+    address: string;
+    saltNonce: string;
+    setupOwners: string[];
+    setupThreshold: number | null;
+    createdAt: Date;
+  },
+): Promise<void> {
+  try {
+    let proof = proveSafeAddress(safe);
+    if (proof === "unproven") {
+      const rows = await prisma.fundSafeOwner.findMany({
+        where: { safeId: safe.id, safe: { fundId } },
+        select: { address: true, addedAt: true },
+        orderBy: { addedAt: "asc" },
+        take: SETUP_SEARCH_MAX_CANDIDATES + 1,
+      });
+      const candidates = rows.map((r) => r.address);
+      const key = `${safe.id}:${candidates.map(lc).sort().join(",")}`;
+      if (candidates.length <= SETUP_SEARCH_MAX_CANDIDATES && !fruitlessSetupSearches.has(key)) {
+        // The owners written with the Safe are the likeliest setup.
+        const createdBy = safe.createdAt.getTime() + 60 * 60 * 1000;
+        const likely = rows.filter((r) => r.addedAt.getTime() <= createdBy).map((r) => r.address);
+        const found = findSafeSetup({
+          chainId: safe.chainId,
+          address: safe.address,
+          saltNonce: safe.saltNonce,
+          candidates,
+          likely,
+        });
+        if (found) {
+          await prisma.fundSafe.updateMany({
+            where: { id: safe.id, fundId, setupThreshold: null },
+            data: { setupOwners: found.owners, setupThreshold: found.threshold },
+          });
+          proof = "proven";
+        } else {
+          fruitlessSetupSearches.add(key);
+        }
+      }
+    }
+    if (proof === "differs") {
+      console.warn("[safe-sync] address does not match its recorded setup", safe.id);
+      notifySafe({ fundId, safeId: safe.id, event: "config_drift", warning: ADDRESS_DRIFT_WARNING });
+    }
+  } catch (e) {
+    console.warn("[safe-sync] address check failed", safe.id, messageOf(e));
+  }
+}
+
+const ADDRESS_DRIFT_WARNING = "address: the Safe's address does not match the setup it was created with";
+
 export async function syncSafe(a: {
   fundId: string;
   safeId: string;
@@ -84,6 +153,10 @@ export async function syncSafe(a: {
       status: true,
       lastSyncedAt: true,
       configWarning: true,
+      saltNonce: true,
+      setupOwners: true,
+      setupThreshold: true,
+      createdAt: true,
     },
   });
   if (!safe || safe.status !== "ACTIVE") return idle;
@@ -108,6 +181,9 @@ export async function syncSafe(a: {
     });
     return { ...idle, errors: 1 };
   }
+
+  // (0) the address against the setup it was created with (safe-address.ts).
+  await checkSafeAddress(a.fundId, safe);
 
   // (1) owners + threshold
   await refreshOwners({
@@ -283,8 +359,10 @@ export async function syncSafe(a: {
     // A row that does not decode to its proposal is neither published nor
     // fed with Safe{Wallet} confirmations (tryExecute refuses it anyway); a
     // check that cannot run now is retried next pass.
+    // A row carrying a recorded mismatch is checked again in any case, so a
+    // refusal that no longer holds is cleared.
     let checked = true;
-    if (serviceOn) {
+    if (serviceOn || tx.errorMessage?.startsWith(MISMATCH_ERROR_PREFIX)) {
       try {
         const check = await checkStoredTransaction(a.fundId, safe, tx);
         if (!check.ok) {
@@ -293,6 +371,10 @@ export async function syncSafe(a: {
             where: { id: tx.id, safe: { fundId: a.fundId }, status: "PENDING" },
             data: { errorMessage: `${MISMATCH_ERROR_PREFIX} ${check.reason}` },
           });
+        } else if (tx.errorMessage?.startsWith(MISMATCH_ERROR_PREFIX)) {
+          // A mismatch recorded earlier that this check no longer finds.
+          await clearStoredMismatch(a.fundId, tx.id);
+          tx.errorMessage = null;
         }
       } catch (e) {
         checked = false;
@@ -539,7 +621,7 @@ async function refreshOwners(a: {
           safeId: a.safeId,
           safe: { fundId: a.fundId },
           status: "EXECUTED",
-          kind: { in: ["ADD_OWNER", "SWAP_OWNER"] },
+          kind: { in: ["ADD_OWNER", "SWAP_OWNER", "MATCH_OWNERS"] },
         },
         orderBy: { executedAt: "asc" },
         select: { summary: true },
@@ -549,9 +631,33 @@ async function refreshOwners(a: {
         const s = r.summary as SafeTxSummary | null;
         if (s?.kind === "ADD_OWNER" && s.ownerLabel) labels.set(lc(s.owner), s.ownerLabel);
         if (s?.kind === "SWAP_OWNER" && s.newOwnerLabel) labels.set(lc(s.newOwner), s.newOwnerLabel);
+        // A match (Celo brought to Gnosis's signers) labels what it added.
+        if (s?.kind === "MATCH_OWNERS") {
+          for (const e of Array.isArray(s.added) ? s.added : []) {
+            if (e?.label && typeof e.address === "string") labels.set(lc(e.address), e.label);
+          }
+        }
         const holder = holderOf(s);
         if (holder && s?.kind === "ADD_OWNER") holders.set(lc(s.owner), holder);
         if (holder && s?.kind === "SWAP_OWNER") holders.set(lc(s.newOwner), holder);
+      }
+      // A Celo Safe lists the same people as its Gnosis Safe: an external
+      // owner without a label or holder of its own takes the Gnosis row's.
+      const self = await prisma.fundSafe.findFirst({
+        where: { id: a.safeId, fundId: a.fundId },
+        select: { primarySafeId: true },
+      });
+      if (self?.primarySafeId) {
+        const twins = await prisma.fundSafeOwner.findMany({
+          where: { safeId: self.primarySafeId, kind: "EXTERNAL", safe: { fundId: a.fundId } },
+          select: { address: true, label: true, holderUserId: true, holderName: true },
+        });
+        for (const o of twins) {
+          if (o.label && !labels.has(lc(o.address))) labels.set(lc(o.address), o.label);
+          if ((o.holderUserId || o.holderName) && !holders.has(lc(o.address))) {
+            holders.set(lc(o.address), { holderUserId: o.holderUserId ?? null, holderName: o.holderName ?? null });
+          }
+        }
       }
     }
     return labels.get(lc(address)) ?? null;

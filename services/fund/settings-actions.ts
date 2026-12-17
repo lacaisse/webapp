@@ -8,6 +8,8 @@ import { symbolCollides } from "@/services/token/symbol";
 import { z } from "zod";
 
 import { requireFundRole } from "@/services/auth/dal";
+import { stepUpRequired } from "@/services/auth/step-up";
+import type { REAUTH_REQUIRED } from "@/services/auth/step-up-types";
 import { scheduleFundCardHolderSync } from "@/services/card/holder-sync";
 import { getCitizenPayClient } from "@/services/citizenpay/client";
 import { scheduleTreasuryKindSync } from "@/services/citizenpay/sync-fund-kind";
@@ -30,7 +32,7 @@ import {
 import { optionalHttpUrlSchema } from "@/lib/http-url";
 import { prisma } from "@/services/db/prisma";
 import { isSupportedLocale } from "@/services/i18n/config";
-import { Erc20MetadataError, readErc20Metadata } from "@/services/token/erc20-metadata";
+import { Erc20MetadataError, MAX_TOKEN_DECIMALS, readErc20Metadata } from "@/services/token/erc20-metadata";
 import { EXTRA_TOKENS_BY_CHAIN } from "@/services/token/extra-tokens";
 
 import { euroToCents, payoutFixedFeeField } from "./fee-schema";
@@ -310,7 +312,7 @@ const RemoveDisplayTokenSchema = z.object({ id: z.string().min(1) });
 
 export type AddDisplayTokenResult =
   | { ok: true; token: { id: string; address: string; symbol: string; name: string; decimals: number } }
-  | { error: string };
+  | { error: string; code?: typeof REAUTH_REQUIRED };
 
 export async function addDisplayTokenAction(
   input: z.infer<typeof AddDisplayTokenSchema>,
@@ -349,6 +351,11 @@ export async function addDisplayTokenAction(
     if (e instanceof Erc20MetadataError && e.code === "not_erc20") {
       return { error: t("fund.settings.token.customTokens.errors.notErc20") };
     }
+    if (e instanceof Erc20MetadataError && e.code === "too_many_decimals") {
+      return {
+        error: t("fund.settings.token.customTokens.errors.tooManyDecimals", { max: MAX_TOKEN_DECIMALS }),
+      };
+    }
     console.error("[settings] custom token metadata read failed", fund.id, address, e);
     return { error: t("fund.settings.token.customTokens.errors.readFailed") };
   }
@@ -360,6 +367,10 @@ export async function addDisplayTokenAction(
       error: t("fund.settings.token.customTokens.errors.symbolCollides", { symbol: meta.symbol }),
     };
   }
+
+  // The token list feeds the Safe checks: a change needs a recent sign-in.
+  const stepUp = await stepUpRequired(t);
+  if (stepUp) return stepUp;
 
   try {
     const token = await prisma.fundDisplayToken.create({
@@ -387,13 +398,15 @@ export async function addDisplayTokenAction(
 
 export async function removeDisplayTokenAction(
   input: z.infer<typeof RemoveDisplayTokenSchema>,
-): Promise<SettingsResult> {
+): Promise<SettingsResult | { error: string; code: typeof REAUTH_REQUIRED }> {
   const t = await getTranslations();
   const { fund } = await requireFundRole("ADMIN");
   const parsed = RemoveDisplayTokenSchema.safeParse(input);
   if (!parsed.success) {
     return { error: t("fund.settings.token.customTokens.errors.notFound") };
   }
+  const stepUp = await stepUpRequired(t);
+  if (stepUp) return stepUp;
   // Scoped by the host fund: an id from another fund deletes nothing.
   const res = await prisma.fundDisplayToken.deleteMany({
     where: { id: parsed.data.id, fundId: fund.id, chainId: fund.tokenChainId },

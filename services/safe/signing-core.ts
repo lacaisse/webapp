@@ -27,11 +27,17 @@ import {
   verifyPasskeySignerAssertion,
   type PasskeySignerRow,
 } from "@/services/safe/passkey-signers";
-import { signTransactionWithPasskey } from "@/services/safe/proposals";
+import {
+  requireMatchCurrent,
+  requireNotLoneOwnerChange,
+  signTransactionWithPasskey,
+} from "@/services/safe/proposals";
+import { requireSafeAddressNotDiffering } from "@/services/safe/safe-address";
 import { PasskeyAssertionResponseSchema } from "@/services/safe/schemas";
 import { SafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
 import { checkSafeTx } from "@/services/safe/verify/check";
 import { txContextFor } from "@/services/safe/verify/context";
+import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "@/services/safe/verify/context-rule";
 import type { RawSafeTx, TxContext } from "@/services/safe/verify/types";
 
 export type SignableTx = {
@@ -41,6 +47,7 @@ export type SignableTx = {
   kind: FundSafeTxKind;
   summary: SafeTxSummary; // what the proposal says, for the browser's own check
   ctx: TxContext;
+  currentThreshold: number; // the Safe's threshold now (cached from chain by sync)
   key: SigningPasskeyHandle; // the handle's rpId comes from the row
   fundDomain: string;
 };
@@ -92,6 +99,7 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
       safeTxHash: true,
       summary: true,
       conversionId: true,
+      pairId: true,
       signatures: { select: { ownerAddress: true } },
       safe: {
         select: {
@@ -101,6 +109,11 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
           address: true,
           status: true,
           archivedAt: true,
+          threshold: true,
+          saltNonce: true,
+          setupOwners: true,
+          setupThreshold: true,
+          primarySafeId: true,
           fund: { select: { domain: true } },
         },
       },
@@ -126,10 +139,15 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
   if (tx.safe.status !== "ACTIVE" || tx.safe.archivedAt) {
     throw new SafeError("invalid_state", "Safe is not active");
   }
+  requireSafeAddressNotDiffering(tx.safe);
 
   const raw = rawOf(tx);
   if (!raw) throw new SafeError("tx_mismatch", "Stored transaction fields are malformed");
-  const ctx = await txContextFor({ fundId, chainId: tx.safe.chainId, conversionId: tx.conversionId });
+  // Owner changes and rejections need no context (verify/context-rule.ts):
+  // a token that cannot be read never holds them up.
+  const ctx = kindNeedsContext(tx.kind)
+    ? await txContextFor({ fundId, chainId: tx.safe.chainId, conversionId: tx.conversionId })
+    : EMPTY_TX_CONTEXT;
   const check = checkSafeTx({
     raw,
     safeTxHash: tx.safeTxHash as Hex,
@@ -137,9 +155,16 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
     summary: tx.summary as unknown as SafeTxSummary,
     ctx,
   });
+  if (checkNotPossible(check, { raw, summary: tx.summary, ctx })) {
+    throw new SafeError("relayer_failed", "A token of this transaction could not be read now; try again later");
+  }
   if (!check.ok) {
     throw new SafeError("tx_mismatch", `Transaction ${tx.id} does not match its proposal (${check.reason})`);
   }
+  // What signTransactionWithPasskey refuses after the ceremony, refused
+  // before it: a match Gnosis has moved past, a lone change on a paired account.
+  await requireMatchCurrent(fundId, tx);
+  await requireNotLoneOwnerChange(fundId, tx);
 
   const row = await passkeyForSafe({ fundId, safeId: tx.safe.id, userId: a.userId });
   if (!row) throw new SafeError("passkey_missing", "None of your signing keys owns this Safe");
@@ -163,6 +188,7 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
     kind: tx.kind,
     summary: tx.summary as unknown as SafeTxSummary,
     ctx,
+    currentThreshold: tx.safe.threshold,
     key: {
       credentialId: row.credentialId,
       transports: row.transports ? row.transports.split(",").filter(Boolean) : [],
@@ -189,6 +215,7 @@ export async function prepareSigning(a: {
     kind: t.kind,
     summary: t.summary,
     ctx: t.ctx,
+    currentThreshold: t.currentThreshold,
     key: t.key,
     fundDomain: t.fundDomain,
   };

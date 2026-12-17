@@ -5,6 +5,15 @@ import { getAddress, parseUnits } from "viem";
 import { describe, expect, it } from "vitest";
 
 import fr from "@/messages/fr.json";
+import { BREAD_CONTRACTS_BY_CHAIN, COW_CONTRACTS_BY_CHAIN, EURE_BY_CHAIN } from "@/services/convert/assets";
+import {
+  APP_DATA_HASH,
+  erc20ApproveData,
+  orderFromJson,
+  orderUid,
+  setPreSignatureData,
+  type JsonCowOrder,
+} from "@/services/convert/cow-order";
 import { erc20TransferData } from "@/services/safe/safe-tx";
 import { decodeSafeTx, type RawSafeTx, type TxContext } from "@/services/safe/verify/types";
 
@@ -87,5 +96,65 @@ describe("TxFacts", () => {
     const html = render({ raw, safeTxHash: d.safeTxHash, decoded: d, ctx: CTX, currentThreshold: 2 });
     expect(html).toContain("2 → 1");
     expect(html).toContain("Affaiblit le Safe");
+  });
+});
+
+describe("TxFacts for a CoW pre-signature", () => {
+  const cow = COW_CONTRACTS_BY_CHAIN[100]!;
+  const bread = BREAD_CONTRACTS_BY_CHAIN[100]!;
+  const EURE = getAddress(EURE_BY_CHAIN[100]!);
+  const order: JsonCowOrder = {
+    sellToken: EURE,
+    buyToken: getAddress(bread.bread),
+    receiver: SAFE,
+    sellAmount: parseUnits("10", 18).toString(),
+    buyAmount: parseUnits("9.5", 18).toString(),
+    validTo: 1_800_000_000,
+    appData: APP_DATA_HASH,
+    feeAmount: "0",
+    kind: "sell",
+    partiallyFillable: false,
+    sellTokenBalance: "erc20",
+    buyTokenBalance: "erc20",
+  };
+  const uid = orderUid(100, getAddress(cow.settlement), orderFromJson(order), SAFE);
+  const presign: RawSafeTx = {
+    chainId: 100, safeAddress: SAFE, to: getAddress(cow.settlement), value: "0",
+    data: setPreSignatureData(uid, true), operation: 0, nonce: 9,
+  };
+  const d = decodeSafeTx(presign);
+  const ctx: TxContext = { tokens: [{ key: "eure", address: EURE, symbol: "EURe", decimals: 18 }], orders: [order] };
+
+  it("shows what the matched order sells, receives at least, to whom and until when", () => {
+    const html = render({ raw: presign, safeTxHash: d.safeTxHash, decoded: d, ctx });
+    expect(html).toContain("Vend");
+    expect(html).toContain("10 EURe");
+    expect(html).toContain("Reçoit au moins");
+    expect(html).toContain("9.5 BREAD");
+    expect(html).toContain("Ce Safe");
+    expect(html).toContain("Valable jusqu");
+    expect(html).toContain("2027"); // 1 800 000 000 s = 15 Jan 2027
+  });
+
+  it("another receiver is shown in full; no matching order is said plainly", () => {
+    const other = { ...order, receiver: BOB };
+    const uid2 = orderUid(100, getAddress(cow.settlement), orderFromJson(other), SAFE);
+    const raw2 = { ...presign, data: setPreSignatureData(uid2, true) };
+    const d2 = decodeSafeTx(raw2);
+    const html = render({ raw: raw2, safeTxHash: d2.safeTxHash, decoded: d2, ctx: { ...ctx, orders: [other] } });
+    expect(html).toContain(BOB);
+    expect(html).not.toContain("Ce Safe");
+    const none = render({ raw: presign, safeTxHash: d.safeTxHash, decoded: d, ctx: { ...ctx, orders: [] } });
+    expect(none).toContain("La Caisse n&#x27;a aucune trace de cet ordre");
+  });
+
+  it("WXDAI amounts are human, not raw units only", () => {
+    const approve: RawSafeTx = {
+      chainId: 100, safeAddress: SAFE, to: getAddress(bread.wxdai), value: "0",
+      data: erc20ApproveData(getAddress(cow.vaultRelayer), parseUnits("3", 18)), operation: 0, nonce: 9,
+    };
+    const da = decodeSafeTx(approve);
+    const html = render({ raw: approve, safeTxHash: da.safeTxHash, decoded: da, ctx: { tokens: [], orders: [] } });
+    expect(html).toContain("3 WXDAI");
   });
 });

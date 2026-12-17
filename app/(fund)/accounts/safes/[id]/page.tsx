@@ -255,7 +255,10 @@ async function SafeDetailView({
     getSafeBalance(safe.chainId, safe.address, token),
     getExtraBalances(display, hasTokens ? [safe.address] : [], safe.chainId),
   ]).then(([main, extra]) => ({ main, extra }));
-  const active = safe.status === "ACTIVE";
+  // A Safe whose address is not the one its setup gives is shown, never
+  // driven: no proposing, signing or execution from this page.
+  const addressDiffers = safe.addressProof === "differs";
+  const active = safe.status === "ACTIVE" && !addressDiffers;
   // Token conversions (services/convert): the pairs this fund is offered
   // (both ends among its display tokens) and this Safe's conversions.
   const [pairs, conversions] = await Promise.all([
@@ -359,6 +362,7 @@ async function SafeDetailView({
                 href={isCelo ? explorerAddressUrl(safe.chainId, safe.address) : undefined}
                 linkLabel={isCelo ? t("tx.details.viewOnExplorer") : undefined}
                 full
+                copyable={!addressDiffers}
               />
               {safe.status !== "DEPLOYING" && (
                 <a
@@ -469,7 +473,20 @@ async function SafeDetailView({
         </Suspense>
       )}
 
-      {deployed && safe.status === "ACTIVE" && (
+      {deployed && addressDiffers && (
+        <Alert variant="destructive" data-testid="address-differs">
+          <AlertTriangle className="size-4" />
+          <AlertTitle>{t("detail.addressDiffersTitle")}</AlertTitle>
+          <AlertDescription>{t("detail.addressDiffersBody")}</AlertDescription>
+        </Alert>
+      )}
+      {deployed && safe.status === "ACTIVE" && safe.addressProof === "unproven" && (
+        <Alert variant="warning" data-testid="address-unproven">
+          <AlertTriangle className="size-4" />
+          <AlertDescription>{t("detail.addressUnproven")}</AlertDescription>
+        </Alert>
+      )}
+      {deployed && safe.status === "ACTIVE" && !addressDiffers && (
         <DepositCheckNote
           chainId={safe.chainId}
           address={safe.address}
@@ -605,7 +622,7 @@ async function SafeDetailView({
                 hasPasskey={hasPasskey}
                 currentUserId={user.id}
                 isFundOwner={membership.role === "OWNER"}
-                configBlocked={Boolean(safe.configWarning)}
+                configBlocked={Boolean(safe.configWarning) || addressDiffers}
               />
             ))}
           </div>

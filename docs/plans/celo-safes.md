@@ -64,8 +64,8 @@ Fund: celoEnabledAt DateTime?
 FundSafe: primarySafeId String? // set on the Celo row only
   primary FundSafe? @relation("SafeCompanions", fields: [primarySafeId], references: [id], onDelete: Cascade)
   companions FundSafe[] @relation("SafeCompanions")
-  foundingOwners String[] @default([]) // ascending, checksummed; [] = not known yet
-  foundingThreshold Int?
+  // The founding set is lc2's setupOwners / setupThreshold (safe-address.ts);
+  // a Celo row gets its Gnosis row's.
   activationBroadcasts Int @default(0)
   @@unique([fundId, chainId, address]) // replaces [fundId, address]
   @@unique([primarySafeId, chainId])
@@ -97,8 +97,6 @@ export function lowGasWei(chainId: number): bigint // 0.05 | 1
 ```ts
 export type OwnerSet = { owners: Address[]; threshold: number };
 export function sameOwnerSet(a: OwnerSet, b: OwnerSet): boolean; // order and case ignored
-export function findFoundingSet(a: { rows: { address: string; addedAt: Date }[]; address: Address;
-  predict: (s: OwnerSet) => Address }): OwnerSet | null;
 export function ownerTransitionCalls(a: { safe: Address; from: OwnerSet; to: OwnerSet }): SafeCall[];
   // from.owners in getOwners() order; [] when the sets are equal
 export type FounderState = "approved" | "ready" | "check" | "lost" | "left_team" | "key_deleted" | "external";
@@ -159,7 +157,7 @@ Files: `prisma/schema.prisma`, two new `prisma/migrations/*`, `SS/config.ts`, `S
 - Celo entries: Safe contracts, MultiSendCallOnly, passkey contracts (same addresses as Gnosis), short name `celo`, explorer `https://celoscan.io`, Alchemy network `celo-mainnet`, `CHAIN_BY_ID` (`celo` from `viem/chains`). Chain helpers, `txServiceBaseUrl`, error codes, summary type.
 - `relayer.ts`: export `walletClientFor` and the receipt-waiting helper for the activation sender; add `verifyPasskeySignatureForSigner({ chainId, hash, dynamicPart, x, y, verifiers }): Promise<boolean>` (a read of `isValidSignatureForSigner`; a revert is false, a network failure throws).
 - `ensurePasskeySignerDeployed`: keep the on-chain check for any chain, write `deployedAt` / `deployTxHash` only for Gnosis.
-- `proposals.ts`: `retrySafeDeployment` claims only rows with `primarySafeId: null` (it would deploy today's owners, at another address); `isOwnerChangeKind` includes `MATCH_OWNERS`; `createSafe` stores `foundingOwners` and `foundingThreshold`.
+- `proposals.ts`: `retrySafeDeployment` claims only rows with `primarySafeId: null` (it would deploy today's owners, at another address); `isOwnerChangeKind` includes `MATCH_OWNERS`; `createSafe` stores the setup (lc2's `setupOwners` / `setupThreshold`).
 - `loadSafeTransfers` gets a last argument `chainId = fund.tokenChainId`, used for every read.
 - `format.ts`: the new summary kind; low gas and native symbol by chain, with Gnosis output unchanged.
 
@@ -167,7 +165,7 @@ Check: rule 5; tests for config on both chains, both service variables and the r
 
 ## Piece celo-rules (sonnet)
 Files: `SS/activation-rule.ts`, `SS/activation-rule.test.ts` (both new). Throw only existing error codes (`invalid_state`), so it does not wait for celo-base.
-- `findFoundingSet`: sort rows by `addedAt`, then address. For each prefix k = 1..n and threshold 1..k, predict with the prefix sorted ascending (compare lower-case). At most 20 rows; more returns null.
+- Founding set: lc2's recorded setup, proven again on every use (`proveSafeAddress`); else `findSafeSetup` over the owner rows, else the deployment calldata; each accepted only if `safeAddressFor` (pinned proxy code) gives the address. A recorded setup that differs is `address_mismatch`.
 - `ownerTransitionCalls`: keep a local copy of the list in chain order. Swap removed for added owners pairwise (both sorted ascending, swap replaces in place), then either add the rest (new owner goes to the head, threshold unchanged) or remove the rest (threshold = min(current, count - 1)), then `changeThreshold` if it still differs. Deterministic: the same input gives the same calldata whatever the order of `to.owners`.
 - `activationPhase`, first match wins: active, deploying, blocked, stale, no_gas, failed, collecting (a row exists), ready.
 

@@ -18,6 +18,8 @@ import type { MemberOption } from "./owners-card";
 export type NewOwner = {
   mode: "member" | "external";
   memberUserId: string;
+  // The picked member's signer address as shown here; sent with the user id.
+  memberSignerAddress: string;
   address: string;
   label: string;
   holder: HolderDraft;
@@ -26,6 +28,7 @@ export type NewOwner = {
 export const emptyNewOwner = (mode: NewOwner["mode"]): NewOwner => ({
   mode,
   memberUserId: "",
+  memberSignerAddress: "",
   address: "",
   label: "",
   holder: EMPTY_HOLDER,
@@ -33,7 +36,7 @@ export const emptyNewOwner = (mode: NewOwner["mode"]): NewOwner => ({
 
 /** The owner fields of the ADD_OWNER / SWAP_OWNER change. */
 export function newOwnerChange(v: NewOwner) {
-  if (v.mode === "member") return { memberUserId: v.memberUserId };
+  if (v.mode === "member") return { memberUserId: v.memberUserId, memberSignerAddress: v.memberSignerAddress };
   return {
     address: v.address,
     label: v.label.trim() === "" ? undefined : v.label,
@@ -43,7 +46,7 @@ export function newOwnerChange(v: NewOwner) {
 }
 
 export function newOwnerReady(v: NewOwner): boolean {
-  if (v.mode === "member") return v.memberUserId !== "";
+  if (v.mode === "member") return v.memberUserId !== "" && v.memberSignerAddress !== "";
   return v.address.trim() !== "" && holderOf(v.holder) !== undefined && v.holder.acknowledged;
 }
 
@@ -104,7 +107,13 @@ export function NewOwnerFields({
           <select
             id={`${id}-member`}
             value={value.memberUserId}
-            onChange={(e) => onChange({ ...value, memberUserId: e.target.value })}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                memberUserId: e.target.value,
+                memberSignerAddress: options.find((m) => m.userId === e.target.value)?.passkeyAddress ?? "",
+              })
+            }
             className={SELECT_CLASS}
             disabled={disabled}
           >

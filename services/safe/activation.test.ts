@@ -69,6 +69,7 @@ const chain = vi.hoisted(() => ({
   // storage proof (eth_getProof)
   storageDirty: false, // something ran in the Safe since setup (its storage root is not the setup's)
   noProof: false, // the node does not answer eth_getProof
+  badFactory: false, // the Celo factory answers other proxy creation code
 }));
 
 vi.mock("@/services/safe/relayer", async (importOriginal) => {
@@ -130,7 +131,9 @@ vi.mock("@/services/safe/activation-relayer", async (importOriginal) => {
   };
   return {
     ...real,
-    proxyCreationCode: vi.fn(async () => CODE),
+    assertProxyFactoryCode: vi.fn(async () => {
+      if (chain.badFactory) throw new SafeErrorForMock("config", "The proxy factory on chain 42220 returns unexpected creation code");
+    }),
     readFoundingCalldata: vi.fn(async () => null),
     readActivationChainState: vi.fn(async () => {
       if (chain.stateReadFails) throw new SafeErrorForMock("relayer_failed", "Celo read failed");
@@ -216,7 +219,6 @@ import {
 import {
   activationBatchRequest,
   codeKind,
-  predictFoundingAddress,
   SAFE_L2_EVENTS,
   type ActivationBatch,
 } from "./activation-relayer";
@@ -225,13 +227,13 @@ import { SAFE_ABI } from "./abi";
 import { decideSigning } from "@/components/safe-signing/decide";
 import { passkeyVerifiersFor, safeContractsFor } from "./config";
 import { derivePasskeySignerAddress } from "./signer-address";
+import { safeAddressFor } from "./safe-address";
 import { SENTINEL_OWNERS, buildSafeTx, decodeMultiSendCallOnly, safeTxFromRow } from "./safe-tx";
 import { SafeError, type SafeTx } from "./types";
 
 type Batch = ActivationBatch;
 class SafeErrorForMock extends SafeError {}
 
-const CODE = "0x6080604052348015600f57600080fd5b50" as Hex;
 const SALT = "123456789";
 const FUND = "fund-1";
 const OTHER_FUND = "fund-2";
@@ -404,16 +406,11 @@ const S4 = privateKeyToAccount(keyU4).address;
 let primaryAddress: Address;
 
 function gnosisRow(id: string, salt: string, founding: string[], threshold: number, storeFounding = true) {
-  const address = predictFoundingAddress({
-    chainId: 100,
-    founding: { owners: founding as Address[], threshold },
-    saltNonce: BigInt(salt),
-    proxyCreationCode: CODE,
-  });
+  const address = safeAddressFor({ chainId: 100, saltNonce: BigInt(salt), owners: founding, threshold });
   db.fundSafe.push({
     id, fundId: FUND, name: "Main", chainId: 100, saltNonce: salt, address, threshold,
     status: "ACTIVE", deployTxHash: null, errorMessage: null, configWarning: null, primarySafeId: null,
-    foundingOwners: storeFounding ? founding : [], foundingThreshold: storeFounding ? threshold : null,
+    setupOwners: storeFounding ? founding : [], setupThreshold: storeFounding ? threshold : null,
     activationBroadcasts: 0, archivedAt: null, createdAt: new Date(), updatedAt: new Date(),
   });
   return address;
@@ -446,6 +443,7 @@ function seed(a: { founding: string[]; foundingThreshold: number; storeFounding?
     readsFailOnceMined: false,
     storageDirty: false,
     noProof: false,
+    badFactory: false,
   });
   clearCeloVerdictCache();
   alerts.sent.length = 0;
@@ -537,6 +535,28 @@ describe("one click (signers never changed)", () => {
     expect(primaryRow().activationBroadcasts).toBe(1);
     expect(db.fundSafeOwner.filter((o) => o.safeId === row.id).map((o) => o.kind)).toEqual(["PASSKEY", "PASSKEY", "PASSKEY"]);
     expect(activationTx()).toBeUndefined();
+  });
+
+  it("a later match at nonce 0 on a one-click Safe is not taken for the activation's update", async () => {
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    expect(celoRow()!.status).toBe("ACTIVE");
+    const before = await view();
+    // "Match Celo to Gnosis" proposed later: nothing ran on Celo, so nonce 0.
+    db.fundSafeTransaction.push({
+      id: "match-1", safeId: celoRow()!.id, kind: "MATCH_OWNERS", nonce: 0, status: "PENDING",
+      safeTxHash: keccak256(toHex("match-1")), to: primaryAddress, value: "0", data: "0x", operation: 0, txHash: null,
+      summary: { kind: "MATCH_OWNERS", added: [], removed: [], threshold: 1, previousThreshold: 2, purpose: "match" },
+      createdAt: new Date(),
+    });
+    // A founder signed the match: not an approval of the activation.
+    db.fundSafeSignature.push({
+      id: "sig-m", transactionId: "match-1", ownerAddress: P1, signature: "0x01", source: "PASSKEY", passkeyId: "pk1",
+      userId: "u1", signedAt: new Date(),
+    });
+    expect(await view()).toEqual(before);
+    expect(await deployActivation({ fundId: FUND, safeId: "g1" })).toEqual({ outcome: "active" });
+    await expect(cancelActivation({ fundId: FUND, safeId: "g1" })).rejects.toThrow();
+    expect(db.fundSafeTransaction.find((t) => t.id === "match-1")).toMatchObject({ status: "PENDING", txHash: null });
   });
 
   it("reuses a row left ACTIVATING by an interrupted start instead of a second one", async () => {
@@ -1250,15 +1270,35 @@ describe("founding set", () => {
     seed({ founding: [P1, P2], foundingThreshold: 1, storeFounding: false });
     changeGnosis([P3, P1, P2].map(String), 1);
     await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
-    expect(db.fundSafe.find((s) => s.id === "g1")!.foundingOwners).toEqual(asc([P1, P2]));
+    // Recorded in lc2's setup columns; the Celo row gets the same setup, so its own address is proven too.
+    expect(primaryRow()).toMatchObject({ setupOwners: asc([P1, P2]), setupThreshold: 1 });
+    expect(celoRow()).toMatchObject({ setupOwners: asc([P1, P2]), setupThreshold: 1, saltNonce: SALT });
+    const { proveSafeAddress } = await import("./safe-address");
+    expect(proveSafeAddress(celoRow() as never)).toBe("proven");
   });
 
-  it("a stored set that does not give the address is not used", async () => {
+  it("a recorded setup that does not give the address blocks the activation (address_mismatch)", async () => {
     seed({ founding: [P1, P2], foundingThreshold: 1 });
-    db.fundSafe.find((s) => s.id === "g1")!.foundingOwners = asc([P1, P3]);
+    primaryRow().setupOwners = asc([P1, P3]);
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "address_mismatch" });
+    const view = await getActivationView({ fundId: FUND, safeId: "g1", userId: "u1" });
+    expect(view.blockReason).toBe("founding_unknown");
+    expect(view.error).toBeTruthy();
+    expect(celoRow()).toBeUndefined();
+  });
+
+  it("no setup recorded and none found: founding_unknown", async () => {
+    seed({ founding: [P1, P2], foundingThreshold: 1, storeFounding: false });
     db.fundSafeOwner.length = 0;
     await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "founding_unknown" });
-    expect((await getActivationView({ fundId: FUND, safeId: "g1", userId: "u1" })).blockReason).toBe("founding_unknown");
+  });
+
+  it("a Celo factory answering other proxy code is refused before anything is created or sent", async () => {
+    seed({ founding: [P1, P2], foundingThreshold: 1 });
+    chain.badFactory = true;
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "config" });
+    expect(celoRow()).toBeUndefined();
+    expect(chain.sends).toHaveLength(0);
   });
 
   it("a foreign or Celo safeId is not found", async () => {

@@ -400,7 +400,10 @@
         "pendingTitle": "Wacht op handtekeningen",
         "pendingEmpty": "Op dit moment niets te tekenen.",
         "configWarningTitle": "Niet-standaard configuratie",
-        "configWarningBody": "Dit is geen standaard Safe 1.4.1 meer: {drift}. Een module kan uitvoeren zonder handtekeningen en een guard kan transacties blokkeren of filteren. La Caisse voert niets uit tot dit in Safe'{Wallet}' is hersteld."
+        "configWarningBody": "Dit is geen standaard Safe 1.4.1 meer: {drift}. Een module kan uitvoeren zonder handtekeningen en een guard kan transacties blokkeren of filteren. La Caisse voert niets uit tot dit in Safe'{Wallet}' is hersteld.",
+        "addressDiffersTitle": "Dit adres komt niet overeen met de aangemaakte Safe",
+        "addressDiffersBody": "Het opgeslagen adres van deze Safe is niet het adres dat de eigenaars en de drempel bij het aanmaken geven. Stort er niets op. Voorstellen, ondertekenen en uitvoeren zijn geblokkeerd. Controleer de Safe in Safe'{Wallet}' en neem contact op met het La Caisse-team.",
+        "addressUnproven": "La Caisse kon dit adres niet bevestigen: vergelijk het in Safe'{Wallet}' voordat je stort."
       },
       "tabs": {
         "transactions": "Transacties",
@@ -868,6 +871,7 @@
         "celo_off": "Celo is uitgeschakeld voor dit fonds (Instellingen → Token).",
         "celo_limit": "De limiet voor rekeningen op Celo of activeringspogingen is bereikt. Neem contact op met support.",
         "chains_differ": "De ondertekenaars op Gnosis en Celo zijn niet dezelfde. Stem Celo eerst af op Gnosis.",
+        "match_stale": "De ondertekenaars zijn gewijzigd sinds deze afstemming werd voorgesteld. Trek ze in en stem Celo opnieuw af op Gnosis.",
         "owner_change_open": "Er staat op Gnosis nog een wijziging van ondertekenaars open. Rond ze eerst af of trek ze in.",
         "founding_unknown": "De oorspronkelijke ondertekenaars van deze rekening zijn niet gevonden, dus ze kan niet op Celo worden geactiveerd. Neem contact op met support.",
         "founders_unavailable": "Te weinig oorspronkelijke ondertekenaars kunnen goedkeuren. Er is niets aangemaakt op Celo en er is geen geld verplaatst.",
@@ -909,7 +913,9 @@
         "rate_limited": "Limiet bereikt. Probeer het later opnieuw (het aantal nieuwe Safes per dag is beperkt).",
         "holderRequired": "Geef aan wie deze sleutel beheert.",
         "holderNameTooLong": "De naam is te lang (max. 80 tekens).",
-        "acknowledgeRequired": "Bevestig dat je het adres bij de beheerder hebt nagekeken."
+        "acknowledgeRequired": "Bevestig dat je het adres bij de beheerder hebt nagekeken.",
+        "address_mismatch": "Het adres van deze Safe komt niet overeen met de aangemaakte Safe. Er kan niets op worden voorgesteld, ondertekend of uitgevoerd.",
+        "owner_key_changed": "De ondertekensleutel van een teamlid is gewijzigd sinds je die controleerde. Controleer de eigenaars opnieuw."
       },
       "archived": {
         "title": "Gearchiveerde Safes",
@@ -1050,7 +1056,12 @@
           "to": "Naar",
           "value": "Waarde (wei)",
           "data": "Data",
-          "operation": "Operatie"
+          "operation": "Operatie",
+          "sold": "Verkoopt",
+          "minReceived": "Ontvangt minstens",
+          "orderReceiver": "Betaald aan",
+          "expires": "Geldig tot",
+          "orderDetails": "Order"
         },
         "mismatchTitle": "Deze transactie komt niet overeen met haar voorstel",
         "mismatchBody": "De ruwe velden doen iets anders dan het voorstel zegt ({reason}). Niemand kan ze ondertekenen en ze wordt niet uitgevoerd. Wijs ze af of trek ze in.",
@@ -1103,7 +1114,9 @@
           "hashExternal": "De hash van elke transactie kan ook in Safe'{Wallet}' worden vergeleken.",
           "hashNoExternal": "De voorstellen van deze Safe worden niet gepubliceerd in Safe'{Wallet}'. Om een hash te controleren, vul je de ruwe velden in een willekeurige Safe-hashtool in.",
           "externalOnly": "Transacties die alleen in Safe'{Wallet}' zijn aangemaakt, verschijnen hier niet."
-        }
+        },
+        "thisSafe": "Deze Safe",
+        "orderUnknown": "La Caisse heeft geen gegevens van deze order. Onderteken niet."
       }
     },
     "team": {
@@ -2861,7 +2874,8 @@
             "tooMany": "Je kunt maximaal {max} eigen tokens toevoegen.",
             "notFound": "Deze token staat niet meer in de lijst.",
             "addressChecksum": "Het adres bevat een verkeerde hoofdletter (controlesom). Controleer het of plak het in kleine letters.",
-            "symbolCollides": "Het symbool \"{symbol}\" is al dat van het fondstoken of van een ingebouwd token; dat zou verwarrend zijn."
+            "symbolCollides": "Het symbool \"{symbol}\" is al dat van het fondstoken of van een ingebouwd token; dat zou verwarrend zijn.",
+            "tooManyDecimals": "Deze token gebruikt meer dan {max} decimalen. La Caisse kan de bedragen niet controleren, dus hij kan niet worden toegevoegd."
           }
         }
       },

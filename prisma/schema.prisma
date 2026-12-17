@@ -1023,6 +1023,12 @@ model FundSafe {
   // before deployment and confirmed from the ProxyCreation event.
   saltNonce String
   address   String
+  // The setup the Safe was created with: owners in deployment order (ascending
+  // address) and threshold. With saltNonce and the pinned proxy code they give
+  // `address` back offline (services/safe/safe-address.ts). Empty / null for
+  // Safes created before it was recorded until sync finds it.
+  setupOwners    String[] @default([])
+  setupThreshold Int?
 
   threshold     Int // cached from chain (getThreshold), refreshed by sync
   status        FundSafeStatus @default(DEPLOYING)
@@ -1036,10 +1042,8 @@ model FundSafe {
   // The same account on a second chain is a second row: the Celo row points
   // at its Gnosis row (set on the Celo row only) and shares its address.
   primarySafeId String?
-  // The signer set the address was derived from (ascending, checksummed), kept
-  // on the Gnosis row; [] = not known yet.
-  foundingOwners       String[] @default([])
-  foundingThreshold    Int?
+  // The founding set a Celo activation needs is setupOwners / setupThreshold
+  // above (a Celo row gets its Gnosis row's).
   activationBroadcasts Int      @default(0) // relayer sends spent activating this row
 
   createdById  String?   @db.Uuid

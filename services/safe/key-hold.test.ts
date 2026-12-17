@@ -9,6 +9,7 @@ vi.mock("@/services/db/prisma", async () => ({
 import { activationFake } from "./activation-fake-prisma";
 import { serverKeysHeldForCelo } from "./key-hold";
 import { retireServerKeys } from "./migration";
+import { safeAddressFor } from "./safe-address";
 
 // Rule d: a founding server key is kept while Celo is on, it founded an
 // active unarchived Gnosis Safe of the fund, and that Safe is not active on
@@ -25,7 +26,9 @@ function seed() {
   db.fund.push({ id: FUND, celoEnabledAt: new Date() }, { id: "fund-2", celoEnabledAt: new Date() });
   db.fundSafe.push({
     id: "g1", fundId: FUND, chainId: 100, primarySafeId: null, status: "ACTIVE", archivedAt: null,
-    foundingOwners: [K1, PK], foundingThreshold: 1,
+    // The recorded setup (lc2's columns), proving the address.
+    saltNonce: "1", address: safeAddressFor({ chainId: 100, saltNonce: BigInt(1), owners: [K1, PK], threshold: 1 }),
+    setupOwners: [K1, PK], setupThreshold: 1,
   });
   // K1 was swapped off (migration), K2 retired and unlisted, a key of another fund.
   db.fundSigner.push(
@@ -69,7 +72,14 @@ describe("server keys held for Celo", () => {
   });
 
   it("with no known founding set, holds every server key that ever owned the Safe", async () => {
-    db.fundSafe.find((s) => s.id === "g1")!.foundingOwners = [];
+    db.fundSafe.find((s) => s.id === "g1")!.setupOwners = [];
+    db.fundSafe.find((s) => s.id === "g1")!.setupThreshold = null;
+    db.fundSafeOwner.push({ id: "o3", safeId: "g1", address: K2, kind: "MEMBER", signerId: "s2", removedAt: new Date(), addedAt: new Date() });
+    expect(await serverKeysHeldForCelo(FUND)).toEqual(new Set(["s1", "s2"]));
+  });
+
+  it("a recorded setup that does not give the address is not trusted: every former owner is held", async () => {
+    db.fundSafe.find((s) => s.id === "g1")!.setupOwners = [PK]; // K1 left out: the address says otherwise
     db.fundSafeOwner.push({ id: "o3", safeId: "g1", address: K2, kind: "MEMBER", signerId: "s2", removedAt: new Date(), addedAt: new Date() });
     expect(await serverKeysHeldForCelo(FUND)).toEqual(new Set(["s1", "s2"]));
   });

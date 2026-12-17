@@ -112,6 +112,9 @@ export type SafeTxSummary =
       removed: { address: Address; label: string | null }[];
       threshold: number; // threshold after the change
       previousThreshold: number;
+      // "match Celo to Gnosis" on an active Celo Safe (any nonce); absent on
+      // the activation's own update (nonce 0 only). verify/check.ts matchOwners.
+      purpose?: "match";
     };
 
 // Why an owner row should be swapped for the member's current passkey
@@ -146,6 +149,7 @@ export type SafeErrorCode =
   | "celo_off" // the fund has not switched Celo on
   | "celo_limit" // the per-fund cap on Celo accounts or activation sends
   | "chains_differ" // paired change refused: signer sets differ between chains
+  | "match_stale" // a match proposed before the signers changed again: withdraw it and match again
   | "owner_change_open" // a signer change is still open on Gnosis
   | "founding_unknown" // the signer set the address came from can't be found
   | "founders_unavailable" // too few founding signers can still approve
@@ -154,6 +158,8 @@ export type SafeErrorCode =
   | "celo_address_taken" // the founding signers already used this address on Celo
   | "tx_mismatch" // the stored fields do not decode to what the proposal says (services/safe/verify)
   | "signer_mismatch" // a passkey signer row does not match its derived address / pinned verifiers
+  | "owner_key_changed" // a team member's active signing key is not the one the form showed
+  | "address_mismatch" // the Safe's address is not the one its recorded setup gives (safe-address.ts)
   | "owner_refused" // the new owner is not allowed (e.g. a contract or the Safe itself)
   | "recipient_refused" // the recipient is not allowed (e.g. the Safe itself)
   | "replace_below_quorum" // replacing a key would leave a Safe below its threshold: acknowledgement needed

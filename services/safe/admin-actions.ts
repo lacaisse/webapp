@@ -25,10 +25,12 @@ import type {
   SignActionResult,
   WithdrawActionResult,
 } from "./action-types";
+import { CELO_CHAIN_ID } from "./config";
 import { activePasskeySignersByUser, checkPasskeySigner } from "./passkey-signers";
 import {
   archiveSafe,
   createSafe,
+  proposeMatchOwners,
   proposeOwnerChange,
   proposeRejection,
   proposeTokenTransfer,
@@ -37,6 +39,7 @@ import {
   retrySafeDeployment,
   signTransaction,
   unarchiveSafe,
+  withdrawNeedsStepUpFor,
   withdrawProposal,
 } from "./proposals";
 import {
@@ -183,8 +186,9 @@ export async function unarchiveSafeAction(input: { safeId: string }): Promise<Sa
   }
 }
 
-// Withdrawing deletes a proposal nobody executed (only the proposer or a fund
-// OWNER may); it moves no money and grants nothing, so no step-up.
+// Withdrawing deletes a proposal nobody executed. The proposer may always;
+// an owner of the Safe, or a fund OWNER while nobody else signed, after a
+// recent sign-in (services/safe/withdraw-rule.ts).
 export async function withdrawProposalAction(input: {
   safeId: string;
   transactionId: string;
@@ -196,15 +200,33 @@ export async function withdrawProposalAction(input: {
   if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
 
   try {
-    const res = await withdrawProposal({
+    const who = {
       fundId: fund.id,
       safeId: parsed.data.safeId,
       transactionId: parsed.data.transactionId,
       userId: user.id,
       isFundOwner: membership.role === "OWNER",
-    });
-    revalidateSafe(parsed.data.safeId);
-    return { ok: true, mirrored: res.mirrored };
+    };
+    // Asked once, before anything is withdrawn: for a pair, when any side
+    // still open needs it.
+    if (await withdrawNeedsStepUpFor(who)) {
+      const stepUp = await requireStepUp(t);
+      if (stepUp) return stepUp;
+    }
+    const res = await withdrawProposal(who);
+    revalidateSafe(parsed.data.safeId, res.sides);
+    return {
+      ok: true,
+      mirrored: res.mirrored,
+      ...(res.sides
+        ? {
+            sides: res.sides.map(({ code, ...side }) => ({
+              ...side,
+              error: code ? t(`fund.safes.errors.${code}` as never) : null,
+            })),
+          }
+        : {}),
+    };
   } catch (e) {
     return { error: errorFor(t, e, "withdraw") };
   }
@@ -219,12 +241,22 @@ export async function proposeTransferAction(
   const parsed = ProposeTransferSchema.safeParse(input);
   if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
   const { token } = parsed.data;
+  // The Safe's own chain decides what it can send (a Celo Safe: CELO and the
+  // fund's Celo tokens, never the fund token). The core checks it again.
+  const safe = await prisma.fundSafe.findFirst({
+    where: { id: parsed.data.safeId, fundId: fund.id, archivedAt: null },
+    select: { chainId: true },
+  });
+  if (!safe) return { error: t("fund.safes.errors.not_found" as never) };
+  if (token === "fund" && safe.chainId !== fund.tokenChainId) {
+    return { error: t("fund.safes.errors.unsupported_chain" as never) };
+  }
   if (token === "fund") {
     // TokenOperation.amount is Decimal(12,2) (fund-token ledger only).
     if ((parsed.data.amount.split(".")[1] ?? "").length > 2) {
       return { error: t("fund.safes.errors.amountInvalid" as never) };
     }
-  } else if (!(await getDisplayTokens(fund)).some((tok) => tok.key === token)) {
+  } else if (!(await getDisplayTokens(fund, safe.chainId)).some((tok) => tok.key === token)) {
     // Built-ins the fund toggled on, or one of its registered custom tokens
     // (the core re-checks the latter against FundDisplayToken).
     return { error: t("fund.safes.errors.tokenNotEnabled" as never) };
@@ -269,8 +301,8 @@ export async function proposeOwnerChangeAction(
       userId: user.id,
       input: parsed.data,
     });
-    revalidateSafe(parsed.data.safeId);
-    return proposed(res);
+    revalidateSafe(parsed.data.safeId, res.pair);
+    return proposed(res, t);
   } catch (e) {
     revalidateSafe(parsed.data.safeId);
     return { error: errorFor(t, e, "propose owner change") };
@@ -297,8 +329,8 @@ export async function proposeRejectionAction(input: {
       userId: user.id,
       transactionId: parsed.data.transactionId,
     });
-    revalidateSafe(parsed.data.safeId);
-    return proposed(res);
+    revalidateSafe(parsed.data.safeId, res.pair);
+    return proposed(res, t);
   } catch (e) {
     revalidateSafe(parsed.data.safeId);
     return { error: errorFor(t, e, "propose rejection") };
@@ -380,8 +412,22 @@ export async function syncSafeAction(input: { safeId: string }): Promise<SafeAct
 // changes who controls the Celo Safe, so step-up as for owner changes.
 export async function matchOwnersAction(input: { safeId: string }): Promise<ProposeActionResult> {
   const t = await getTranslations();
-  void input;
-  return { error: t("fund.safes.errors.unknown" as never) };
+  const { fund, user } = await requireFundRole("ADMIN");
+
+  const parsed = SafeIdSchema.safeParse(input);
+  if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
+
+  const stepUp = await requireStepUp(t);
+  if (stepUp) return stepUp;
+
+  try {
+    const res = await proposeMatchOwners({ fund, safeId: parsed.data.safeId, userId: user.id });
+    revalidateSafe(parsed.data.safeId, res.pair);
+    return proposed(res, t);
+  } catch (e) {
+    revalidateSafe(parsed.data.safeId);
+    return { error: errorFor(t, e, "match owners") };
+  }
 }
 
 // Load-more for the Safe page's on-chain history (Transactions tab). The Safe
@@ -400,15 +446,17 @@ export async function getSafeTransfersAction(input: {
 
   const safe = await prisma.fundSafe.findFirst({
     where: { id: parsed.data.safeId, fundId: fund.id },
-    select: { address: true, chainId: true },
+    select: { address: true, chainId: true, primarySafeId: true },
   });
   if (!safe) return { error: t("fund.safes.errors.not_found" as never) };
-  if (safe.chainId !== fund.tokenChainId) {
+  // The fund token's chain, or the Celo Safe of one of the fund's accounts.
+  const celoSide = safe.chainId === CELO_CHAIN_ID && Boolean(safe.primarySafeId);
+  if (safe.chainId !== fund.tokenChainId && !celoSide) {
     return { ok: true, transfers: [], nextCursor: null };
   }
 
   try {
-    const page = await loadSafeTransfers(fund.id, fund, safe.address, cursor);
+    const page = await loadSafeTransfers(fund.id, fund, safe.address, cursor, safe.chainId);
     return { ok: true, ...page };
   } catch (e) {
     console.error("[safe] transfers failed", parsed.data.safeId, e);

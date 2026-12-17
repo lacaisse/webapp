@@ -22,8 +22,6 @@ ALTER TABLE "FundPasskeySigner" ADD COLUMN     "lostAt" TIMESTAMP(3);
 
 -- AlterTable
 ALTER TABLE "FundSafe" ADD COLUMN     "activationBroadcasts" INTEGER NOT NULL DEFAULT 0,
-ADD COLUMN     "foundingOwners" TEXT[] DEFAULT ARRAY[]::TEXT[],
-ADD COLUMN     "foundingThreshold" INTEGER,
 ADD COLUMN     "primarySafeId" TEXT;
 
 -- AlterTable
