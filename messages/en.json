@@ -904,7 +904,6 @@
         "celo_off": "Celo is turned off for this fund (Settings → Token).",
         "celo_limit": "The limit for Celo accounts or activation attempts has been reached. Contact support.",
         "chains_differ": "The signers are not the same on Gnosis and Celo. Match Celo to Gnosis first.",
-        "pair_required": "This signer change is on Gnosis only, but the account is now active on Celo too, where signer changes go on both networks together. Withdraw or reject it, then propose it again.",
         "match_stale": "The signers changed since this match was proposed. Withdraw it and match Celo to Gnosis again.",
         "owner_change_open": "A signer change is still open on Gnosis. Finish or withdraw it first.",
         "founding_unknown": "The original signers of this account could not be found, so it cannot be activated on Celo. Contact support.",

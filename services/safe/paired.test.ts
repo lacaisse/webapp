@@ -422,7 +422,7 @@ describe("paired signer changes", () => {
     const res = await change({ kind: "CHANGE_THRESHOLD", threshold: 3 });
     db.fundSafe.find((s) => s.id === C)!.status = "ACTIVE";
     await expect(signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-b" })).rejects.toMatchObject({
-      code: "pair_required",
+      code: "chains_differ",
     });
     db.fundSafeSignature.push({ id: "sig-b", transactionId: res.transactionId, ownerAddress: B, signature: sigFor("b1"), source: "LACAISSE" });
     expect(await tryExecute({ fundId: FUND.id, transactionId: res.transactionId })).toMatchObject({

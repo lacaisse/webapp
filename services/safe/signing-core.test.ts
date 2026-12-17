@@ -207,8 +207,8 @@ describe("prepareSigning", () => {
     const { SafeError } = await import("@/services/safe/types");
     proposals.requireMatchCurrent.mockRejectedValueOnce(new SafeError("match_stale", "Gnosis's signers changed since"));
     expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("match_stale");
-    proposals.requireNotLoneOwnerChange.mockRejectedValueOnce(new SafeError("pair_required", "one chain only"));
-    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("pair_required");
+    proposals.requireNotLoneOwnerChange.mockRejectedValueOnce(new SafeError("chains_differ", "one chain only"));
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1" }))).toBe("chains_differ");
     // Both get the loaded row (kind, summary, pairId, the Safe with primarySafeId).
     expect(proposals.requireMatchCurrent).toHaveBeenCalledWith("fund1", expect.objectContaining({ id: "tx1" }));
     expect(proposals.requireNotLoneOwnerChange).toHaveBeenCalledWith("fund1", expect.objectContaining({ id: "tx1" }));

@@ -150,7 +150,6 @@ export type SafeErrorCode =
   | "celo_off" // the fund has not switched Celo on
   | "celo_limit" // the per-fund cap on Celo accounts or activation sends
   | "chains_differ" // paired change refused: signer sets differ between chains
-  | "pair_required" // a signer change on Gnosis alone, now that the account is active on Celo too
   | "match_stale" // a match proposed before the signers changed again: withdraw it and match again
   | "owner_change_open" // a signer change is still open on Gnosis
   | "founding_unknown" // the signer set the address came from can't be found

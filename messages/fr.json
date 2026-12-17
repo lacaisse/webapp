@@ -904,7 +904,6 @@
         "celo_off": "Celo est désactivé pour cette caisse (Paramètres → Jeton).",
         "celo_limit": "La limite de comptes sur Celo ou de tentatives d'activation est atteinte. Contactez le support.",
         "chains_differ": "Les signataires ne sont pas les mêmes sur Gnosis et sur Celo. Alignez d'abord Celo sur Gnosis.",
-        "pair_required": "Ce changement de signataires ne porte que sur Gnosis, mais le compte est désormais actif aussi sur Celo, où les changements de signataires se font sur les deux réseaux ensemble. Retirez-le ou rejetez-le, puis proposez-le à nouveau.",
         "match_stale": "Les signataires ont changé depuis que cet alignement a été proposé. Retirez-le et alignez à nouveau Celo sur Gnosis.",
         "owner_change_open": "Un changement de signataires est encore ouvert sur Gnosis. Terminez-le ou retirez-le d'abord.",
         "founding_unknown": "Les signataires d'origine de ce compte sont introuvables : il ne peut pas être activé sur Celo. Contactez le support.",
