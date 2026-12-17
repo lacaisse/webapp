@@ -40,7 +40,7 @@ is "one click" and needs no approval.
 ## Activation
 
 An ADMIN, with step-up, chooses "Activate on Celo" on a Gnosis account
-(`startActivationAction`). Celo must be on for the fund, and the Gnosis account ACTIVE, not
+(`startActivationAction`). Celo must be on for the fund (Settings, token tab; offered only when the fund token is on Gnosis), and the Gnosis account ACTIVE, not
 archived, with no configuration warning.
 
 1. The server finds the founding setup (`resolveFounding`: the recorded one, proven again, else a

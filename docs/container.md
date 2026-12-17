@@ -106,7 +106,7 @@ Safe accounts can also exist on Celo ([safe-celo.md](./safe-celo.md)). Release s
    allows (activation reads the Safe's history and halves its range on a refusal, 400 requests at
    most) and `eth_getProof` (without it the proof falls back to the logs alone).
 2. **Relayer gas**: send about 5 CELO to the relayer address shown on the Accounts page (the
-   "relayer" details). An activation needs gas x price x 1.5 in the relayer, and each Celo
+   "relayer" details; its balance there is the token chain's, so check Celo on celoscan.io). An activation needs gas x price x 1.5 in the relayer, and each Celo
    execution the same; the Celo account page warns under 1 CELO.
 3. **Migrations, then deploy, then the same UPDATE again.** The old version keeps writing
    `FundDisplayToken` rows until it is replaced, with the default chain. After the deploy run once more,
