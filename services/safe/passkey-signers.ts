@@ -314,11 +314,13 @@ export async function passkeyForSafe(a: {
 // Replacement and quorum
 // ---------------------------------------------------------------------------
 
-export type QuorumRisk = { safeId: string; name: string; threshold: number; usableAfter: number };
+// `address`: the Safe's address, for pages that show no names (the signing host).
+export type QuorumRisk = { safeId: string; name: string; address?: string; threshold: number; usableAfter: number };
 
 export type QuorumSafeShape = {
   id: string;
   name: string;
+  address?: string;
   threshold: number;
   owners: {
     kind: "MEMBER" | "PASSKEY" | "EXTERNAL";
@@ -354,7 +356,13 @@ export function quorumRisksFor(
       }
     }
     if (usable < s.threshold) {
-      out.push({ safeId: s.id, name: s.name, threshold: s.threshold, usableAfter: usable });
+      out.push({
+        safeId: s.id,
+        name: s.name,
+        ...(s.address ? { address: s.address } : {}),
+        threshold: s.threshold,
+        usableAfter: usable,
+      });
     }
   }
   return out;
@@ -371,6 +379,7 @@ async function quorumRisksIn(db: Db, fundId: string, userId: string): Promise<Qu
     select: {
       id: true,
       name: true,
+      address: true,
       threshold: true,
       owners: {
         where: { removedAt: null },
@@ -391,6 +400,7 @@ async function quorumRisksIn(db: Db, fundId: string, userId: string): Promise<Qu
     safes.map((s) => ({
       id: s.id,
       name: s.name,
+      address: s.address,
       threshold: s.threshold,
       owners: s.owners.map((o) => ({
         kind: o.kind,

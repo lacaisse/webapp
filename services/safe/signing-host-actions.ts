@@ -10,11 +10,13 @@ import { errorFor, requireStepUp } from "./action-helpers";
 import type {
   HostKeyFinishResult,
   HostKeyStartResult,
+  HostKeyDeployResult,
   HostPrepareSigningResult,
   HostQuorumRisksResult,
   HostSignResult,
 } from "./action-types";
 import {
+  deployKeySigner,
   finishKeyRegistration,
   keyReplacementRisks,
   prepareSigning,
@@ -168,5 +170,21 @@ export async function hostKeyReplacementRisksAction(input: { fundId: string }): 
     return { ok: true, risks: await keyReplacementRisks({ userId: c.userId, fundId }) };
   } catch (e) {
     return failure(t, e, "signing host key risks");
+  }
+}
+
+/** Deploy the signer contract of the user's key for `fundId` again, after a failed deployment. */
+export async function deployHostSigningKeyAction(input: { fundId: string }): Promise<HostKeyDeployResult> {
+  const t = await getTranslations();
+  const c = await caller(t);
+  if ("error" in c) return c;
+  const fundId = id(input?.fundId);
+  if (!fundId) return { error: t("fund.safes.errors.not_found" as never), code: "not_found" };
+  const stepUp = await requireStepUp(t);
+  if (stepUp) return stepUp;
+  try {
+    return { ok: true, ...(await deployKeySigner({ userId: c.userId, fundId })) };
+  } catch (e) {
+    return failure(t, e, "signing host key deploy");
   }
 }
