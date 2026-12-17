@@ -202,17 +202,19 @@ Files, new: `SS/activation.ts`, `SS/activation-relayer.ts`, `SS/activation-actio
 Check: unit tests for each branch: two approvals at once broadcast once, stale, front-run, lost receipt, no gas, another fund's or user's passkey, held and released key. `activation.sim.test.ts` runs only with `CELO_SIM=1`: the real builders with fresh P-256 keys against `forno.celo.org` by `eth_call` (as in `/tmp/lc3-sim/main.mjs`): one change, several, proxy already there, wrong signature.
 
 ## Piece celo-pairs (opus)
-Files: `SS/proposals.ts`, new `SS/paired.ts`, `SS/admin-actions.ts`, `SS/action-types.ts`, `SS/action-helpers.ts`, `SS/schemas.ts`, `SS/sync.ts`, `SS/test-fake-prisma.ts` and tests.
+Files: `SS/proposals.ts`, new `SS/paired.ts`, `SS/admin-actions.ts`, `SS/action-types.ts`, `SS/action-helpers.ts`, `SS/schemas.ts`, `SS/sync.ts`, `SS/verify/check.ts`, `SS/test-fake-prisma.ts` and tests.
+Builds on lc2's hardening (merged in lc3-celo-integrate): every side is checked by `services/safe/verify` like any proposal.
 - Split `propose` into prepare (checks, hash, server-key signature), insert and finish (mirror, `tryExecute`). Single proposals behave as before.
-- `proposeOwnerChange`: if the Safe has an ACTIVE partner row, resolve both from either id, require equal sets on chain, build each side from its own chain's owner order, insert both with one `pairId` in one database transaction, then finish each. The migration banner uses the same action, so its swaps become paired too.
-- Adding a passkey owner makes sure its signer exists on both chains before the insert.
+- `proposeOwnerChange` refuses a Celo row today (`primarySafeId` → `unsupported_chain`). Replace that guard with the pair: resolve both rows from either id, require equal sets on chain, build each side from its own chain's owner order, insert both with one `pairId` in one database transaction, then finish each. Each side is an ordinary owner kind with its own summary and passes `checkSafeTx` with `txContextFor({fundId, chainId: side.chainId})`. The migration banner uses the same action.
+- Adding a passkey owner: `checkPasskeySigner(row, chainId)` and `ensurePasskeySignerDeployed(row, chainId)` per chain (on Celo it does not write `deployedAt`). `requireAllowedExternalOwner` gets each side's chainId.
 - `proposeRejection` and `withdrawProposal` act on all sides still open. If the second side fails, report it per side and do not undo the first.
-- `matchOwnersAction`: step-up as for proposals; only when the sets differ and no pair is open; Celo only; target = Gnosis chain state, via `ownerTransitionCalls`; missing signer contracts first; `checkOwnerChange` applies.
-- `proposeTokenTransfer` on a Celo row: `native` (CELO) or `custom:` with `chainId` in the lookup; never the fund token; no token operation row. `getSafeTransfersAction` accepts a Celo row and passes its chain to `loadSafeTransfers(fundId, fund, safeAddress, cursor, chainId)`.
-- Generic sign, execute, retry, withdraw and reject refuse a row whose Safe is not ACTIVE (protects the activation transaction).
-- Renaming, archiving and unarchiving a Gnosis row does the same to its Celo row. Archiving checks value on both chains, deletes an ACTIVATING row and is refused while DEPLOYING. A Celo row cannot be archived alone.
+- `matchOwnersAction`: Celo only, step-up, only when the sets differ and no pair is open; target = Gnosis chain state via `ownerTransitionCalls`; missing signer contracts first. The `MATCH_OWNERS` rule in `verify/check.ts` requires nonce 0 (the activation): allow any nonce for this action and keep the shape and summary checks.
+- Celo sends: `proposeTokenTransfer` now refuses `safe.chainId !== fund.tokenChainId`. Allow a Celo row for `native` (CELO, 18 decimals in `verify/chains.ts`) and `custom:` tokens; never the fund token. `txContextFor` already gives per-chain custom tokens and the fund token only on its own chain. No token operation row. `getSafeTransfersAction` accepts a Celo row and passes its chain to `loadSafeTransfers`.
+- Already done by lc2: generic sign, execute, retry, withdraw and reject refuse a Safe that is not ACTIVE. Only add a test with an ACTIVATING Celo row.
+- Renaming, archiving and unarchiving a Gnosis row does the same to its Celo row. Archiving checks CELO and tokens on Celo itself, because `safeHoldsValue` skips other chains. It deletes an ACTIVATING row and is refused while DEPLOYING. A Celo row cannot be archived alone.
+- Alerts: `proposed`, `signed` and `executed` per side as today. `sync.ts` already syncs ACTIVE Celo rows, so `owners_changed` comes per chain.
 
-Check: tests for both inserted or none, threshold 1 with a server key (nothing executes before both rows exist), different owner orders, a new change refused after half a pair, withdraw and reject of both and of one, match, cross-fund ids, Celo sends (CELO, a token, a Gnosis-only token refused).
+Check: tests for both inserted or none, threshold 1 with a server key (nothing executes before both rows exist), different owner orders, a new change refused after half a pair, withdraw and reject of both and of one, match at nonce > 0, cross-fund ids, Celo sends (CELO, a token, a Gnosis-only token refused), and tampered copies of each side refused by `checkSafeTx`.
 
 ## Piece celo-tokens (sonnet)
 Files: `services/token/{display-tokens,extra-tokens}.ts`, `ACC/extra-balances.ts`, `SS/transfers.ts`, `SS/holdings.ts`, `ACC/safes/data.ts`, new `services/fund/celo-settings-actions.ts` and schema file, `services/fund/settings-actions.ts` (existing custom token add and remove only: put `chainId: fund.tokenChainId` in their queries), tests.
@@ -242,17 +244,31 @@ Files: new `ACC/safes/[id]/celo-activation.tsx`, `celo-activation-signers.tsx`.
 Check: rule 5; a screenshot of every phase from fixtures on a temporary page (removed again).
 
 ## Piece celo-page (sonnet)
-Files: `ACC/safes/[id]/page.tsx`, new `ACC/safes/[id]/chain-switch.tsx` and `drift-warning.tsx`, `ACC/page.tsx`, `ACC/safes/[id]/transfer-dialog.tsx`.
-- Switch shown when Celo is on or the Safe has a Celo row. Gnosis is `/accounts/safes/<id>`; Celo is `/accounts/safes/<celoId>` when active, else `/accounts/safes/<id>?chain=celo` with the panel. The page of an unfinished Celo row redirects there.
-- On an active Celo row: balances of CELO and tokens, send, pending, history, owners, relayer state in CELO. No conversions, no migration banner, no fund token; rename and archive point to the Gnosis side. Opening either side also syncs the other, best effort.
+Files: `ACC/safes/[id]/page.tsx`, new `ACC/safes/[id]/chain-switch.tsx` and `drift-warning.tsx`, `ACC/page.tsx`, `ACC/safes/data.ts`, `ACC/safes/[id]/transfer-dialog.tsx`.
+- Switch shown when Celo is on or the Safe has a Celo row. Gnosis is `/accounts/safes/<id>`. Celo is `/accounts/safes/<celoId>` when active, else `/accounts/safes/<id>?chain=celo` with the panel. The page of an unfinished Celo row redirects there.
+- On an active Celo row: show CELO and tokens, send, pending, history, owners, and relayer state in CELO.
+  - `getSafes` and `getSafeBalance` read balances only on `fund.tokenChainId`, so add the Celo read (native plus `FundDisplayToken` with `chainId` 42220).
+  - Leave out conversions, the migration banner and the fund token. Rename and archive point to the Gnosis side.
+  - Opening either side syncs the other with `syncSafe`, best effort. The cron already syncs ACTIVE Celo rows.
+- Signing on a Celo row uses lc2's dialog as it is (`signTxActions`). It already names Celo and CELO.
 - Drift warning on both sides, with the match action on confirmation.
-- Accounts list: one row per account with a small "Celo" mark linking to it; archived links use the row's own chain.
-Check: rule 5; no change to what a fund without Celo sees.
+- Accounts list: `data.ts` already lists `primarySafeId: null` rows with `companions`. Show one row per account with a small "Celo" mark linking to it. Archived links use the row's own chain.
+- The activation already sends one notice, `safe_created` on the Celo row. The page adds none.
+
+Check: rule 5. Nothing changes for a fund without Celo.
 
 ## Piece celo-pair-ui (sonnet)
 Files: `ACC/safes/[id]/pending-tx-card.tsx`, `owners-card.tsx`, `history-list.tsx`, new `pair-sign.tsx`, `ACC/safes/passkey-hooks.tsx`.
-`<PairSign sides={...} />`: one row per chain with its own button and result; closing after one approval is allowed and the card then shows what is missing. Used after proposing a change and from "Sign". Reject and withdraw texts name both chains, with the warning when one is done. Pending cards take `pair?: PairSideView[]`; celo-page passes it from `getPairs`. Show `MATCH_OWNERS` in cards and history.
-Check: rule 5; single proposals look and work as before.
+- `<PairSign sides={...} />`: one row per chain, each with its own button and result.
+  - Each button opens lc2's `LazySignTxDialog` for that side's transaction (`signTxActions`, `shown` from that side's card).
+  - One ceremony per click: Safari allows WebAuthn only inside the gesture. Never call `assertSigningPasskey` directly.
+  - Closing after one approval is allowed; the card then shows what is missing.
+- Used after proposing a change (`useProposeAndSign` gives the first side) and from "Sign".
+- Reject and withdraw texts name both chains, with the warning when one side is done.
+- Pending cards take `pair?: PairSideView[]`; celo-page passes it from `getPairs`.
+- `MATCH_OWNERS` in cards and history: added, removed and threshold from the summary. The dialog's `TxFacts` already shows the owner calls. The activation panel already signs through the dialog (`prepareActivationSigningAction`).
+
+Check: rule 5. Single proposals look and work as before.
 
 **Bring together:** merge settings and panel first, then pair-ui, then page (it uses both). Rule 5, `npm run build`, then the walk-through below.
 
