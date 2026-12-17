@@ -21,6 +21,18 @@
 // Matching is exact on the decoded path: ids are plain [A-Za-z0-9_-], so a
 // path with percent-encoding, a backslash, a dot segment or a doubled slash
 // is refused rather than normalised. One trailing slash is tolerated.
+//
+// Server actions: a POST reaches only the pages above that have actions,
+// but the action id in it is not checked here. Next 16 runs any action of
+// the build: one that the page does not import is handed on internally to a
+// page that does, as a new request to the server's own origin, i.e. not to
+// this host. Next offers no supported way to limit the ids per host or path
+// (`serverActions.allowedOrigins` works per origin), and the internal hand-
+// off is marked only by an undocumented header, so a check built on it
+// would stop working unnoticed with a Next update. Not done. What holds
+// instead: cross-origin action posts are refused by Next, the signing host's
+// own actions check the host type, and a handed-on request runs without
+// this host's session cookie being issued back to it.
 
 import { isSigningPathId } from "./signing";
 

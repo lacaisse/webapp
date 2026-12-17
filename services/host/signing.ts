@@ -5,10 +5,15 @@
 // further below APP_DOMAIN, without port or path, and never the auth host or
 // a reserved infra name; anything else = off.
 //
-// When it is on, Safe signing passkeys are registered for it (rpId = this
-// host) and used only there: the WebAuthn origin the server expects comes
-// from here (`signingOrigin`), never from a request. proxy.ts serves only the
-// signing pages on it (services/host/signing-paths.ts).
+// When it is on, new Safe signing passkeys are registered for it (rpId =
+// this host) and the app accepts signatures and registrations only from it:
+// the WebAuthn origin the server expects comes from here (`signingOrigin`),
+// never from a request. proxy.ts serves only the signing pages on it
+// (services/host/signing-paths.ts). Only a key registered for this host is
+// bound to it by the browser; an older key (rpId = the apex) can still be
+// asked for by any page under the apex, and the signer contract checks
+// neither origin nor rpId, so such a key is out of reach of other hosts only
+// once it is replaced and the owner swap has executed.
 
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const HOSTNAME = new RegExp(`^${LABEL}(?:\\.${LABEL})*$`);

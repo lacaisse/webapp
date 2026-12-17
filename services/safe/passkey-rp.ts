@@ -36,8 +36,10 @@ export function isAllowedSigningRpId(rpId: string, appDomain: string): boolean {
 
 // ---------------------------------------------------------------------------
 // The signing host (services/host/signing.ts). While SIGNING_HOST is set, new
-// keys are registered for it and every key signs only there: old keys too,
-// whose rpID (the apex) is valid on that subdomain. Without it, everything
+// keys are registered for it and the app accepts signatures only there: old
+// keys too, whose rpID (the apex) is valid on that subdomain. This is the
+// app's rule; the browser enforces it only for keys registered for the
+// signing host (see services/host/signing.ts). Without it, everything
 // stays on the fund hosts, and a key recorded for a signing host cannot be
 // used anywhere until the host is back: it gets a clear refusal.
 // ---------------------------------------------------------------------------
