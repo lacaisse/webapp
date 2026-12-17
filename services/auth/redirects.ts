@@ -4,12 +4,15 @@ import { prisma } from "@/services/db/prisma";
 import { getApexUrl } from "@/services/fund/server";
 import { toCanonicalFundDomain } from "@/services/fund/host";
 import { AUTH_SUBDOMAIN } from "@/services/host/server";
+import { signingHost } from "@/services/host/signing";
 import { issueExchangeCode } from "./exchange";
 import { CUSTOM_DOMAIN_CONFIRM_PAGE } from "./stage-flags";
 
 // Validate a `return_to` URL submitted by the client before we redirect into
-// it. Allowed targets: the apex itself or any host registered as `Fund.domain`
-// (a free `<sub>.<APP_DOMAIN>` subdomain or a paid custom domain). The auth
+// it. Allowed targets: the apex itself, any host registered as `Fund.domain`
+// (a free `<sub>.<APP_DOMAIN>` subdomain or a paid custom domain) and, while
+// SIGNING_HOST is set, the signing host with its path (`/t/...`, `/key/...`;
+// the exchange route keeps only a same-origin path). The auth
 // host is never a valid target — it's the source of every redirect, never the
 // destination.
 
@@ -57,6 +60,11 @@ export async function assertReturnToAllowed(
   const path = `${url.pathname}${url.search}`;
 
   if (host === apex) {
+    return { origin: url.origin, host, path };
+  }
+
+  const sign = signingHost();
+  if (sign && host === sign) {
     return { origin: url.origin, host, path };
   }
 

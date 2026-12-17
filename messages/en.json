@@ -816,6 +816,7 @@
         "price_refused": "The quoted price is too far from the market rate. Try again later.",
         "conversion_open": "A conversion is still in progress on this Safe. Finish it first.",
         "signing_moved": "Transactions are now signed on the signing page. Open it from the transaction.",
+        "signing_key_elsewhere": "This signing key belongs to another signing address and cannot be used here. Replace it with a new key.",
         "rate_limited": "Limit reached. Try again later (new Safes are limited per day).",
         "holderRequired": "Enter who holds this key.",
         "holderNameTooLong": "The name is too long (80 characters max).",

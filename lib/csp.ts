@@ -8,7 +8,8 @@
 // nonce-less rest). This needs a request-bound root layout (app/layout.tsx):
 // a prerendered shell cannot carry a per-request nonce.
 //
-// Deliberately absent: img-src, connect-src, style-src, font-src, form-action.
+// The signing host gets a closed policy of its own (signingPolicy below).
+// Elsewhere deliberately absent: img-src, connect-src, style-src, font-src, form-action.
 // Fund logos come from anywhere, map tiles from OpenStreetMap, the browser
 // relays CoW orders, React and the email previews use inline styles, OAuth
 // consent and payment forms post to other origins. None of those limits would
@@ -57,6 +58,48 @@ export const CSP_RESPONSE_HEADERS = [
   "X-Frame-Options",
 ] as const;
 
+/**
+ * The signing host's whole policy (services/host/signing.ts): nothing is
+ * allowed unless named. Scripts as everywhere (nonce + 'strict-dynamic'),
+ * styles, fonts and fetches from the host itself, images from it or data:
+ * URLs, forms post only to it, nobody frames it, no <base>. `next dev` also
+ * needs eval and injects its styles inline.
+ */
+export function signingPolicy({ nonce, dev }: Pick<CspOptions, "nonce" | "dev">): string {
+  const script = ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'"];
+  if (dev) script.push("'unsafe-eval'");
+  const style = dev ? ["'self'", "'unsafe-inline'"] : ["'self'"];
+  return [
+    "default-src 'none'",
+    `script-src ${script.join(" ")}`,
+    `style-src ${style.join(" ")}`,
+    "font-src 'self'",
+    "connect-src 'self'",
+    "img-src 'self' data:",
+    "manifest-src 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+    "object-src 'none'",
+  ].join("; ");
+}
+
+/**
+ * Headers the signing host sends besides its CSP, on every response. They
+ * replace the app-wide ones from next.config.ts (securityHeaders) where the
+ * names overlap.
+ */
+export function signingHostHeaders(): Record<string, string> {
+  return {
+    "X-Frame-Options": "DENY",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Permissions-Policy":
+      "camera=(), microphone=(), geolocation=(), payment=(), usb=(), publickey-credentials-get=(self), publickey-credentials-create=(self)",
+  };
+}
+
 export type CspHeaders = {
   /** Value for the request's Content-Security-Policy header (nonce source). */
   request: string;
@@ -78,6 +121,15 @@ export type CspHeaders = {
  * reported (never blocked).
  */
 export function cspHeaders(options: CspOptions & { reportOnly: boolean }): CspHeaders {
+  if (options.profile === "signing") {
+    // One policy for everything. Report-only moves all of it to the
+    // report-only header (so Next still finds the nonce there), while
+    // X-Frame-Options DENY keeps framing refused either way.
+    const policy = signingPolicy(options);
+    return options.reportOnly
+      ? { request: policy, response: { "Content-Security-Policy-Report-Only": policy, "X-Frame-Options": "DENY" } }
+      : { request: policy, response: { "Content-Security-Policy": policy, "X-Frame-Options": "DENY" } };
+  }
   const script = scriptPolicy(options);
   const frame = framePolicy(options);
   const request = `${script}; ${frame}`;

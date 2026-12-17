@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { refresh, revalidatePath } from "next/cache";
 
 import { requireFundRole } from "@/services/auth/dal";
+import { keySigningUrl, signingHost, signingUrl, transactionSigningUrl } from "@/services/host/signing";
 
 import { errorFor, fundExpectedOrigin, fundSigningRpId, requireStepUp } from "./action-helpers";
 import type {
@@ -14,6 +15,7 @@ import type {
   PrepareSigningActionResult,
   QuorumRisksActionResult,
   SignActionResult,
+  SigningMovedError,
 } from "./action-types";
 import {
   beginSigningPasskeyRegistration,
@@ -35,6 +37,26 @@ import { isSafeError } from "./types";
 // content itself and never records the ceremony as a re-authentication. The
 // expected origin is the fund's own URL (fundExpectedOrigin), not the
 // request's Origin header.
+//
+// While SIGNING_HOST is set, registration and signing happen only on the
+// signing host (services/safe/signing-host-actions.ts): these actions then
+// answer `signing_moved` with the URL to go to, before any other work.
+
+type T = Awaited<ReturnType<typeof getTranslations>>;
+
+/** The `signing_moved` answer while the signing host is on, else null. */
+function signingMoved(t: T, url: string | null): SigningMovedError | null {
+  if (!signingHost()) return null;
+  return {
+    error: t("fund.safes.errors.signing_moved" as never),
+    code: "signing_moved",
+    signingUrl: url ?? signingUrl("/") ?? "",
+  };
+}
+
+function isSigningMoved(e: unknown): boolean {
+  return isSafeError(e) && e.code === "signing_moved";
+}
 
 /**
  * Start registering (or replacing) the current user's signing passkey.
@@ -47,6 +69,8 @@ export async function startSigningPasskeyRegistrationAction(input: {
 }): Promise<PasskeyRegistrationStartResult> {
   const t = await getTranslations();
   const { fund, user } = await requireFundRole("ADMIN");
+  const moved = signingMoved(t, keySigningUrl(fund.id));
+  if (moved) return moved;
   const parsed = StartPasskeyRegistrationSchema.safeParse({ replace: input?.replace ?? false });
   if (!parsed.success) return { error: t("fund.safes.errors.invalid_state" as never) };
   const acknowledgeQuorum = input?.acknowledgeQuorum === true;
@@ -94,6 +118,8 @@ export async function finishSigningPasskeyRegistrationAction(input: {
 }): Promise<PasskeyRegistrationFinishResult> {
   const t = await getTranslations();
   const { fund, user } = await requireFundRole("ADMIN");
+  const moved = signingMoved(t, keySigningUrl(fund.id));
+  if (moved) return moved;
   const parsed = FinishPasskeyRegistrationSchema.safeParse(input);
   if (!parsed.success) return { error: t("fund.safes.errors.invalid_signature" as never) };
 
@@ -152,11 +178,19 @@ export async function prepareSigningAction(input: { transactionId: string }): Pr
   const { fund, user } = await requireFundRole("ADMIN");
   const transactionId = typeof input?.transactionId === "string" ? input.transactionId : "";
   if (!transactionId) return { error: t("fund.safes.errors.not_found" as never) };
+  const moved = signingMoved(t, transactionSigningUrl(transactionId));
+  if (moved) return moved;
   try {
-    const signable = await prepareSigning({ userId: user.id, transactionId, fundId: fund.id });
+    const signable = await prepareSigning({
+      userId: user.id,
+      transactionId,
+      fundId: fund.id,
+      expectedOrigin: await fundExpectedOrigin(fund.domain),
+    });
     return { ok: true, ...signable };
   } catch (e) {
-    return { error: errorFor(t, e, "prepare signing") };
+    const late = isSigningMoved(e) ? signingMoved(t, transactionSigningUrl(transactionId)) : null;
+    return late ?? { error: errorFor(t, e, "prepare signing") };
   }
 }
 
@@ -175,6 +209,8 @@ export async function signTransactionWithPasskeyAction(input: {
   const parsed = SignWithPasskeySchema.safeParse(input);
   if (!parsed.success) return { error: t("fund.safes.errors.invalid_signature" as never) };
   const { safeId, transactionId, response } = parsed.data;
+  const moved = signingMoved(t, transactionSigningUrl(transactionId));
+  if (moved) return moved;
 
   try {
     // fundId scopes the id to the host's fund; the core still finds the
@@ -193,6 +229,7 @@ export async function signTransactionWithPasskeyAction(input: {
   } catch (e) {
     revalidatePath(`/accounts/safes/${safeId}`);
     refresh();
-    return { error: errorFor(t, e, "sign with passkey") };
+    const late = isSigningMoved(e) ? signingMoved(t, transactionSigningUrl(transactionId)) : null;
+    return late ?? { error: errorFor(t, e, "sign with passkey") };
   }
 }
