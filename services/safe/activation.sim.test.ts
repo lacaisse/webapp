@@ -504,4 +504,3 @@ describe.skipIf(!RUN)("Celo address taken before us (state override, eth_call on
     expect(ar.classifyCeloHistory({ logs, intended: null })).toEqual({ kind: "fresh" });
   }, 120_000);
 });
-

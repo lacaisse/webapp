@@ -1196,4 +1196,3 @@ describe("rename, archive and unarchive cover both rows", () => {
     expect(archived(G)).toBeInstanceOf(Date);
   });
 });
-

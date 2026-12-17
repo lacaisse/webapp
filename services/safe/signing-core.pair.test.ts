@@ -46,7 +46,7 @@ vi.mock("next/headers", () => nextHeaders);
 import { GNOSIS_CHAIN_ID, passkeyVerifiersFor } from "@/services/safe/config";
 import { signingChallenge } from "@/services/safe/passkey-signers";
 import { derivePasskeySignerAddress } from "@/services/safe/signer-address";
-import { prepareSigning, submitSignature } from "@/services/safe/signing-core";
+import { submitSignature } from "@/services/safe/signing-core";
 import { safeTxHashes } from "@/services/safe/verify/decode";
 import type { RawSafeTx } from "@/services/safe/verify/types";
 
@@ -175,16 +175,6 @@ beforeEach(() => {
   db.prisma.fundPasskeySigner.updateMany.mockResolvedValue({ count: 1 });
   relayer.passkeySignerCodeState.mockResolvedValue("match");
 });
-
-async function refusal(p: Promise<unknown>): Promise<string> {
-  try {
-    await p;
-  } catch (e) {
-    return (e as { code?: string }).code ?? String(e);
-  }
-  return "accepted";
-}
-
 
 // Part (b): after one side of a Gnosis + Celo pair is signed on the signing
 // host, the other side is offered only when this same person could sign it now.
