@@ -1473,6 +1473,27 @@ describe("outside owners with code", () => {
   });
 });
 
+describe("outside owners on Celo", () => {
+  it("an outside wallet keeps its Gnosis label and holder on the Celo row (L3)", async () => {
+    const E = addr(0xe7);
+    seed({ founding: [P1, P2, S4], foundingThreshold: 2 });
+    changeGnosis([P1, P2, S4, E].map(String), 2);
+    // An older removed row first, then the row listed today (instead of the plain one changeGnosis wrote).
+    db.fundSafeOwner.splice(db.fundSafeOwner.findIndex((o) => o.address === E), 1);
+    db.fundSafeOwner.push(
+      { id: "o-e-old", safeId: "g1", address: E, kind: "EXTERNAL", passkeyId: null, signerId: null, label: "Old label",
+        holderUserId: null, holderName: "Someone else", addedAt: new Date(1), removedAt: new Date(2) },
+      { id: "o-e", safeId: "g1", address: E, kind: "EXTERNAL", passkeyId: null, signerId: null, label: "Ledger",
+        holderUserId: "u5", holderName: null, addedAt: new Date(3), removedAt: null },
+    );
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    await approve("u1", "pk1");
+    expect((await approveActivationWithServerKey({ fundId: FUND, safeId: "g1", userId: "u4" })).deploy).toEqual({ outcome: "active" });
+    const row = db.fundSafeOwner.find((o) => o.safeId === celoRow()!.id && o.address === E);
+    expect(row).toMatchObject({ kind: "EXTERNAL", label: "Ledger", holderUserId: "u5", holderName: null });
+  });
+});
+
 describe("approvals again after a failed send", () => {
   beforeEach(async () => {
     seedChanged();

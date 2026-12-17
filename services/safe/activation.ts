@@ -464,7 +464,16 @@ type FounderInfo = {
 type OwnerDirectory = {
   passkeys: PasskeyWithLost[];
   signers: { id: string; userId: string; address: string; privateKeyEnc: string | null }[];
-  ownerRows: { address: string; kind: string; label: string | null; signerId: string | null; passkeyId: string | null; removedAt: Date | null }[];
+  ownerRows: {
+    address: string;
+    kind: string;
+    label: string | null;
+    holderUserId: string | null;
+    holderName: string | null;
+    signerId: string | null;
+    passkeyId: string | null;
+    removedAt: Date | null;
+  }[];
   admins: Set<string>;
   users: Map<string, { name: string | null; email: string | null }>;
 };
@@ -481,7 +490,16 @@ async function ownerDirectory(fundId: string, primaryId: string, addresses: stri
     }),
     prisma.fundSafeOwner.findMany({
       where: { safeId: primaryId },
-      select: { address: true, kind: true, label: true, signerId: true, passkeyId: true, removedAt: true },
+      select: {
+        address: true,
+        kind: true,
+        label: true,
+        holderUserId: true,
+        holderName: true,
+        signerId: true,
+        passkeyId: true,
+        removedAt: true,
+      },
     }),
   ]);
   const passkeys = passkeyRows.map((r) => ({
@@ -511,6 +529,16 @@ async function ownerDirectory(fundId: string, primaryId: string, addresses: stri
 }
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+/** The Gnosis owner row of an address: the one still listed, else the latest removed one. */
+function gnosisOwnerRow(dir: OwnerDirectory, address: string): OwnerDirectory["ownerRows"][number] | null {
+  const rows = dir.ownerRows.filter((o) => sameAddress(o.address, address));
+  return (
+    rows.find((o) => !o.removedAt) ??
+    [...rows].sort((x, y) => (y.removedAt?.getTime() ?? 0) - (x.removedAt?.getTime() ?? 0))[0] ??
+    null
+  );
+}
 
 function labelFor(dir: OwnerDirectory, address: string, userId: string | null): string {
   if (userId) {
@@ -1624,9 +1652,10 @@ async function finish(primary: Primary, row: CeloRow, founding: OwnerSet, tx: Ac
     }
     for (const owner of state.owners) {
       const d = describeOwner(dir, owner);
-      const label = d.kind === "EXTERNAL"
-        ? (dir.ownerRows.find((o) => sameAddress(o.address, owner) && o.label)?.label ?? null)
-        : null;
+      // An outside wallet keeps what the Gnosis row says of it: its label and
+      // its holder (a team member or a typed name), so that person gets the
+      // Celo Safe's mails too. The row still listed on Gnosis first.
+      const gnosis = d.kind === "EXTERNAL" ? gnosisOwnerRow(dir, owner) : null;
       await db.fundSafeOwner.create({
         data: {
           safeId: row.id,
@@ -1634,7 +1663,9 @@ async function finish(primary: Primary, row: CeloRow, founding: OwnerSet, tx: Ac
           kind: d.kind,
           signerId: d.signer?.id ?? null,
           passkeyId: d.passkey?.id ?? null,
-          label,
+          label: gnosis?.label ?? null,
+          holderUserId: gnosis?.holderUserId ?? null,
+          holderName: gnosis?.holderName ?? null,
         },
       });
     }
