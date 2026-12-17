@@ -1817,10 +1817,16 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
   }
   // Not proven on Gnosis (no seal): nothing is started, approved or sent
   // (requireGnosisAddressProven); a batch already sent is still finished.
-  const unconfirmed = safeAddressProof({ ...primary, chainId: GNOSIS_CHAIN_ID }) === "unproven";
+  const gnosisProof = safeAddressProof({ ...primary, chainId: GNOSIS_CHAIN_ID });
+  const unconfirmed = gnosisProof === "unproven";
+  // The Gnosis address differs from its seal or setup: that is the one
+  // problem to show (resolveFounding refused, so "founders unknown" would
+  // only repeat it in other words).
+  const differs = gnosisProof === "differs";
   if (!settled) {
     const able = founders.filter((f) => ABLE.includes(f.state)).length;
-    if (taken) blockReason = "taken";
+    if (differs) blockReason = "address_differs";
+    else if (taken) blockReason = "taken";
     else if (unconfirmed) blockReason = "unconfirmed";
     else if (!founding) blockReason = "founding_unknown";
     else if (primary.status !== "ACTIVE" || primary.archivedAt || primary.configWarning) blockReason = "config";
@@ -1844,7 +1850,7 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
   });
 
   let sign: ActivationView["sign"] = null;
-  if (row?.status === "ACTIVATING" && tx?.status === "PENDING" && !stale && !unconfirmed) {
+  if (row?.status === "ACTIVATING" && tx?.status === "PENDING" && !stale && !unconfirmed && !differs) {
     const mine = founders.filter((f) => f.userId === a.userId && (f.state === "ready" || f.state === "check" || f.state === "lost"));
     const passkey = mine.find((f) => f.passkey && f.state === "ready") ?? mine.find((f) => f.passkey);
     const server = mine.find((f) => f.kind === "MEMBER");
@@ -1881,7 +1887,7 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
     threshold: today.threshold,
     blockReason,
     sign,
-    error: phase === "active" || blockReason === "unconfirmed" ? null : error,
+    error: phase === "active" || blockReason === "unconfirmed" || blockReason === "address_differs" ? null : error,
   };
 }
 

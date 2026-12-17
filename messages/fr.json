@@ -840,7 +840,8 @@
           "ownerChangeOpen": "Un changement de signataires est encore ouvert sur Gnosis. Terminez-le ou retirez-le, puis activez le compte sur Celo.",
           "limit": "La limite de comptes sur Celo ou de tentatives d'activation est atteinte. Contactez le support.",
           "taken": "Quelqu'un disposant des clés des signataires d'origine a déjà utilisé cette adresse sur Celo : La Caisse ne peut donc pas s'en porter garante. N'y envoyez pas d'argent. Le compte sur Gnosis n'est pas concerné. Contactez le support.",
-          "unconfirmed": "L'adresse de ce compte sur Gnosis doit d'abord être confirmée. Un propriétaire du compte ou un propriétaire de la caisse la confirme une fois, sur la page Gnosis ; l'activation sur Celo peut ensuite continuer. Aucun argent n'a bougé."
+          "unconfirmed": "L'adresse de ce compte sur Gnosis doit d'abord être confirmée. Un propriétaire du compte ou un propriétaire de la caisse la confirme une fois, sur la page Gnosis ; l'activation sur Celo peut ensuite continuer. Aucun argent n'a bougé.",
+          "addressDiffers": "L'adresse de ce compte sur Gnosis ne correspond pas à ce que La Caisse a enregistré pour lui : il ne peut pas être activé sur Celo. Rien n'a été créé et aucun argent n'a bougé. N'envoyez pas d'argent à cette adresse et contactez l'équipe de La Caisse."
         },
         "missingOnCelo": "Ce signataire n'existe pas sur Celo et ne pourra pas y approuver.",
         "action": {

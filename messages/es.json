@@ -818,7 +818,8 @@
           "ownerChangeOpen": "Todavía hay un cambio de firmantes abierto en Gnosis. Termínalo o retíralo y después activa la cuenta en Celo.",
           "limit": "Se ha alcanzado el límite de cuentas en Celo o de intentos de activación. Contacta con soporte.",
           "taken": "Alguien con las claves de los firmantes originales ya ha usado esta dirección en Celo, así que La Caisse no puede responder por ella. No envíes dinero allí. La cuenta en Gnosis no se ve afectada. Contacta con soporte.",
-          "unconfirmed": "Primero hay que confirmar la dirección de esta cuenta en Gnosis. Un propietario de la cuenta o del fondo la confirma una vez, en la página de Gnosis; después la activación en Celo puede seguir. No se ha movido dinero."
+          "unconfirmed": "Primero hay que confirmar la dirección de esta cuenta en Gnosis. Un propietario de la cuenta o del fondo la confirma una vez, en la página de Gnosis; después la activación en Celo puede seguir. No se ha movido dinero.",
+          "addressDiffers": "La dirección de esta cuenta en Gnosis no corresponde a lo que La Caisse registró para ella, así que no se puede activar en Celo. No se ha creado nada y no se ha movido dinero. No envíes dinero a esta dirección y contacta con el equipo de La Caisse."
         },
         "missingOnCelo": "Este firmante no existe en Celo y no podrá aprobar allí.",
         "action": {

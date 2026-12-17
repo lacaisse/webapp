@@ -1343,8 +1343,8 @@ describe("founding set", () => {
     primaryRow().setupOwners = asc([P1, P3]);
     await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "address_mismatch" });
     const view = await getActivationView({ fundId: FUND, safeId: "g1", userId: "u1" });
-    expect(view.blockReason).toBe("founding_unknown");
-    expect(view.error).toBeTruthy();
+    // Only the address problem (L9), not "the original signers could not be found".
+    expect(view).toMatchObject({ phase: "blocked", blockReason: "address_differs", error: null, sign: null });
     expect(celoRow()).toBeUndefined();
   });
 
