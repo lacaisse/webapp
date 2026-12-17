@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useId, useOptimistic, useState, useTransition } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { useStepUp } from "@/components/reauth-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,10 +28,12 @@ export function CeloSection({
   enabled,
   activeCount,
   tokens,
+  hasPasskey,
 }: {
   enabled: boolean;
   activeCount: number;
   tokens: CustomDisplayToken[];
+  hasPasskey: boolean;
 }) {
   const t = useTranslations("fund.settings.celo");
   const tCommon = useTranslations("common");
@@ -42,6 +45,7 @@ export function CeloSection({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
+  const stepUp = useStepUp(hasPasskey);
 
   const save = (next: boolean) => {
     setError(null);
@@ -49,6 +53,8 @@ export function CeloSection({
     startTransition(async () => {
       setChecked(next);
       const result = await setCeloEnabledAction({ enabled: next });
+      // Turning off asks for a recent sign-in, then runs the same save again.
+      if (stepUp.check(result, () => save(next))) return;
       if ("error" in result) {
         setError(result.error);
         return;
@@ -82,7 +88,9 @@ export function CeloSection({
 
       <p className="text-xs text-muted-foreground">
         {t("activeCount", { count: activeCount })}
-        <span role="status">{saved && !pending ? ` · ${t("saved")}` : null}</span>
+        <span role="status">
+          {saved && !pending ? ` · ${t("saved")}` : null}
+        </span>
       </p>
 
       {error && (
@@ -91,7 +99,15 @@ export function CeloSection({
         </Alert>
       )}
 
-      {checked && <CeloTokensForm tokens={tokens} />}
+      {(checked || tokens.length > 0) && (
+        <CeloTokensForm
+          tokens={tokens}
+          hasPasskey={hasPasskey}
+          canAdd={checked}
+        />
+      )}
+
+      {stepUp.dialog}
 
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>

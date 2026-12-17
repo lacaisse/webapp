@@ -767,6 +767,7 @@
           "todayThreshold": "Una vez activa, cada transacción necesitará la aprobación de {threshold} de {total} firmantes.",
           "unchanged": "Los firmantes no han cambiado desde que se creó la cuenta, así que no hacen falta más aprobaciones: puedes activarla con un solo clic."
         },
+        "listTaken": "Dirección ya usada en Celo",
         "phase": {
           "ready": {
             "title": "Todavía no está activa en Celo",

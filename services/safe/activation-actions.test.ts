@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The actions take the fund from the session (never from input), ask for a
-// step-up where the plan says, and validate input before anything runs.
+// step-up where it is due, and validate input before anything runs.
 
 vi.mock("server-only", () => ({}));
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
@@ -78,6 +78,25 @@ describe("activation actions", () => {
     expect(service.approveActivationWithPasskey).toHaveBeenCalledWith(
       expect.objectContaining({ fundId: "fund-1", userId: "u1", passkeyId: "pk1", safeId: "g1", expectedOrigin: "http://acme.example.test" }),
     );
+  });
+
+  it("every action asks for the ADMIN role, so a lowered role fails here", async () => {
+    recent.ok = true;
+    const calls: Array<() => Promise<unknown>> = [
+      () => prepareActivationSigningAction({ safeId: "g1", passkeyId: "pk1" }),
+      () => startActivationAction({ safeId: "g1" }),
+      () => approveActivationAction({ safeId: "g1", passkeyId: "pk1", response }),
+      () => approveActivationWithServerKeyAction({ safeId: "g1" }),
+      () => retryActivationAction({ safeId: "g1" }),
+      () => cancelActivationAction({ safeId: "g1" }),
+      () => setPasskeyLostAction({ passkeyId: "pk1", lost: true }),
+    ];
+    for (const call of calls) {
+      vi.mocked(requireFundRole).mockClear();
+      await call();
+      expect(requireFundRole).toHaveBeenCalledTimes(1);
+      expect(requireFundRole).toHaveBeenCalledWith("ADMIN");
+    }
   });
 
   it("bad input runs nothing; service errors become translated texts", async () => {

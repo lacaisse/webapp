@@ -3,6 +3,8 @@
 // passkeys): deployed by the app's own deploySafe, rows as createSafe writes
 // them, but without the recorded setup (older rows have none).
 // Usage: tsx legacy-safe.mts <name> <threshold> <email>...
+import "./lib/rig-guard.mjs";
+
 import { getAddress } from "viem";
 
 import { prisma } from "@/services/db/prisma";

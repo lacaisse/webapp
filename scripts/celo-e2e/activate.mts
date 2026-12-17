@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Drives the activation service without the browser (the trouble cases).
 // Usage: tsx activate.mts <start|retry|resume|cancel|view|row> <gnosisSafeId> [email]
+import "./lib/rig-guard.mjs";
+
 import { prisma } from "@/services/db/prisma";
 import {
   cancelActivation,

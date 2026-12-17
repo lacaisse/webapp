@@ -789,6 +789,7 @@
           "todayThreshold": "Une fois le compte actif, approbations nécessaires par transaction : {threshold} sur {total} signataires.",
           "unchanged": "Les signataires n'ont pas changé depuis la création du compte : aucune autre approbation n'est nécessaire, vous pouvez l'activer en un clic."
         },
+        "listTaken": "Adresse déjà utilisée sur Celo",
         "phase": {
           "ready": {
             "title": "Pas encore actif sur Celo",

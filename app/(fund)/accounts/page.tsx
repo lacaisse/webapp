@@ -43,7 +43,7 @@ import {
   getSigningPasskeyStatus,
 } from "./safes/data";
 import { SigningKeyCard } from "./safes/signing-key-card";
-import { formatNative, isDeployedAddress, thresholdLabel } from "./safes/format";
+import { celoListTextKey, formatNative, isDeployedAddress, thresholdLabel } from "./safes/format";
 import { RetryDeployButton } from "./safes/retry-deploy-button";
 import { SafeAddress, SafeListAddress } from "./safes/safe-address";
 import { SafeStatusBadge } from "./safes/status-badge";
@@ -310,7 +310,7 @@ async function AccountsTable() {
                             {chainLabel(CELO_CHAIN_ID)}
                           </Badge>
                           <span className="text-xs text-muted-foreground">
-                            {tSafes("celo.phase.ready.title")}
+                            {tSafes(celoListTextKey(s.celo) as never)}
                           </span>
                         </Link>
                       )}

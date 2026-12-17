@@ -18,6 +18,9 @@ const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
 
+// Read by lib/rig-guard.mts: the scripts refuse to run without this.
+globalThis.__CELO_E2E_PRELOAD__ = true;
+
 const DIR = process.env.E2E_DIR || "/tmp/lc3-e2e";
 const CHAINS = {
   "gnosis-mainnet.g.alchemy.com": { rpc: process.env.E2E_GNOSIS_RPC, fork: BigInt(process.env.E2E_GNOSIS_FORK_BLOCK || 0) },

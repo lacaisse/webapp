@@ -789,6 +789,7 @@
           "todayThreshold": "Once active, each transaction needs {threshold} of {total} signers to approve.",
           "unchanged": "The signers have not changed since this account was created, so no other approvals are needed: you can activate it in one click."
         },
+        "listTaken": "Address already used on Celo",
         "phase": {
           "ready": {
             "title": "Not active on Celo yet",
