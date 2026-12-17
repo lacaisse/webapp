@@ -7,7 +7,58 @@
 // e41b53c) and the new one: where the UI differs (create review step, the
 // signing dialog), each step is optional and detected on the page.
 
+import { readFileSync } from "node:fs";
 import { log, sleep } from "./proc.mjs";
+
+// Texts that another change may reword are looked up by message key in this
+// checkout's messages/en.json, never copied here.
+const LOCALES = ["en", "fr", "es", "nl"];
+const BOOKS = Object.fromEntries(
+  LOCALES.map((l) => [l, JSON.parse(readFileSync(new URL(`../../../messages/${l}.json`, import.meta.url), "utf8"))]),
+);
+
+/** The message at `key` (dot path) in `locale` (English by default), as stored (ICU). */
+export function msg(key, locale = "en") {
+  const v = key.split(".").reduce((o, k) => o?.[k], BOOKS[locale]);
+  if (typeof v !== "string") throw new Error(`no message ${key} in messages/${locale}.json`);
+  return v;
+}
+
+/** Does `text` match the message at `key` in any locale (mails go out in the recipient's language)? */
+export function matchesAnyLocale(key, text) {
+  return LOCALES.some((l) => msgRe(key, { locale: l }).test(text));
+}
+
+/**
+ * A regex for the message at `key`: ICU placeholders (plurals included) match
+ * anything, quoted braces ('{Wallet}') are literal. `exact` anchors it.
+ */
+export function msgRe(key, { exact = false, locale = "en" } = {}) {
+  const src = msg(key, locale).replace(/''/g, "'");
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let out = "";
+  let i = 0;
+  while (i < src.length) {
+    if (src[i] === "'" && src[i + 1] === "{") {
+      const end = src.indexOf("}'", i);
+      out += esc(src.slice(i + 1, end + 1));
+      i = end + 2;
+    } else if (src[i] === "{") {
+      let depth = 0;
+      let j = i;
+      for (; j < src.length; j++) {
+        if (src[j] === "{") depth++;
+        else if (src[j] === "}" && --depth === 0) break;
+      }
+      out += "[\\s\\S]*?";
+      i = j + 1;
+    } else {
+      out += esc(src[i]).replace(/\s+/g, "\\s+");
+      i++;
+    }
+  }
+  return new RegExp(exact ? `^\\s*${out}\\s*$` : out);
+}
 
 const T = {
   // login (app/(auth-host)/login)
@@ -84,6 +135,15 @@ const T = {
   getQuote: /get a quote/i,
   belowFloor: /would be refused/i,
   nextStep: /propose next step/i,
+  // address proof (page.tsx, safe-address.tsx, confirm-address-dialog.tsx)
+  addressDiffers: '[data-testid="address-differs"]',
+  addressUnproven: '[data-testid="address-unproven"]',
+  confirmAddressOpen: '[data-testid="confirm-address-open"]',
+  confirmAddressValue: '[data-testid="confirm-address-value"]',
+  confirmAddressCheck: "#confirm-address-check",
+  confirmAddressSubmit: '[data-testid="confirm-address-submit"]',
+  depositCheck: '[data-testid="deposit-check"]',
+  copyLabel: () => msg("common.copy.label"),
   // team (app/(fund)/team)
   invite: /invite co-administrator/i,
   inviteEmail: "#invite-email",
@@ -216,8 +276,10 @@ export class Ui {
     const text = flat(await page.locator("[role=dialog]").last().innerText()).replace(/(0x[0-9a-fA-F]+)\s+([0-9a-fA-F]+)/g, "$1$2");
     const address = text.match(T.anyAddress)?.[0] ?? null;
     const notDeployed = (await page.getByText(T.keyNotDeployed).count()) > 0;
+    // The dialog's title once done (fund.safes.passkey.registerTitle / replaceTitle).
+    const title = flat(await page.locator("[role=dialog]").last().locator("h2, [id$=-title], [data-slot=dialog-title]").first().innerText().catch(() => ""));
     await page.getByRole("button", { name: T.close }).last().click();
-    return { address, deployed: !notDeployed, stepped, quorumAck };
+    return { address, deployed: !notDeployed, stepped, quorumAck, title };
   }
 
   /**
@@ -317,7 +379,7 @@ export class Ui {
   }
 
   /** Propose a transfer; `token` is the option text prefix (symbol), "native", or null. */
-  async proposeTransfer(safeId, { to, amount, token, sign = true }) {
+  async proposeTransfer(safeId, { to, amount, token, sign = true, beforeSubmit }) {
     this.act("proposeTransfer");
     const { page } = this;
     await this.openSafe(safeId);
@@ -331,6 +393,8 @@ export class Ui {
     }
     await page.fill(`#safe-transfer-to-${safeId}`, to);
     await page.fill(`#safe-transfer-amount-${safeId}`, String(amount));
+    // beforeSubmit: runs with the filled form open (e.g. to change the database under a loaded page).
+    if (beforeSubmit) await beforeSubmit();
     return this.submitProposal({ sign });
   }
 
@@ -592,10 +656,99 @@ export class Ui {
       return { refused: text.slice(0, 200) };
     }
     await confirm.click();
-    await this.answerStepUp(3_000);
+    const stepped = await this.answerStepUp(5_000);
     await dialog.waitFor({ state: "hidden", timeout: 30_000 }).catch(() => {});
+    const err = flat(await dialog.locator("[role=alert]").first().innerText({ timeout: 500 }).catch(() => ""));
     await page.waitForLoadState("networkidle");
-    return { withdrawn: true };
+    if (err && (await dialog.isVisible().catch(() => false))) {
+      await page.keyboard.press("Escape").catch(() => {});
+      return { refused: err, stepped };
+    }
+    return { withdrawn: true, stepped };
+  }
+
+  /**
+   * What the Safe page shows about its address: the red / amber notice, the
+   * confirm button, the copy button next to the address, the deposit note,
+   * and whether Propose transfer is offered.
+   */
+  async addressState(safeId) {
+    this.act("addressState");
+    const { page } = this;
+    await this.openSafe(safeId);
+    await page.waitForLoadState("networkidle").catch(() => {});
+    const header = page.locator("main header").first();
+    return {
+      differs: (await page.locator(T.addressDiffers).count()) > 0,
+      unproven: (await page.locator(T.addressUnproven).count()) > 0,
+      confirmButton: (await page.locator(T.confirmAddressOpen).count()) > 0,
+      copy: (await header.getByRole("button", { name: T.copyLabel() }).count()) > 0,
+      depositCheck: (await page.locator(T.depositCheck).count()) > 0,
+      canPropose: (await page.getByRole("button", { name: T.proposeTransfer }).count()) > 0,
+      refresh: (await page.getByRole("button", { name: T.refresh }).count()) > 0,
+    };
+  }
+
+  /**
+   * Confirm the Safe's address from the amber notice. Returns what the dialog
+   * showed ({ address, owners, thresholdText }) and { stepped, error }.
+   */
+  async confirmAddress(safeId) {
+    this.act("confirmAddress");
+    const { page } = this;
+    await this.openSafe(safeId);
+    await page.locator(T.confirmAddressOpen).click();
+    const dialog = page.locator("[role=dialog]").filter({ has: page.locator(T.confirmAddressSubmit) }).last();
+    const value = dialog.locator(T.confirmAddressValue);
+    await Promise.race([value.waitFor({ timeout: 60_000 }), dialog.locator("[role=alert]").first().waitFor({ timeout: 60_000 })]).catch(() => {});
+    if (!(await value.count())) {
+      const error = flat(await dialog.innerText());
+      await page.keyboard.press("Escape").catch(() => {});
+      return { error: `confirm dialog shows no address: ${error.slice(0, 200)}` };
+    }
+    const address = flat(await value.innerText());
+    const owners = (await dialog.locator("ul li .font-mono, ul li span").allInnerTexts()).map(flat).filter((t) => /^0x[0-9a-fA-F]{40}$/.test(t));
+    const ownersLine = msgRe("fund.safes.detail.confirmAddress.ownersOnChain");
+    const text = flat(await dialog.innerText());
+    const thresholdText = text.match(ownersLine)?.[0] ?? null;
+    // Base UI checkbox: the visible control has the checkbox role (the id may sit on a hidden input).
+    const box = dialog.getByRole("checkbox");
+    await ((await box.count()) ? box.first() : dialog.locator(`label[for="${T.confirmAddressCheck.slice(1)}"]`)).click();
+    await dialog.locator(T.confirmAddressSubmit).click();
+    const stepped = await this.answerStepUp(8_000);
+    const end = Date.now() + 60_000;
+    let error = null;
+    while (Date.now() < end) {
+      if (!(await dialog.isVisible().catch(() => false))) break;
+      const alert = dialog.locator("[role=alert]").filter({ hasNotText: /^$/ });
+      if (await alert.count()) {
+        error = flat(await alert.first().innerText());
+        if (error) break;
+      }
+      await sleep(300);
+    }
+    if (error) await page.keyboard.press("Escape").catch(() => {});
+    await page.waitForLoadState("networkidle").catch(() => {});
+    return { address, owners, thresholdText, text, stepped, error };
+  }
+
+  /**
+   * Sign #nonce, but run `beforeConfirm` with the signing dialog open and its
+   * facts read (to change the database under a loaded dialog). { ok } or { error }.
+   */
+  async signPendingAfter(safeId, nonce, beforeConfirm) {
+    return this.signPending(safeId, nonce, { verify: beforeConfirm });
+  }
+
+  /** Clicks Refresh on an already loaded Safe page (no reload first). */
+  async clickRefreshHere() {
+    this.act("refresh (loaded page)");
+    const btn = this.page.getByRole("button", { name: T.refresh }).first();
+    await btn.click();
+    await sleep(2_000);
+    await this.page.waitForLoadState("networkidle").catch(() => {});
+    const alert = this.page.locator("[role=alert]").filter({ hasText: msgRe("fund.safes.errors.address_mismatch") });
+    return { mismatchShown: (await alert.count()) > 0 };
   }
 
   /** Convert dialog: pair (option text prefix), amount, quote; optionally Propose (+ sign). */
