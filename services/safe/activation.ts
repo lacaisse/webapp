@@ -1678,8 +1678,15 @@ async function finish(primary: Primary, row: CeloRow, founding: OwnerSet, tx: Ac
     // owner update is not announced as an executed transaction or an owner
     // change: it only makes Celo match Gnosis.
     notifySafe({ fundId: primary.fundId, safeId: row.id, event: "safe_created" });
+    return { outcome: "active" };
   }
-  return { outcome: "active" };
+  // The guarded update changed nothing: the row left ACTIVATING / DEPLOYING
+  // meanwhile. Answer what it is now: finished by another run, or gone
+  // (cancelled, or deleted with Celo switched off).
+  const after = await prisma.fundSafe.findFirst({ where: { id: row.id }, select: { status: true } });
+  if (after?.status === "ACTIVE") return { outcome: "active" };
+  console.warn("[safe-celo] finish found the row changed", row.id, after?.status ?? "gone");
+  return { outcome: "failed", code: after ? "invalid_state" : "not_found" };
 }
 
 /**

@@ -600,6 +600,37 @@ describe("one click (signers never changed)", () => {
     expect(celoRow()!.status).toBe("ACTIVE");
   });
 
+  it("finish answers what is true when the row changed under it: gone, or finished by another run (L6)", async () => {
+    strangerCreates(chain.gnosis.owners, 2);
+    for (const o of chain.gnosis.owners) chain.celoCode.add(o.toLowerCase());
+    const real = activationFake.prisma.$transaction;
+    // Right before finish's transaction (the second one; the first creates the row): the row goes.
+    const spy = vi.spyOn(activationFake.prisma, "$transaction").mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
+      const row = celoRow();
+      if (row) db.fundSafe.splice(db.fundSafe.indexOf(row), 1);
+      return real(fn);
+    });
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({
+      outcome: "failed",
+      code: "not_found",
+    });
+    expect(alerts.sent).toEqual([]);
+    spy.mockRestore();
+
+    // Another run finished it meanwhile: "active", and no second notice.
+    seed({ founding: [P1, P2, P3], foundingThreshold: 2 });
+    strangerCreates(chain.gnosis.owners, 2);
+    for (const o of chain.gnosis.owners) chain.celoCode.add(o.toLowerCase());
+    const spy2 = vi.spyOn(activationFake.prisma, "$transaction").mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
+      const row = celoRow();
+      if (row) row.status = "ACTIVE";
+      return real(fn);
+    });
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({ outcome: "active" });
+    expect(alerts.sent).toEqual([]);
+    spy2.mockRestore();
+  });
+
   it("an old proxy made by a stranger whose history cannot be read (M5): fresh by its storage root, no log scan", async () => {
     const { readSafeHistory } = await import("./activation-relayer");
     strangerCreates(chain.gnosis.owners, 2);
