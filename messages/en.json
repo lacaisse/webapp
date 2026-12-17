@@ -5558,5 +5558,143 @@
       "wrongAccount": "You are signed in as {email}, but this confirmation link belongs to another login. Sign out, then open the link again.",
       "signOut": "Sign out"
     }
+  },
+  "signing": {
+    "meta": {
+      "title": "Signing page — La caisse"
+    },
+    "shell": {
+      "app": "La caisse · signing",
+      "hostLine": "You are on <b>{host}</b>",
+      "hostHint": "Signing keys and signatures for La caisse funds are made only at this address.",
+      "language": "Language"
+    },
+    "home": {
+      "title": "Signing page",
+      "body": "This page is where team members of a La caisse fund sign the transactions of their fund's Safes and manage their signing key.",
+      "howTo": "You get here from your fund's page: open a transaction there and choose Sign. There is nothing to do on this page by itself."
+    },
+    "common": {
+      "from": "Requested by <b>{domain}</b>",
+      "back": "Back to {domain}",
+      "backGeneric": "Go back to your fund's page to continue.",
+      "retry": "Try again",
+      "networkTitle": "Connection problem",
+      "networkBody": "The server could not be reached. Check your connection and try again.",
+      "errorTitle": "Something went wrong",
+      "reload": "This page could not be loaded. Reload it in a moment."
+    },
+    "tx": {
+      "title": "Sign transaction #{nonce}",
+      "titleLoading": "Sign a transaction",
+      "checking": "Checking the transaction in your browser…",
+      "intro": "Your browser decoded the raw fields of this transaction and computed its hash itself. Read what it does before you sign.",
+      "emailHint": "An email next to an address belongs to the team member whose own signing key that address is computed from.",
+      "signing": "Waiting for your passkey…",
+      "cancelled": "The passkey prompt was closed. Nothing was signed. You can sign again.",
+      "ceremonyFailed": "The passkey did not sign. Try again.",
+      "blocked": {
+        "title": "Do not sign",
+        "server": "The raw fields of this transaction do not match its proposal. Nobody can sign it and it will not run. On your fund's page it can be rejected or withdrawn."
+      },
+      "signed": {
+        "title": "Signed",
+        "body": "Your signature is stored. The transaction runs once enough owners have signed it."
+      },
+      "executed": {
+        "title": "Signed and executed",
+        "body": "Your signature completed the transaction. It was sent to the network.",
+        "txHash": "Network transaction hash",
+        "pending": "It is being sent to the network. Its hash will show on your fund's page."
+      },
+      "states": {
+        "notFound": {
+          "title": "Transaction not found",
+          "body": "This transaction does not exist or you have no access to it. Check that you are signed in with the right account."
+        },
+        "alreadySigned": {
+          "title": "Already signed",
+          "body": "You have already signed this transaction. Nothing more to do here."
+        },
+        "notPending": {
+          "title": "No longer waiting for signatures",
+          "body": "This transaction was executed, rejected or withdrawn, or its Safe is no longer active. There is nothing to sign."
+        },
+        "noKey": {
+          "title": "No signing key on this Safe",
+          "body": "None of your signing keys is an owner of this Safe. Register a key and ask the other owners to add it to the Safe."
+        },
+        "keyElsewhere": {
+          "title": "Your signing key cannot be used here",
+          "body": "Your signing key for this fund belongs to another signing address. Replace it with a key for this address; the other owners then swap it into the Safe."
+        },
+        "addressMismatch": {
+          "title": "Safe address does not match",
+          "body": "This Safe's address does not match what was recorded for it. Nothing can be signed or executed on it. Tell the other owners."
+        },
+        "keyInvalid": {
+          "title": "Your signing key failed its check",
+          "body": "Your signing key does not match its signer address. Signing with it is blocked. Replace it with a new key."
+        },
+        "unavailable": {
+          "title": "Could not be checked now",
+          "body": "Something needed to check this transaction could not be loaded. Try again in a moment."
+        }
+      }
+    },
+    "key": {
+      "titleRegister": "Create your signing key",
+      "titleReplace": "Replace your signing key",
+      "intro": "Your signing key signs the Safe transactions of the fund at {domain}. It is a passkey kept on your device or in your password manager, made only for this.",
+      "onlyHere": "The key works only at this address, <b>{host}</b>. Your fund's pages send you here whenever you sign.",
+      "loss": "If you lose it, this cannot be undone without the other owners: only they can swap a new key into each Safe.",
+      "replaceExplain": "Replacing creates a new key. Your old key keeps signing until the owner change that swaps it for the new one has been executed on each Safe.",
+      "current": {
+        "title": "Your current key",
+        "address": "Signer address",
+        "registered": "Registered on {date}",
+        "notDeployed": "Its signer contract is not deployed yet.",
+        "usable": "This key works at this address. Replace it only if you lost the device or no longer trust it."
+      },
+      "oldAddress": {
+        "title": "Replace it with a key for this address",
+        "body": "Your current key was made for {rpId}. It still signs here, but new keys are made for this address. Replacing it is recommended."
+      },
+      "elsewhere": {
+        "title": "Your current key cannot be used here",
+        "body": "It was made for {rpId}. Replace it with a key for this address to sign again."
+      },
+      "register": "Create signing key",
+      "replace": "Replace signing key",
+      "replaceRecommended": "Replace with a key for this address",
+      "waiting": "Waiting for your passkey…",
+      "cancelled": "The passkey prompt was closed. No key was created.",
+      "ceremonyFailed": "The passkey could not be created. Try again.",
+      "quorum": {
+        "loading": "Checking which Safes depend on your key…",
+        "title": "Some Safes would be short of keys",
+        "body": "Replacing counts your current key as lost. With the other owners' keys only, these Safes would have fewer usable keys than the signatures they need:",
+        "safe": "Safe <b>{address}</b>: {usable} usable of {threshold} needed",
+        "consequence": "If the other owners cannot reach the threshold, nobody can move the funds of these Safes, not even to swap in your new key.",
+        "confirm": "I understand and want to replace my key anyway"
+      },
+      "done": {
+        "titleRegister": "Signing key created",
+        "titleReplace": "New signing key created",
+        "address": "Your signer address, the owner address Safes list for you:",
+        "replaceNext": "The other owners now have to sign, on each Safe, the owner change that swaps your old key for this one. Until it is executed, your old key keeps signing.",
+        "backedUp": "Your passkey is synced by your password manager or account, so a new device can use it.",
+        "deviceOnly": "This passkey stays on this device only. If you lose the device, you will need the other owners to replace it."
+      },
+      "deploy": {
+        "failedTitle": "The signer contract could not be deployed",
+        "retry": "Deploy again",
+        "deploying": "Deploying…"
+      },
+      "notFound": {
+        "title": "Not found",
+        "body": "This fund does not exist or you are not one of its administrators. Check that you are signed in with the right account."
+      }
+    }
   }
 }

@@ -95,6 +95,7 @@ export type HostKeyFinishResult =
       backupState: boolean;
       deployError: string | null;
     };
+export type HostKeyDeployResult = HostActionError | { ok: true; address: string };
 export type HostQuorumRisksResult = HostActionError | { ok: true; risks: QuorumRisk[] };
 
 // A team member who could own a Safe, with the signing key a new Safe would

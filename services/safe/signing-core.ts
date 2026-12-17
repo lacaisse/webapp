@@ -35,6 +35,7 @@ import { passkeyRowRpId, signingKeyPlace } from "@/services/safe/passkey-rp";
 import {
   beginSigningPasskeyRegistration,
   checkPasskeySigner,
+  ensurePasskeySignerDeployed,
   findActivePasskeySigner,
   finishSigningPasskeyRegistration,
   passkeyForSafe,
@@ -466,4 +467,14 @@ export async function finishKeyRegistration(a: {
 export async function keyReplacementRisks(a: { userId: string; fundId: string }): Promise<QuorumRisk[]> {
   const fund = await requireFundAdmin(a.userId, a.fundId);
   return replacementQuorumRisks({ fundId: fund.id, userId: a.userId });
+}
+
+/** Deploy (or re-check) the signer contract of the user's active key for `fundId` (after a failed deployment). */
+export async function deployKeySigner(a: { userId: string; fundId: string }): Promise<{ address: string }> {
+  requireSigningHost();
+  const fund = await requireFundAdmin(a.userId, a.fundId);
+  const row = await findActivePasskeySigner(fund.id, a.userId);
+  if (!row) throw new SafeError("passkey_missing", "No signing key for this fund");
+  const deployed = await ensurePasskeySignerDeployed(row, fund.tokenChainId);
+  return { address: deployed.address };
 }
