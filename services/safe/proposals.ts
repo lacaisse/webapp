@@ -428,7 +428,9 @@ export async function createSafe(a: {
     throw new SafeError("relayer_not_configured", "Safe relayer is not configured");
   }
   const recent = await prisma.fundSafe.count({
-    where: { fundId: fund.id, createdAt: { gt: new Date(Date.now() - DAY_MS) } },
+    // New accounts only: a Celo row is an account that exists already (it has
+    // its own limits, activation.ts).
+    where: { fundId: fund.id, primarySafeId: null, createdAt: { gt: new Date(Date.now() - DAY_MS) } },
   });
   if (recent >= MAX_SAFE_CREATIONS_PER_DAY) {
     throw new SafeError("rate_limited", "Too many Safes created today: try again tomorrow");

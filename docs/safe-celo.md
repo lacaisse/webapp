@@ -145,4 +145,6 @@ and `DEPLOYING` rows and their open paired changes stay; starting or sending ref
 - An older owner update replayed on Celo by a stranger makes the address count as taken (only
   the current update counts as ours).
 - External founders cannot approve (the app has no wallet connection).
-- Not tested as a whole yet: the end-to-end run on local forks is in progress.
+- Tested end to end on local forks of both chains only (`scripts/celo-e2e/`). Open until the first
+  real activation: what Alchemy answers on Celo (`eth_getProof`, log ranges, old state) and Celo's
+  real fee market.

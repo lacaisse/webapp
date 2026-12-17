@@ -757,7 +757,7 @@
         "phase": {
           "ready": {
             "title": "Todavía no está activa en Celo",
-            "body": "Todavía no se ha creado nada en Celo. Inicia la activación cuando quieras."
+            "body": "Inicia la activación cuando quieras."
           },
           "collecting": {
             "title": "Esperando aprobaciones",

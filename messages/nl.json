@@ -762,7 +762,7 @@
         "phase": {
           "ready": {
             "title": "Nog niet actief op Celo",
-            "body": "Er is nog niets aangemaakt op Celo. Start de activering wanneer je klaar bent."
+            "body": "Start de activering wanneer je klaar bent."
           },
           "collecting": {
             "title": "Wachten op goedkeuringen",

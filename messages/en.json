@@ -779,7 +779,7 @@
         "phase": {
           "ready": {
             "title": "Not active on Celo yet",
-            "body": "Nothing has been created on Celo yet. Start the activation when you are ready."
+            "body": "Start the activation when you are ready."
           },
           "collecting": {
             "title": "Waiting for approvals",

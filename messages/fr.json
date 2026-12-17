@@ -779,7 +779,7 @@
         "phase": {
           "ready": {
             "title": "Pas encore actif sur Celo",
-            "body": "Rien n'a encore été créé sur Celo. Lancez l'activation quand vous le souhaitez."
+            "body": "Lancez l'activation quand vous le souhaitez."
           },
           "collecting": {
             "title": "En attente d'approbations",

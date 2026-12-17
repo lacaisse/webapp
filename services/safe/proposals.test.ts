@@ -1620,6 +1620,21 @@ describe("deployment read-back", () => {
     ).rejects.toMatchObject({ code: "rate_limited" });
     expect(relayer.deploySafe).not.toHaveBeenCalled();
   });
+
+  it("does not count accounts activated on Celo towards that limit", async () => {
+    addMemberPasskey("u-a", PA);
+    addMemberPasskey("u-b", PB);
+    for (let i = 0; i < MAX_SAFE_CREATIONS_PER_DAY; i++) {
+      db.fundSafe.push({ id: `celo-${i}`, fundId: FUND.id, chainId: 42220, primarySafeId: `g-${i}`, address: `0x${i}`, status: "ACTIVE", createdAt: new Date() });
+    }
+    const refused = await createSafe({
+      fund: FUND,
+      userId: "u-a",
+      input: { name: "R", memberUserIds: ["u-a", "u-b"], memberSignerAddresses: reviewed(["u-a", "u-b"]), externalOwners: [external(D, "HW")], threshold: 2 },
+    }).then(() => null, (e: { code?: string }) => e.code);
+    expect(refused).not.toBe("rate_limited");
+    expect(relayer.deploySafe).toHaveBeenCalled();
+  });
 });
 
 describe("owners and recipients that are refused", () => {
