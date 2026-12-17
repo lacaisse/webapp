@@ -91,21 +91,15 @@ export function KeyView({
     status === "none" ? tk("register") : status === "current" ? tk("replace") : tk("replaceRecommended");
 
   return (
-    <section className="space-y-5" data-testid={`key-${status}`}>
+    <section className="space-y-5" data-testid={`key-page-${status}`}>
       <header className="space-y-1">
         <h1
           id={STATE_HEADING_ID}
           tabIndex={-1}
-          className="font-display text-2xl font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="font-display text-2xl font-semibold outline-none"
         >
           {replace ? tk("titleReplace") : tk("titleRegister")}
         </h1>
-        <p className="text-sm break-all">
-          {t.rich("common.from", {
-            domain: ctx.fundDomain,
-            b: (c) => <strong className="font-mono font-semibold">{c}</strong>,
-          })}
-        </p>
       </header>
 
       <div className="space-y-2 text-sm">

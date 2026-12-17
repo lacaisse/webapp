@@ -46,7 +46,7 @@ export function StatePanel({
         <Heading
           id={STATE_HEADING_ID}
           tabIndex={-1}
-          className="flex items-start gap-2 font-display text-xl font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="flex items-start gap-2 font-display text-xl font-semibold outline-none"
         >
           <Icon className={cn("mt-1 size-5 shrink-0", iconClass)} aria-hidden="true" />
           <span className="min-w-0">{title}</span>

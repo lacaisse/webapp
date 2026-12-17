@@ -71,7 +71,7 @@ export function TxView({
             <h1
               id={STATE_HEADING_ID}
               tabIndex={-1}
-              className="font-display text-2xl font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="font-display text-2xl font-semibold outline-none"
             >
               {t("tx.title", { nonce: tx.raw.nonce })}
             </h1>
