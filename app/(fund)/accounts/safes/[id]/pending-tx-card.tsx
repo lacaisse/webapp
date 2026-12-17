@@ -128,8 +128,8 @@ export function PendingTxCard({
   const canSign =
     canAct && !blocked && tx.status === "PENDING" && Boolean(me) && !signatureFor(me!.address);
   // Withdraw deletes a proposal nobody ran (services/safe/withdraw-rule.ts):
-  // the proposer's own; any for an owner of the Safe; for a fund OWNER only
-  // while nobody but the proposer signed.
+  // the proposer always; an owner of the Safe or a fund OWNER only while
+  // nobody but the proposer signed. The server decides again.
   const withdrawAs =
     canAct && (tx.status === "PENDING" || tx.status === "FAILED")
       ? withdrawRight({
