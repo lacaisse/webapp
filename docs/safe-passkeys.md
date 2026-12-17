@@ -60,15 +60,15 @@ Safe deploys fine with a code-less owner, but the first `checkNSignatures` would
 
 1. `startSigningPasskeyRegistrationAction` (ADMIN of the fund, step-up gated) mints a
    single-use challenge (a `Verification` row, 5 min) and returns
-   `PublicKeyCredentialCreationOptionsJSON`: `rp.id` = the apex (`APP_DOMAIN`, same as the
-   login plugin), user name / display name `Signing key · <fund name> · <email>` so pickers
+   `PublicKeyCredentialCreationOptionsJSON`: `rp.id` = `newSigningKeyRpId`: the signing host
+   while `SIGNING_HOST` is set (see "Signing host"), else the apex (`APP_DOMAIN`, as the login plugin), user name / display name `Signing key · <fund name> · <email>` so pickers
    tell it apart from the login passkey, a fresh user handle for each registration
    (`signingPasskeyUserHandle`, salted with the challenge id, so creating a new key never
    overwrites the old one on the device), ES256 only,
    `userVerification: required`, `attestation: none`.
 2. The browser runs `navigator.credentials.create` (`@simplewebauthn/browser`).
 3. `finishSigningPasskeyRegistrationAction` consumes the challenge, verifies the attestation
-   (`@simplewebauthn/server`: challenge, origin = the request host, rpID, user
+   (`@simplewebauthn/server`: challenge, origin from configuration (see "Signing host"), rpID, user
    verification), pulls `(x, y)` out of the COSE key, reads the BE / BS flags, derives the
    signer address, writes the `FundPasskeySigner` row (marking the previous active one
    `replacedAt` when the start was a `replace`), then deploys the proxy. A deployment failure
@@ -120,6 +120,56 @@ A **proposal by a passkey owner is stored unsigned** (`awaitingSignature: true`)
 runs the signing ceremony right after, so one click proposes and signs. A dismissed prompt
 leaves a valid unsigned proposal the member signs from the pending list (or withdraws). The
 Transaction Service mirror happens with the first signature.
+
+## Signing host (`SIGNING_HOST`)
+
+Off until `SIGNING_HOST` is set (name, DNS and what the host serves:
+[container.md](./container.md#signing-host)). Registration and signing then move to that one
+host, so script on a fund host, the auth host or a custom domain never meets a signing key.
+
+**Without it** nothing changes: keys are registered for the apex (`signingPasskeyRpId`) and
+used on the fund's own host.
+
+**With it:**
+
+- A **new key** gets the signing host as `FundPasskeySigner.rpId` (`newSigningKeyRpId`) and
+  works on that exact name only.
+- An **old key** (rpId = the apex, or null) is valid on the signing host too, because a
+  WebAuthn rpId covers its subdomains (`rpIdCoversHost`). It no longer signs on the fund
+  hosts: their pages link to the signing host (`SigningLinksProvider`,
+  `app/(fund)/accounts/safes/signing-host.tsx`).
+- The **expected origin** is never read from a request. The signing host passes
+  `signingHostOrigin()` (built from `SIGNING_HOST`), the fund pages `fundExpectedOrigin`
+  (built from `Fund.domain`). While the host is on, the core accepts only the signing origin.
+- `signingKeyPlace` (`passkey-rp.ts`) judges a key against the place:
+
+| Case | Answer |
+| --- | --- |
+| host on, caller is a fund page | `signing_moved`: the action returns `signingUrl` and the page follows it (`followSigningMoved`: only to the known signing origin, only a `/t/<id>` or `/key/<id>` path) |
+| host on, caller is the signing host, rpId covers it | signs |
+| host on, rpId does not cover it | `signing_key_elsewhere` |
+| host off, key of the signing host | `signing_key_elsewhere`: it cannot sign anywhere until the host is back |
+
+**The pages** (`app/(sign-host)/signing/**`; the path allowlist is
+`services/host/signing-paths.ts`, the CSP is `signingPolicy` in `lib/csp.ts`):
+
+- `/t/<transactionId>` shows the transaction from its raw fields. The browser decodes and
+  hashes them and signs only the hash it computed (`decideSigning`). Full addresses, amounts,
+  Safe, network, nonce and hashes are shown.
+- `/key/<fundId>` registers or replaces the user's key, with step-up and a quorum warning.
+- They show **no typed text**: no fund or Safe name, note, recipient or owner label. Token
+  names come only from a pinned list (`pinnedTokenSymbol` in
+  `components/safe-signing/tx-facts.tsx`: EURe, WXDAI, BREAD and the native coin, matched by
+  contract address). Any other token shows "unknown token" and its address (`pinnedTokens`).
+  The quorum warning lists Safes by address.
+- A missing transaction and one the user may not see get the same answer.
+
+**Moving an old key.** An apex key keeps signing on the signing host, so a move is advised,
+not required. On `/key/<fundId>` choose replace: the new key is registered for the signing
+host and the old row is closed (`replacedAt`). The old key stays an owner of each Safe, and
+keeps signing there, until the owner swap executes. Per Safe, another owner then proposes the
+swap to the new key and the owners sign it (see "Recovery rules"). The page warns, with
+`replace_below_quorum`, when the replacement would leave a Safe unable to reach its threshold.
 
 ## Checking what a transaction does
 

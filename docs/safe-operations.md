@@ -32,6 +32,24 @@ Read what the signing screen shows (amount, recipient, owners) and compare it wi
 expect. A hardware wallet owner checks it again in Safe{Wallet}: that check does not depend on
 La Caisse. Transactions created only in Safe{Wallet} do not appear in La Caisse.
 
+## Where you sign
+
+Once it is switched on, signing happens on one address, `sign.lacaisse.eu`. La Caisse takes
+you there when you press Sign, and brings you back afterwards. Before you use your passkey,
+**check that the address bar shows exactly that address**. Nobody will ask you to sign
+anywhere else, by mail, chat or phone. If someone does, stop and call the other owners.
+
+The signing page shows the amounts and addresses in full and names only a few well-known
+tokens. It shows no text that someone typed, such as notes or labels. Compare the address and
+the amount with what you expect.
+
+**Moving an old key.** A key made before the switch still works on the new address, so
+nothing breaks. We still recommend moving it: open the signing page for your key and replace
+it. The old key remains an owner, and keeps signing, until the swap is done. So on each
+Safe you own, another owner proposes the swap to your new key and the owners sign it, as in
+"When a device is lost". Do it with the owners, not alone, and keep your threshold in
+mind: a replacement that leaves a Safe unable to reach it is flagged before you confirm.
+
 ## When a device is lost
 
 - **Phone or computer with a signing passkey**: log in from another device and choose "Replace
