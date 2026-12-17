@@ -55,12 +55,14 @@ import {
   getSigningPasskeyStatus,
   type SafeDetail,
 } from "../data";
+import { addressOfferedForDeposit } from "@/services/safe/safe-address";
 import { formatNative, isDeployedAddress, isLowGas, thresholdLabel } from "../format";
 import { SignTxHost } from "../passkey-hooks";
 import { RetryDeployButton } from "../retry-deploy-button";
 import { SafeAddress } from "../safe-address";
 import { SafeDetailSkeleton, SafeTxListSkeleton } from "../skeleton";
 import { SafeStatusBadge } from "../status-badge";
+import { ConfirmAddressDialog } from "./confirm-address-dialog";
 import { ConversionsCard } from "./conversions-card";
 import { ConvertDialog, type ConvertPairOption } from "./convert-dialog";
 import { HistoryList } from "./history-list";
@@ -183,9 +185,13 @@ async function SafeDetailView({
     getSafeBalance(safe.chainId, safe.address, token),
     getExtraBalances(display, sameChain ? [safe.address] : []),
   ]).then(([main, extra]) => ({ main, extra }));
-  // A Safe whose address is not the one its setup gives is shown, never
-  // driven: no proposing, signing or execution from this page.
+  // A Safe whose address differs from its seal or setup is shown, never
+  // driven: no proposing, signing or execution from this page. Only a proven
+  // (sealed) address is offered for copying and deposits.
   const addressDiffers = safe.addressProof === "differs";
+  const addressProven = addressOfferedForDeposit(safe.addressProof);
+  const canConfirmAddress =
+    membership.role === "OWNER" || safe.owners.some((o) => o.userId === user.id);
   const active = safe.status === "ACTIVE" && !addressDiffers;
   // Token conversions (services/convert): the pairs this fund is offered
   // (both ends among its display tokens) and this Safe's conversions.
@@ -286,7 +292,7 @@ async function SafeDetailView({
           </div>
           {deployed && (
             <div className="flex flex-wrap items-center gap-3">
-              <SafeAddress address={safe.address} full copyable={!addressDiffers} />
+              <SafeAddress address={safe.address} full copyable={addressProven} />
               {safe.status !== "DEPLOYING" && (
                 <a
                   href={safeWalletUrl(safe.chainId, safe.address)}
@@ -381,10 +387,18 @@ async function SafeDetailView({
       {deployed && safe.status === "ACTIVE" && safe.addressProof === "unproven" && (
         <Alert variant="warning" data-testid="address-unproven">
           <AlertTriangle className="size-4" />
-          <AlertDescription>{t("detail.addressUnproven")}</AlertDescription>
+          <AlertTitle>{t("detail.addressUnprovenTitle")}</AlertTitle>
+          <AlertDescription>
+            <p>{t("detail.addressUnproven")}</p>
+            {canConfirmAddress && (
+              <div className="mt-2">
+                <ConfirmAddressDialog safeId={safe.id} hasPasskey={hasPasskey} names={names} />
+              </div>
+            )}
+          </AlertDescription>
         </Alert>
       )}
-      {deployed && safe.status === "ACTIVE" && !addressDiffers && (
+      {deployed && safe.status === "ACTIVE" && addressProven && (
         <DepositCheckNote
           chainId={safe.chainId}
           address={safe.address}

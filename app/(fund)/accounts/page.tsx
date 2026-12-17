@@ -35,6 +35,7 @@ import {
   getSigningPasskeyStatus,
 } from "./safes/data";
 import { SigningKeyCard } from "./safes/signing-key-card";
+import { addressOfferedForDeposit } from "@/services/safe/safe-address";
 import { formatNative, isDeployedAddress, thresholdLabel } from "./safes/format";
 import { RetryDeployButton } from "./safes/retry-deploy-button";
 import { SafeAddress } from "./safes/safe-address";
@@ -258,7 +259,7 @@ async function AccountsTable() {
                       address={s.address}
                       href={safeWalletUrl(s.chainId, s.address)}
                       linkLabel={tSafes("openInSafeWallet")}
-                      copyable={s.addressProof !== "differs"}
+                      copyable={addressOfferedForDeposit(s.addressProof)}
                     />
                   ) : (
                     // Not deployed yet: the address column holds a placeholder.

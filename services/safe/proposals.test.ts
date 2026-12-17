@@ -67,6 +67,7 @@ import { MULTISEND_CALL_ONLY_BY_CHAIN, passkeyVerifiersFor } from "./config";
 import { parseContractSignature } from "./passkey-signature";
 import { erc20TransferData, safeTxFromRow, safeTxHash, swapOwnerData } from "./safe-tx";
 import { derivePasskeySignerAddress } from "./signer-address";
+import { checkAddressSeal } from "./address-seal";
 import { fake, resetFake } from "./test-fake-prisma";
 import {
   MAX_OPEN_PROPOSALS_PER_PROPOSER,
@@ -340,6 +341,7 @@ describe("passkey owners", () => {
   });
 
   it("createSafe lists the members' signer contracts as PASSKEY owners (deployed first)", async () => {
+    vi.stubEnv("APP_CRED_KEY", "ef".repeat(32));
     for (const [userId, address] of [["u-a", PA], ["u-b", PB], ["u-c", PC]] as const) {
       db.user.push({ id: userId, name: userId, email: `${userId}@x.test` });
       db.fundMember.push({ fundId: FUND.id, userId, role: "ADMIN" });
@@ -373,6 +375,10 @@ describe("passkey owners", () => {
     const row = db.fundSafe.find((x) => x.id === id)!;
     expect(row.setupOwners).toEqual(relayer.deploySafe.mock.calls[0][0].owners);
     expect(row.setupThreshold).toBe(2);
+    // ...and sealed by the server (address-seal.ts).
+    expect(row.addressSeal).toMatch(/^v1:/);
+    expect(checkAddressSeal(row as unknown as Parameters<typeof checkAddressSeal>[0])).toBe("valid");
+    vi.unstubAllEnvs();
   });
 
   it("createSafe enforces the recovery rules", async () => {

@@ -26,6 +26,8 @@
 //   Fund.citizenPayApiKeyEnc         v1, no binding
 //   Fund.citizenPayEventsSecretEnc   v1, no binding
 //   FundSigner.privateKeyEnc         v2 bound to "signer:<fundId>:<userId>"
+//   FundSafe.addressSeal             HMAC under a key derived from APP_CRED_KEY,
+//                                    re-sealed (services/safe/address-seal-core.ts)
 //                                    (legacy v1 rows possible; null once the
 //                                    key was deleted)
 //

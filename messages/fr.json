@@ -418,9 +418,20 @@
         "pendingEmpty": "Rien à signer pour le moment.",
         "configWarningTitle": "Configuration non standard",
         "configWarningBody": "Ce Safe n'est plus un Safe 1.4.1 standard : {drift}. Un module peut exécuter sans signature et un guard peut bloquer ou filtrer les transactions. La Caisse n'exécute plus rien tant que cela n'est pas corrigé dans Safe'{Wallet}'.",
-        "addressDiffersTitle": "Cette adresse ne correspond pas au Safe créé",
-        "addressDiffersBody": "L'adresse enregistrée pour ce Safe n'est pas celle que donnent ses propriétaires et son seuil à la création. N'y déposez rien. Proposer, signer et exécuter sont bloqués. Vérifiez le Safe dans Safe'{Wallet}' et contactez l'équipe La Caisse.",
-        "addressUnproven": "La Caisse n'a pas pu confirmer cette adresse : comparez-la dans Safe'{Wallet}' avant de déposer."
+        "addressDiffersTitle": "Cette adresse ne correspond pas à ce que La Caisse a enregistré",
+        "addressDiffersBody": "L'adresse enregistrée pour ce Safe ne correspond pas à ce que La Caisse a enregistré à sa création ou à la confirmation de son adresse. N'y déposez rien. Proposer, signer et exécuter sont bloqués. Vérifiez le Safe dans Safe'{Wallet}' et contactez l'équipe La Caisse.",
+        "addressUnproven": "La Caisse n'a pas encore confirmé cette adresse. Avant de déposer, ouvrez le Safe dans Safe'{Wallet}' depuis un portefeuille matériel et comparez l'adresse, les propriétaires et le seuil.",
+        "addressUnprovenTitle": "Confirmez l'adresse de ce Safe",
+        "confirmAddress": {
+          "open": "J'ai comparé cette adresse",
+          "title": "Confirmer l'adresse du Safe",
+          "description": "Comparez ces valeurs avec Safe'{Wallet}', ouvert depuis un portefeuille matériel. Les propriétaires et le seuil viennent d'être lus sur la chaîne.",
+          "reading": "Lecture du Safe sur la chaîne…",
+          "address": "Adresse",
+          "ownersOnChain": "Propriétaires sur la chaîne ({threshold} sur {count} pour signer)",
+          "check": "J'ai comparé l'adresse, les propriétaires et le seuil dans Safe'{Wallet}' et ils sont identiques.",
+          "confirm": "Confirmer l'adresse"
+        }
       },
       "tabs": {
         "transactions": "Transactions",
@@ -809,8 +820,9 @@
         "holderRequired": "Indiquez qui détient cette clé.",
         "holderNameTooLong": "Le nom est trop long (80 caractères max.).",
         "acknowledgeRequired": "Confirmez que vous avez vérifié l'adresse avec la personne qui la détient.",
-        "address_mismatch": "L'adresse de ce Safe ne correspond pas au Safe créé. Rien ne peut y être proposé, signé ni exécuté.",
-        "owner_key_changed": "La clé de signature d'un membre de l'équipe a changé depuis votre vérification. Vérifiez à nouveau les propriétaires."
+        "address_mismatch": "L'adresse de ce Safe ne correspond pas à ce que La Caisse a enregistré. Rien ne peut y être proposé, signé ou exécuté.",
+        "owner_key_changed": "La clé de signature d'un membre de l'équipe a changé depuis votre vérification. Vérifiez à nouveau les propriétaires.",
+        "config_drift": "La configuration de ce Safe n'est pas celle attendue. Son adresse ne peut pas être confirmée."
       },
       "archived": {
         "title": "Safes archivés",
@@ -2657,7 +2669,17 @@
           "config_drift": {
             "subject": "{fundName} : vérifiez la configuration de {safeName}",
             "intro": "La configuration d'un Safe de {fundName} diffère de celle attendue.",
-            "notYou": "Si personne dans votre équipe n'a fait ce changement, ne signez et n'exécutez rien sur ce Safe et contactez dès maintenant les autres propriétaires de la caisse."
+            "notYou": "Si personne dans votre équipe n'a fait ce changement, ne signez et n'exécutez rien sur ce Safe et contactez dès maintenant les autres propriétaires de la caisse.",
+            "address_unconfirmed": {
+              "subject": "{fundName} : merci de confirmer l'adresse de {safeName}",
+              "intro": "La Caisse garde désormais une confirmation de l'adresse de chaque Safe. {safeName} a été créé avant, son adresse n'est donc pas encore confirmée. Cela ne signale aucun problème sur le Safe.",
+              "notYou": "Ouvrez le Safe dans Safe'{Wallet}' depuis un portefeuille matériel, comparez son adresse, ses propriétaires et son seuil avec la page dans La Caisse, puis cliquez sur « J'ai comparé cette adresse ». D'ici là, La Caisse ne propose pas l'adresse pour des dépôts."
+            },
+            "address_confirmed": {
+              "subject": "{fundName} : l'adresse de {safeName} a été confirmée",
+              "intro": "Une personne a confirmé l'adresse d'un Safe de {fundName} après l'avoir comparée dans Safe'{Wallet}'.",
+              "notYou": "Si personne dans votre équipe ne l'a fait, ne déposez rien sur ce Safe et contactez dès maintenant les autres propriétaires de la caisse."
+            }
           }
         },
         "confirmed": "Ce que fait la transaction, lu dans la transaction elle-même :",

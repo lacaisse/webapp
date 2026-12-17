@@ -23,7 +23,8 @@ import {
   type SafeTransfersFund,
   type SafeTransfersPage,
 } from "@/services/safe/transfers";
-import { proveSafeAddress, type SafeAddressProof } from "@/services/safe/safe-address";
+import { safeAddressProof, type ProofRow } from "@/services/safe/address-seal";
+import type { SafeAddressProof } from "@/services/safe/safe-address";
 import type { Address, Hex, SafeTxSummary } from "@/services/safe/types";
 import { txContextFor } from "@/services/safe/verify/context";
 import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "@/services/safe/verify/context-rule";
@@ -59,14 +60,8 @@ const OPEN_STATUSES: FundSafeTxStatus[] = ["PENDING", "EXECUTING", "FAILED"];
 // ---------------------------------------------------------------------------
 
 /** The address proof of a Safe row; a pending placeholder proves nothing yet. */
-function proofOf(r: {
-  chainId: number;
-  address: string;
-  saltNonce: string;
-  setupOwners: string[];
-  setupThreshold: number | null;
-}): SafeAddressProof {
-  return isDeployedAddress(r.address) ? proveSafeAddress(r) : "unproven";
+function proofOf(r: ProofRow): SafeAddressProof {
+  return isDeployedAddress(r.address) ? safeAddressProof(r) : "unproven";
 }
 
 export type SafeListRow = {
@@ -127,9 +122,11 @@ export const getSafes = cache(
         threshold: true,
         status: true,
         errorMessage: true,
+        fundId: true,
         saltNonce: true,
         setupOwners: true,
         setupThreshold: true,
+        addressSeal: true,
         _count: {
           select: {
             owners: { where: { removedAt: null } },

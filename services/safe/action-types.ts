@@ -20,6 +20,10 @@ export type ActionError = { error: string; code?: typeof REAUTH_REQUIRED };
 
 // Every result that may carry `reauth_required` includes ActionError.
 export type SafeActionResult = ActionError | { ok: true };
+// The confirm-address dialog: what the chain says now.
+export type SafeOnChainResult =
+  | ActionError
+  | { ok: true; address: string; chainId: number; owners: string[]; threshold: number };
 export type CreateSafeActionResult = ActionError | { ok: true; safeId: string };
 export type ProposeActionResult =
   | ActionError

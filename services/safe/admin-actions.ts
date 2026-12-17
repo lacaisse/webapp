@@ -20,6 +20,7 @@ import type {
   SafeOwnerHoldersResult,
   ProposeActionResult,
   SafeActionResult,
+  SafeOnChainResult,
   SafeSignerCandidatesResult,
   SafeTransfersActionResult,
   SignActionResult,
@@ -51,6 +52,7 @@ import {
   type ProposeOwnerChangeInput,
   type ProposeTransferInput,
 } from "./schemas";
+import { confirmSafeAddress, readSafeForConfirm } from "./address-confirm";
 import { syncSafe } from "./sync";
 import { withdrawNeedsStepUp } from "./withdraw-rule";
 import { loadSafeTransfers } from "./transfers";
@@ -182,6 +184,53 @@ export async function unarchiveSafeAction(input: { safeId: string }): Promise<Sa
     return { ok: true };
   } catch (e) {
     return { error: errorFor(t, e, "unarchive") };
+  }
+}
+
+// Confirming the address of a Safe without a seal (address-confirm.ts): an
+// owner of the Safe or a fund OWNER, after a recent sign-in.
+export async function readSafeForConfirmAction(input: { safeId: string }): Promise<SafeOnChainResult> {
+  const t = await getTranslations();
+  const { fund, user, membership } = await requireFundRole("ADMIN");
+  const parsed = SafeIdSchema.safeParse(input);
+  if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
+  try {
+    const live = await readSafeForConfirm({
+      fundId: fund.id,
+      safeId: parsed.data.safeId,
+      userId: user.id,
+      isFundOwner: membership.role === "OWNER",
+    });
+    return { ok: true, ...live };
+  } catch (e) {
+    return { error: errorFor(t, e, "confirm address (read)") };
+  }
+}
+
+export async function confirmSafeAddressAction(input: {
+  safeId: string;
+  address: string;
+}): Promise<SafeActionResult> {
+  const t = await getTranslations();
+  const { fund, user, membership } = await requireFundRole("ADMIN");
+  const parsed = SafeIdSchema.safeParse({ safeId: input.safeId });
+  if (!parsed.success || typeof input.address !== "string") {
+    return { error: t("fund.safes.errors.not_found" as never) };
+  }
+  const stepUp = await requireStepUp(t);
+  if (stepUp) return stepUp;
+  try {
+    await confirmSafeAddress({
+      fundId: fund.id,
+      safeId: parsed.data.safeId,
+      userId: user.id,
+      isFundOwner: membership.role === "OWNER",
+      address: input.address,
+    });
+    revalidateSafe(parsed.data.safeId);
+    return { ok: true };
+  } catch (e) {
+    return { error: errorFor(t, e, "confirm address") };
   }
 }
 
