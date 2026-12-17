@@ -13,7 +13,8 @@
 // with exactly those owners and nothing else in its setup. No RPC: the proxy
 // creation code is kept here and pinned by its hash per chain (config.ts).
 
-import { getAddress, keccak256 } from "viem";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { encodeAbiParameters, getAddress, hexToBytes, keccak256, toFunctionSelector } from "viem";
 
 import { safeContractsFor } from "@/services/safe/config";
 import { predictSafeAddress, safeSetupData } from "@/services/safe/safe-tx";
@@ -80,6 +81,71 @@ export function safeAddressFor(a: {
     saltNonce: a.saltNonce,
     proxyCreationCode: safeProxyCreationCodeFor(a.chainId),
   });
+}
+
+/**
+ * safeAddressFor for many setups of one chain and salt nonce (the setup
+ * search): what does not depend on the owners or threshold is computed once,
+ * each call builds the setup calldata in place and hashes three times. Takes
+ * the owners as 20-byte arrays (hexToBytes), already sorted as safeAddressFor
+ * sorts them (sortSafeOwners), and returns the lower-case address. Equal to
+ * safeAddressFor (setup-search.test.ts).
+ */
+export function safeAddressDeriver(a: { chainId: number; saltNonce: bigint }): (sortedOwners: readonly Uint8Array[], threshold: number) => string {
+  const contracts = safeContractsFor(a.chainId);
+  const bytecodeHash = hexToBytes(
+    keccak256(`${safeProxyCreationCodeFor(a.chainId)}${encodeAbiParameters([{ type: "address" }], [getAddress(contracts.singleton)]).slice(2)}`),
+  );
+  const factory = hexToBytes(getAddress(contracts.proxyFactory));
+  const fallback = hexToBytes(getAddress(contracts.fallbackHandler));
+  const saltWord = hexToBytes(`0x${a.saltNonce.toString(16).padStart(64, "0")}`);
+  if (a.saltNonce < BigInt(0) || saltWord.length !== 32) throw new SafeError("config", "Salt nonce out of range");
+  const selector = hexToBytes(SETUP_SELECTOR);
+  // setup(address[] owners, uint256 threshold, address to, bytes data,
+  //       address fallbackHandler, address paymentToken, uint256 payment, address paymentReceiver)
+  // = selector, 8 head words, then owners (length + words), then data (length 0).
+  const saltBuf = new Uint8Array(64);
+  saltBuf.set(saltWord, 32);
+  const create2 = new Uint8Array(85);
+  create2[0] = 0xff;
+  create2.set(factory, 1);
+  create2.set(bytecodeHash, 53);
+  return (owners, threshold) => {
+    const n = owners.length;
+    const buf = new Uint8Array(4 + 32 * 8 + 32 + 32 * n + 32);
+    buf.set(selector, 0);
+    word(buf, 4, 0x100); // owners at 8 words
+    word(buf, 4 + 32, threshold);
+    word(buf, 4 + 32 * 3, 0x100 + 32 + 32 * n); // data after the owners
+    buf.set(fallback, 4 + 32 * 4 + 12);
+    word(buf, 4 + 32 * 8, n);
+    for (let i = 0; i < n; i++) {
+      const o = owners[i]!;
+      if (o.length !== 20) throw new SafeError("config", "An owner is not 20 bytes");
+      buf.set(o, 4 + 32 * 9 + 32 * i + 12);
+    }
+    // keccak_256 directly: viem's keccak256 goes through an older, slower copy.
+    saltBuf.set(keccak_256(buf), 0);
+    create2.set(keccak_256(saltBuf), 21);
+    const h = keccak_256(create2);
+    let out = "0x";
+    for (let i = 12; i < 32; i++) out += HEX[h[i]!];
+    return out;
+  };
+}
+
+const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+
+const SETUP_SELECTOR = toFunctionSelector(
+  "setup(address[],uint256,address,bytes,address,address,uint256,address)",
+);
+
+function word(buf: Uint8Array, at: number, value: number): void {
+  let v = value;
+  for (let i = 31; i >= 0 && v > 0; i--) {
+    buf[at + i] = v & 0xff;
+    v = Math.floor(v / 256);
+  }
 }
 
 export type SafeAddressProof = "proven" | "differs" | "unproven";
