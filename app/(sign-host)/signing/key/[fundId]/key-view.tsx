@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import type { QuorumRisk } from "@/services/safe/passkey-signers";
 
 import { BackLink, STATE_HEADING_ID, StatePanel } from "../../_components/state-panel";
-import { keyStatus, replaceModes, shownRisks, type KeyPageContext, type ReplaceMode } from "./model";
+import { keyStatus, replaceModes, shownRisks, type KeyPageContext, type ReplaceMode, type ShownRisk } from "./model";
 
 // What `/key/<fundId>` shows. Pure: key-registration.tsx holds the state and
 // runs the actions. Shows the fund's domain and addresses only.
@@ -243,7 +243,7 @@ function QuorumNotice({
   onConfirmedChange,
 }: {
   mode: ReplaceMode;
-  risks: { key: string; address: string; usable: number; threshold: number }[];
+  risks: ShownRisk[];
   confirmed: boolean;
   disabled: boolean;
   onConfirmedChange: (confirmed: boolean) => void;
@@ -255,7 +255,8 @@ function QuorumNotice({
       {risks.map((r) => (
         <li key={r.key}>
           {tk.rich(`${ns}.safe`, {
-            address: r.address,
+            // The network too: a Celo account has its Gnosis Safe's address.
+            address: r.network ? `${r.address} (${r.network})` : r.address,
             usable: r.usable,
             threshold: r.threshold,
             b: (c) => <span className="font-mono break-all">{c}</span>,

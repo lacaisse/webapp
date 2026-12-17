@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { chainName } from "@/components/safe-signing/amounts";
 import type { QuorumRisk } from "@/services/safe/passkey-signers";
 
 // The key page's pure parts (model.test.ts).
@@ -36,9 +37,20 @@ export function keyStatus(ctx: Pick<KeyPageContext, "host" | "activeKey">): KeyS
   return k.rpId.toLowerCase() === ctx.host.toLowerCase() ? "current" : "oldAddress";
 }
 
-/** Risks as shown here: the Safe's address instead of its (typed) name. */
-export function shownRisks(risks: QuorumRisk[]): { key: string; address: string; usable: number; threshold: number }[] {
-  return risks.map((r) => ({ key: r.safeId, address: r.address ?? "", usable: r.usableAfter, threshold: r.threshold }));
+export type ShownRisk = { key: string; address: string; network: string | null; usable: number; threshold: number };
+
+/**
+ * Risks as shown here: the Safe's address instead of its (typed) name, and
+ * its network (a Celo account has the Gnosis Safe's address).
+ */
+export function shownRisks(risks: QuorumRisk[]): ShownRisk[] {
+  return risks.map((r) => ({
+    key: r.safeId,
+    address: r.address ?? "",
+    network: r.chainId !== undefined ? chainName(r.chainId) : null,
+    usable: r.usableAfter,
+    threshold: r.threshold,
+  }));
 }
 
 /**

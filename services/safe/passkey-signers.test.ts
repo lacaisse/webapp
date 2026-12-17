@@ -250,6 +250,21 @@ describe("quorumRisksFor", () => {
   });
 });
 
+describe("quorumRisksFor: Gnosis and Celo rows of one account", () => {
+  it("lists each network's row with its chainId (same name and address on both)", () => {
+    const owners = [
+      { kind: "PASSKEY" as const, userId: "user1", replaced: false },
+      { kind: "PASSKEY" as const, userId: "user2", replaced: false },
+    ];
+    const row = (id: string, chainId: number) => ({ id, name: "Reserve", address: "0xabc", chainId, threshold: 2, owners });
+    const risks = quorumRisksFor([row("g1", 100), row("c1", 42220)], "user1", new Set(["user1", "user2"]));
+    expect(risks).toEqual([
+      { safeId: "g1", name: "Reserve", address: "0xabc", chainId: 100, threshold: 2, usableAfter: 1 },
+      { safeId: "c1", name: "Reserve", address: "0xabc", chainId: 42220, threshold: 2, usableAfter: 1 },
+    ]);
+  });
+});
+
 describe("finishSigningPasskeyRegistration", () => {
   const CHALLENGE_ID = "0123456789abcdef0123456789abcdef";
 

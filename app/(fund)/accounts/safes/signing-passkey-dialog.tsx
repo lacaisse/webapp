@@ -18,6 +18,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 
 import { useStepUp } from "@/components/reauth-dialog";
+import { chainName } from "@/components/safe-signing/amounts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -255,7 +256,12 @@ export function SigningPasskeyDialog({
                 <ul className="list-disc pl-4">
                   {risks.map((r) => (
                     <li key={r.safeId} className="break-words">
-                      {t("quorumSafe", { name: r.name, usable: r.usableAfter, threshold: r.threshold })}
+                      {t("quorumSafe", {
+                        // A Celo account has its Gnosis Safe's name: name the network.
+                        name: r.chainId !== undefined && risks.some((x) => x.chainId !== r.chainId) ? `${r.name} (${chainName(r.chainId)})` : r.name,
+                        usable: r.usableAfter,
+                        threshold: r.threshold,
+                      })}
                     </li>
                   ))}
                 </ul>

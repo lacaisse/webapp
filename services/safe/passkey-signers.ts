@@ -319,12 +319,21 @@ export async function passkeyForSafe(a: {
 // ---------------------------------------------------------------------------
 
 // `address`: the Safe's address, for pages that show no names (the signing host).
-export type QuorumRisk = { safeId: string; name: string; address?: string; threshold: number; usableAfter: number };
+// `chainId`: its network; a Celo row has the Gnosis Safe's name and address.
+export type QuorumRisk = {
+  safeId: string;
+  name: string;
+  address?: string;
+  chainId?: number;
+  threshold: number;
+  usableAfter: number;
+};
 
 export type QuorumSafeShape = {
   id: string;
   name: string;
   address?: string;
+  chainId?: number;
   threshold: number;
   owners: {
     kind: "MEMBER" | "PASSKEY" | "EXTERNAL";
@@ -364,6 +373,7 @@ export function quorumRisksFor(
         safeId: s.id,
         name: s.name,
         ...(s.address ? { address: s.address } : {}),
+        ...(s.chainId !== undefined ? { chainId: s.chainId } : {}),
         threshold: s.threshold,
         usableAfter: usable,
       });
@@ -384,6 +394,7 @@ async function quorumRisksIn(db: Db, fundId: string, userId: string): Promise<Qu
       id: true,
       name: true,
       address: true,
+      chainId: true,
       threshold: true,
       owners: {
         where: { removedAt: null },
@@ -405,6 +416,7 @@ async function quorumRisksIn(db: Db, fundId: string, userId: string): Promise<Qu
       id: s.id,
       name: s.name,
       address: s.address,
+      chainId: s.chainId,
       threshold: s.threshold,
       owners: s.owners.map((o) => ({
         kind: o.kind,

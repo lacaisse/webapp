@@ -227,3 +227,28 @@ describe("KeyView", () => {
   });
 });
 
+
+describe("KeyView: an account active on Gnosis and Celo", () => {
+  // Both rows share the address: the network tells them apart.
+  const both = [
+    { safeId: "g1", name: "TYPED_SAFE_NAME", address: SAFE_A, chainId: 100, threshold: 2, usableAfter: 1 },
+    { safeId: "c1", name: "TYPED_SAFE_NAME", address: SAFE_A, chainId: 42220, threshold: 2, usableAfter: 1 },
+  ];
+
+  it("names each row's network, keyed by row", () => {
+    const shown = shownRisks(both);
+    expect(shown.map((r) => [r.key, r.network])).toEqual([["g1", "Gnosis"], ["c1", "Celo"]]);
+    const html = render(withKey("sign.example.org"), { risks: both }, false);
+    expect(html).toContain(`${SAFE_A} (Gnosis)`);
+    expect(html).toContain(`${SAFE_A} (Celo)`);
+    expect(html).not.toContain("TYPED_SAFE_NAME");
+    for (const mode of ["move", "lost"] as const) {
+      const moved = render(withKey("example.org"), { mode, risks: both }, false);
+      expect(moved).toContain(`${SAFE_A} (Celo)`);
+    }
+  });
+
+  it("an older answer without a network still renders", () => {
+    expect(shownRisks([{ safeId: "s1", name: "x", address: SAFE_A, threshold: 2, usableAfter: 1 }])[0]!.network).toBeNull();
+  });
+});
