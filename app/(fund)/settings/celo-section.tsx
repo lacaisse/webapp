@@ -88,7 +88,9 @@ export function CeloSection({
 
       <p className="text-xs text-muted-foreground">
         {t("activeCount", { count: activeCount })}
-        <span role="status">{saved && !pending ? ` · ${t("saved")}` : null}</span>
+        <span role="status">
+          {saved && !pending ? ` · ${t("saved")}` : null}
+        </span>
       </p>
 
       {error && (
@@ -97,7 +99,13 @@ export function CeloSection({
         </Alert>
       )}
 
-      {checked && <CeloTokensForm tokens={tokens} hasPasskey={hasPasskey} />}
+      {(checked || tokens.length > 0) && (
+        <CeloTokensForm
+          tokens={tokens}
+          hasPasskey={hasPasskey}
+          canAdd={checked}
+        />
+      )}
 
       {stepUp.dialog}
 

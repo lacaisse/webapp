@@ -34,9 +34,12 @@ const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export function CeloTokensForm({
   tokens,
   hasPasskey,
+  canAdd = true,
 }: {
   tokens: CustomDisplayToken[];
   hasPasskey: boolean;
+  // False while Celo is off: the list stays so tokens can still be removed.
+  canAdd?: boolean;
 }) {
   const t = useTranslations("fund.settings.token.customTokens");
   const tCelo = useTranslations("fund.settings.celo");
@@ -82,7 +85,9 @@ export function CeloTokensForm({
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
                   <span className="font-medium">{tok.symbol}</span>
-                  <span className="truncate text-muted-foreground">{tok.name}</span>
+                  <span className="truncate text-muted-foreground">
+                    {tok.name}
+                  </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                   <span className="inline-flex items-center gap-0.5">
@@ -105,28 +110,30 @@ export function CeloTokensForm({
         </ul>
       )}
 
-      <form onSubmit={onAdd} className="space-y-2">
-        <Label htmlFor="celo-token-address">{t("address")}</Label>
-        <div className="flex gap-2">
-          <Input
-            id="celo-token-address"
-            value={address}
-            onChange={(e) => {
-              setAddress(e.target.value);
-              setError(null);
-            }}
-            placeholder={t("addressPlaceholder")}
-            autoComplete="off"
-            spellCheck={false}
-            className="font-mono text-xs"
-            disabled={adding}
-          />
-          <Button type="submit" disabled={adding || address.trim() === ""}>
-            {adding ? <Loader2 className="animate-spin" /> : <Plus />}
-            {adding ? t("adding") : tCelo("addToken")}
-          </Button>
-        </div>
-      </form>
+      {canAdd && (
+        <form onSubmit={onAdd} className="space-y-2">
+          <Label htmlFor="celo-token-address">{t("address")}</Label>
+          <div className="flex gap-2">
+            <Input
+              id="celo-token-address"
+              value={address}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                setError(null);
+              }}
+              placeholder={t("addressPlaceholder")}
+              autoComplete="off"
+              spellCheck={false}
+              className="font-mono text-xs"
+              disabled={adding}
+            />
+            <Button type="submit" disabled={adding || address.trim() === ""}>
+              {adding ? <Loader2 className="animate-spin" /> : <Plus />}
+              {adding ? t("adding") : tCelo("addToken")}
+            </Button>
+          </div>
+        </form>
+      )}
 
       {error && (
         <Alert variant="destructive">
@@ -190,10 +197,18 @@ function RemoveTokenButton({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
+          <Button
+            variant="outline"
+            onClick={() => setOpen(false)}
+            disabled={pending}
+          >
             {tCommon("cancel")}
           </Button>
-          <Button variant="destructive" onClick={onConfirm} disabled={pending || stepUp.pending}>
+          <Button
+            variant="destructive"
+            onClick={onConfirm}
+            disabled={pending || stepUp.pending}
+          >
             {t("remove")}
           </Button>
         </DialogFooter>
