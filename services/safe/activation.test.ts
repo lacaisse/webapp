@@ -631,13 +631,35 @@ describe("one click (signers never changed)", () => {
     spy2.mockRestore();
   });
 
-  it("an old proxy made by a stranger whose history cannot be read (M5): fresh by its storage root, no log scan", async () => {
+  it("an old proxy made by a stranger whose history cannot be read (M5): one click stays fresh by its storage root", async () => {
+    // The logs are asked for (L1) and cannot be read: the founders are
+    // today's signers, so one click goes on (freshOrHistory).
     const { readSafeHistory } = await import("./activation-relayer");
     strangerCreates(chain.gnosis.owners, 2);
     for (const o of chain.gnosis.owners) chain.celoCode.add(o.toLowerCase());
     chain.historyFails = true;
     vi.mocked(readSafeHistory).mockClear();
     expect((await view()).blockReason).toBeNull();
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({ outcome: "active" });
+    expect(readSafeHistory).toHaveBeenCalled();
+  });
+
+  it("L1: fresh storage is not proof that nothing ran; a foreign execution undone to zero is taken (one click)", async () => {
+    // The founders gave e.g. a token allowance and wrote every slot back,
+    // the nonce included: the storage root is the founding one again.
+    strangerCreates(chain.gnosis.owners, 2);
+    foundersExecute(RIGGED, { owners: chain.gnosis.owners, threshold: 2, nonce: 0 });
+    chain.storageDirty = false;
+    for (const o of chain.gnosis.owners) chain.celoCode.add(o.toLowerCase());
+    expect((await view()).blockReason).toBe("taken");
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: TAKEN });
+    expect(celoRow()).toBeUndefined();
+    expect(chain.sends).toHaveLength(0);
+  });
+
+  it("L1: our own creation needs no log read; a stranger's proxy does", async () => {
+    const { readSafeHistory } = await import("./activation-relayer");
+    vi.mocked(readSafeHistory).mockClear();
     expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({ outcome: "active" });
     expect(readSafeHistory).not.toHaveBeenCalled();
   });
@@ -939,6 +961,24 @@ describe("collecting approvals", () => {
     // Cancel and Start again: still taken
     await cancelActivation({ fundId: FUND, safeId: "g1" });
     await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: TAKEN });
+  });
+
+  it("L1: changed signers, a stranger's proxy whose execution was undone to a fresh root: taken; unreadable logs keep today's rule", async () => {
+    strangerCreates(asc([P1, P2, S4]), 2);
+    foundersExecute(RIGGED, { owners: asc([P1, P2, S4]), threshold: 2, nonce: 0 });
+    chain.storageDirty = false;
+    for (const o of [P1, P2, S4]) chain.celoCode.add(o.toLowerCase());
+    // Logs readable: taken before any row or send.
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: TAKEN });
+    expect(celoRow()).toBeUndefined();
+
+    // Logs not readable: fresh by storage as before; approvals are collected,
+    // and once our update is mined finish() reads the logs and finds the
+    // earlier execution: taken, never ACTIVE.
+    clearCeloVerdictCache();
+    chain.historyFails = true;
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toBeNull();
+    expect(celoRow()).toMatchObject({ status: "ACTIVATING" });
   });
 
   it("rigged with the nonce written back to 0 and owners = founding: taken, the update is not sent", async () => {

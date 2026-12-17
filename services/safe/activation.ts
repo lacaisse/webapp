@@ -1106,8 +1106,12 @@ function isCode(code: string): code is SafeError["code"] {
 //      our batch with createProxyWithNonce of the founding setup (and our
 //      update when signers changed);
 //   fresh: first and above all by storage root (eth_getProof: the founding
-//      setup's exact storage, so nothing ran there); checked again right
-//      before our update is sent to an existing proxy;
+//      setup's exact storage today); checked again right before our update
+//      is sent to an existing proxy. The root shows the storage NOW, not
+//      that nothing ever ran: a delegatecall can write every slot it touched
+//      back to zero (the nonce included), and a zero slot is not in the
+//      trie. So on a proxy we did not create ourselves the logs are read
+//      too when the node has them (freshOrHistory);
 //   P2 the address's complete log history: no execution at all (fresh, only
 //      on a node without eth_getProof), or
 //      the first execution is exactly our update at nonce 0 (ours, sent by
@@ -1160,8 +1164,9 @@ async function usedAddressHistory(safeAddress: Address, intended: SafeTx | null,
  * Whose Safe is at the Celo address. All reads refer to one block, the head
  * when it starts:
  *  1. eth_getProof (activation-relayer proveFoundingStorage): no code =
- *     absent; SafeProxy code with exactly the founding setup's storage root =
- *     fresh, whatever its age, no log scan. Any other root is never fresh.
+ *     absent; SafeProxy code with exactly the founding setup's storage root
+ *     is fresh by storage, then freshOrHistory (the logs, when the proxy is
+ *     not our own creation). Any other root is never fresh.
  *  2. Used: P1 (our own broadcast `ourHash`, its calldata read back), then P2
  *     (the logs up to that block: ours or taken; "no execution" with a
  *     changed root cannot be explained: cannot verify).
@@ -1181,7 +1186,7 @@ async function celoVerdict(a: {
   const blockNumber = await headBlock(CELO_CHAIN_ID);
   const storage = await proveFoundingStorage({ chainId: CELO_CHAIN_ID, address: safeAddress, founding: a.founding, blockNumber });
   if (storage === "absent") return { kind: "absent" };
-  if (storage === "fresh") return { kind: "fresh" };
+  if (storage === "fresh") return freshOrHistory(a, safeAddress, blockNumber);
   if (storage === "unavailable" && (await ownerCodeKind(CELO_CHAIN_ID, safeAddress, blockNumber)) === "none") {
     return { kind: "absent" };
   }
@@ -1226,6 +1231,77 @@ async function celoVerdict(a: {
     state.owners.length === a.founding.owners.length &&
     state.owners.every((o, i) => sameAddress(o, a.founding.owners[i]));
   if (!asFounded) throw new SafeError("relayer_failed", "Celo history and state disagree");
+  return { kind: "fresh" };
+}
+
+/**
+ * A Safe whose storage root is exactly the founding setup's. The root rules
+ * out what is still in its storage: a module, a guard, other owners or
+ * threshold, a signed message, and an approved hash (approvedHashes is a
+ * mapping in the Safe's storage, slot 8, so a hash still approved is a
+ * trie entry and gives another root). It does not show that nothing ever
+ * ran: an execution whose writes were all put back to zero, the nonce
+ * included, leaves the same root, and what it did elsewhere stays, e.g. an
+ * ERC-20 allowance given by the Safe to a spender (held in the token's
+ * storage, not the Safe's).
+ *
+ * So, unless the proxy is our own creation (our broadcast, read back by
+ * hash, created it: nothing ran before our batch), the logs are read too,
+ * in the one-click case as well: an execution that is not our update is
+ * "taken"; ours is "ours"; none is "fresh".
+ *
+ * Logs that cannot be read (node without the history, or incomplete):
+ *  - changed signers: "fresh" as before. Our update then still has to be
+ *    sent; finish() decides again from the logs once it is mined, where an
+ *    earlier foreign execution is "taken" (classifyCeloHistory);
+ *  - one click: "fresh" too, on purpose. The founders ARE today's signers:
+ *    an allowance or anything else they could have arranged before, they
+ *    can arrange as well once the account is active, so refusing would only
+ *    lock out the people who already control the Safe.
+ */
+async function freshOrHistory(
+  a: { primary: Primary; founding: OwnerSet; intended: SafeTx | null; ourHash: string | null; updateHash: string | null },
+  safeAddress: Address,
+  blockNumber: bigint,
+): Promise<Verdict> {
+  const relayer = relayerAddress();
+  if (a.ourHash && HASH_RE.test(a.ourHash) && relayer) {
+    const b = await readBroadcast(CELO_CHAIN_ID, a.ourHash as Hex);
+    if (
+      b.outcome === "success" &&
+      b.tx &&
+      isOurActivationCalldata({
+        chainId: CELO_CHAIN_ID,
+        tx: b.tx,
+        relayer,
+        safeAddress,
+        founding: a.founding,
+        saltNonce: BigInt(a.primary.saltNonce),
+        intended: a.intended,
+      })
+    ) {
+      // Our batch created it (isOurActivationCalldata requires the creation):
+      // nothing ran there before it.
+      return { kind: "fresh" };
+    }
+  }
+  let verdict: HistoryVerdict;
+  try {
+    verdict = await usedAddressHistory(safeAddress, a.intended, blockNumber);
+  } catch (e) {
+    verdict = { kind: "incomplete", reason: messageOf(e) };
+  }
+  if (verdict.kind === "taken") {
+    console.warn("[safe-celo] fresh storage, but the logs show a foreign execution", a.primary.id, verdict.reason);
+    return { kind: "taken" };
+  }
+  if (verdict.kind === "ours") {
+    const mine = [a.ourHash, a.updateHash].some((h) => h && h.toLowerCase() === verdict.txHash.toLowerCase());
+    return { kind: "ours", txHash: verdict.txHash, by: mine ? "relayer" : "external" };
+  }
+  if (verdict.kind === "incomplete") {
+    console.info("[safe-celo] fresh by storage; logs not readable, kept fresh", a.primary.id, verdict.reason);
+  }
   return { kind: "fresh" };
 }
 
@@ -1503,8 +1579,10 @@ async function send(
       throw new SafeError("activation_stale", "The signers changed on Gnosis");
     }
     if (!batch.createProxy && batch.exec) {
-      // Our update goes to an existing proxy: it must still be untouched
-      // (a hidden module or a nonce written back changes its storage root).
+      // Our update goes to an existing proxy: its storage must still be the
+      // founding setup's (a hidden module, a guard or an approved hash still
+      // set changes the root; an execution undone to zero does not, which
+      // the logs answer in celoVerdict and again in finish()).
       const storage = await proveFoundingStorage({
         chainId: CELO_CHAIN_ID,
         address: batch.safeAddress,

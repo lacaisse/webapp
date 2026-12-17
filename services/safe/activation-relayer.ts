@@ -753,8 +753,10 @@ export type StorageProof = "absent" | "fresh" | "used" | "unavailable";
  * "fresh" by storage root: one eth_getProof(address, []) at `blockNumber`.
  * The account must hold SafeProxy 1.4.1's runtime code and its storageHash
  * must be the root of exactly the founding setup's storage (storage-root.ts),
- * which a hidden module, an approved hash, a nonce written back or any other
- * write would change. No code: "absent". Code, but another root or code:
+ * which a hidden module, a guard, an approved hash still set or other owners
+ * would change. It is the storage now, not a proof that nothing ever ran: an
+ * execution undone to zero slots, the nonce included, gives the same root
+ * (the caller reads the logs for that). No code: "absent". Code, but another root or code:
  * "used" (never fresh; the logs decide between ours and taken).
  * "unavailable": the node does not answer eth_getProof (the caller falls
  * back to the log rule).
