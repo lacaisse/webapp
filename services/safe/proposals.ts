@@ -1523,8 +1523,7 @@ export async function proposeRejection(a: {
 /**
  * Withdraw an open proposal: the row and its signatures are deleted and the
  * nonce becomes free again (nothing was executed; the Safe never saw it).
- * Allowed to the proposer, or to a fund OWNER for anyone's proposal (e.g. a
- * demoted admin's leftovers). Only PENDING / FAILED rows — an EXECUTING one
+ * Who may: withdraw-rule.ts. Only PENDING / FAILED rows — an EXECUTING one
  * may be on chain. For a Safe with external owners the proposal was also
  * mirrored to the Transaction Service, where it stays visible; Safe{Wallet}
  * can still gather signatures for it there, so the dialog says so and the
@@ -1541,23 +1540,27 @@ export async function withdrawRightFor(a: {
   userId: string;
   isFundOwner: boolean;
 }): Promise<WithdrawRight> {
-  const { right } = await loadWithdrawable(a);
+  const { right } = await loadWithdrawable(a, await withdrawActor(a));
   return right;
 }
 
+/** The Safe, and whether the acting user owns it. */
+async function withdrawActor(a: { fundId: string; safeId: string; userId: string }) {
+  const safe = await loadActiveSafe(a.fundId, a.safeId);
+  const isSafeOwner = await requireActingOwner(a.fundId, a.userId, safe.owners).then(
+    () => true,
+    () => false,
+  );
+  return { safe, isSafeOwner };
+}
+
 async function loadWithdrawable(
-  a: {
-    fundId: string;
-    safeId: string;
-    transactionId: string;
-    userId: string;
-    isFundOwner: boolean;
-  },
+  a: { fundId: string; transactionId: string; userId: string; isFundOwner: boolean },
+  { safe, isSafeOwner }: Awaited<ReturnType<typeof withdrawActor>>,
   // Where the transaction and its signatures are read: inside withdraw's
   // transaction, after the row lock.
   db: Pick<Prisma.TransactionClient, "fundSafeTransaction"> = prisma,
 ) {
-  const safe = await loadActiveSafe(a.fundId, a.safeId);
   const tx = await db.fundSafeTransaction.findFirst({
     where: { id: a.transactionId, safeId: safe.id, safe: { fundId: a.fundId } },
     include: { signatures: { select: { userId: true } } },
@@ -1566,10 +1569,6 @@ async function loadWithdrawable(
   if (tx.status !== "PENDING" && tx.status !== "FAILED") {
     throw new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
   }
-  const isSafeOwner = await requireActingOwner(a.fundId, a.userId, safe.owners).then(
-    () => true,
-    () => false,
-  );
   const right = withdrawRight({
     userId: a.userId,
     proposerId: tx.proposedById,
@@ -1583,7 +1582,7 @@ async function loadWithdrawable(
       "Only the proposer, an owner of the Safe, or a fund owner before anyone else signed can withdraw it",
     );
   }
-  return { safe, tx, right };
+  return { tx, right };
 }
 
 /**
@@ -1602,11 +1601,14 @@ export async function withdrawProposal(a: {
   // commits, so the lock waits for it and the rule below then sees it; a
   // signature stored after the lock waits for this transaction, and fails
   // once the row is gone. Signatures are stored in their own single-statement
-  // transactions, which take no other lock this one waits for.
-  const { safe, tx } = await prisma.$transaction(
+  // transactions, which take no other lock this one waits for. Everything
+  // else is read before it opens, so it needs no second connection.
+  const actor = await withdrawActor(a);
+  const { safe } = actor;
+  const tx = await prisma.$transaction(
     async (db) => {
       await db.$queryRaw`SELECT id FROM "FundSafeTransaction" WHERE id = ${a.transactionId} FOR UPDATE`;
-      const { safe, tx, right } = await loadWithdrawable(a, db);
+      const { tx, right } = await loadWithdrawable(a, actor, db);
       const res = await db.fundSafeTransaction.deleteMany({
         where: {
           id: tx.id,
@@ -1617,7 +1619,7 @@ export async function withdrawProposal(a: {
         },
       });
       if (res.count === 0) throw new SafeError("invalid_state", "Transaction already changed");
-      return { safe, tx };
+      return tx;
     },
     { maxWait: 5_000, timeout: 10_000 },
   );
