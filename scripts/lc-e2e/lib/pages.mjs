@@ -238,7 +238,6 @@ export class Ui {
     await this.page.getByText(T.signingCard).first().waitFor({ timeout: 60_000 });
   }
 
-  /** Answers the step-up dialog if it opens within `waitMs`; true if it did. */
   /** Step-up dialog answered with the login passkey ("Confirm with a passkey"); false when no dialog or no such button. */
   async answerStepUpWithPasskey(waitMs = 5_000) {
     const pw = this.page.locator(T.reauthPassword);
@@ -256,6 +255,7 @@ export class Ui {
     return true;
   }
 
+  /** Answers the step-up dialog if it opens within `waitMs`; true if it did. */
   async answerStepUp(waitMs = 5_000) {
     const pw = this.page.locator(T.reauthPassword);
     try {
@@ -472,6 +472,15 @@ export class Ui {
     const end = Date.now() + 180_000;
     let text = null;
     let error = null;
+    // With the signing host on, the fund page may show its result, or close the dialog, shortly
+    // before the browser leaves for /t/<id>: wait for that once before taking the proposal as finished.
+    let waited = false;
+    const goingToSignHost = async () => {
+      if (!this.signHost || waited) return false;
+      waited = true;
+      await this.waitSignHost(/^\/t\//, 20_000).catch(() => {});
+      return this.onSignHost();
+    };
     while (Date.now() < end) {
       // With the signing host on, proposing navigates there (useProposeAndSign).
       if (this.signHost && this.onSignHost()) {
@@ -490,6 +499,7 @@ export class Ui {
         continue;
       }
       if (await result.count()) {
+        if (await goingToSignHost()) continue;
         text = flat(await result.textContent());
         break;
       }
@@ -500,7 +510,10 @@ export class Ui {
           break;
         }
       }
-      if (!(await anyDialog.count())) break;
+      if (!(await anyDialog.count())) {
+        if (await goingToSignHost()) continue;
+        break;
+      }
       await sleep(300);
     }
     await page.getByRole("button", { name: T.close }).last().click({ timeout: 2_000 }).catch(() => {});
