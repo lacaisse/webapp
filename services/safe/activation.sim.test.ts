@@ -238,6 +238,95 @@ describe.skipIf(!RUN)("Celo activation, simulated on forno (eth_call only)", () 
   }, 60_000);
 });
 
+// lc3 celo-pairs: after an activation, a signer change on the account is a
+// pair; its Celo side is built from Celo's owner order and nonce as they are
+// after the activation, exactly as proposeOwnerChange builds it, and must run
+// on the Safe the activation made. Read-only: the activation batch and then
+// the pair side, in one MultiSendCallOnly eth_call, with the state read back
+// through Multicall3.
+describe.skipIf(!RUN)("Celo pair side after an activation (eth_call only)", () => {
+  it("adding an owner: built against the post-activation state, signed by today's signers, it runs", async () => {
+    const ar = await import("./activation-relayer");
+    const st = await import("./safe-tx");
+    const { passkeyVerifiersFor } = await import("./config");
+    const { publicClientFor, relayerAddress } = await import("./relayer");
+    const { checkSafeTx } = await import("./verify/check");
+    const v = passkeyVerifiersFor(CELO);
+    const keys = await Promise.all(Array.from({ length: 4 }, () => newKey()));
+    const foundingKeys = keys.slice(0, 2);
+    const { founding, saltNonce, safeAddress } = await setup(foundingKeys, 2);
+    const today = { owners: [keys[2].address, ...founding.owners], threshold: 2 };
+    const update = await ownerUpdate(safeAddress, founding, today);
+    const activation = {
+      chainId: CELO, safeAddress, founding, saltNonce, createProxy: true,
+      signers: [...foundingKeys, keys[2]].map((k) => keyOf(k, v)),
+      exec: { tx: update.tx, signatures: await signatures(foundingKeys, update.hash) },
+    };
+    // The state the pair is built against: right after the activation.
+    const after = await ar.simulateActivationBatch(activation);
+    expect([after.nonce, after.threshold]).toEqual([1, 2]);
+
+    // The Celo side of "add keys[3] with threshold 2", at Celo's nonce.
+    const newOwner = keys[3].address;
+    const side = st.buildSafeTx({ to: safeAddress, data: st.addOwnerWithThresholdData(newOwner, BigInt(2)), nonce: BigInt(after.nonce) });
+    const hash = st.safeTxHash({ chainId: CELO, safeAddress, tx: side });
+    const check = checkSafeTx({
+      raw: { chainId: CELO, safeAddress, to: side.to, value: "0", data: side.data, operation: 0, nonce: after.nonce },
+      safeTxHash: hash,
+      kind: "ADD_OWNER",
+      summary: { kind: "ADD_OWNER", owner: newOwner, ownerLabel: null, threshold: 2, previousThreshold: 2 },
+      ctx: { tokens: [], orders: [] },
+    });
+    expect(check.ok).toBe(true);
+    // Signed by two of today's signers (one founder, one added by the activation).
+    const sideSigs = await signatures([keys[2], keys[0]], hash);
+    const calls = [
+      ...ar.activationBatchCalls(activation),
+      { to: safeAddress, data: ar.execTransactionData(side, sideSigs) },
+    ];
+    const batch = { to: (await import("./config")).multiSendCallOnlyFor(CELO), data: st.encodeMultiSendCallOnly(calls) };
+    const abi = parseAbi([
+      "function aggregate3((address target,bool allowFailure,bytes callData)[] calls) payable returns ((bool success,bytes returnData)[] returnData)",
+      "function getOwners() view returns (address[])",
+      "function getThreshold() view returns (uint256)",
+      "function nonce() view returns (uint256)",
+    ]);
+    const { decodeFunctionResult } = await import("viem");
+    const read = (functionName: "getOwners" | "getThreshold" | "nonce") => ({
+      target: safeAddress, allowFailure: true, callData: encodeFunctionData({ abi, functionName }),
+    });
+    const { data } = await publicClientFor(CELO).call({
+      account: relayerAddress()!,
+      to: ar.MULTICALL3,
+      data: encodeFunctionData({
+        abi, functionName: "aggregate3",
+        args: [[{ target: batch.to, allowFailure: true, callData: batch.data }, read("getOwners"), read("getThreshold"), read("nonce")]],
+      }),
+    });
+    const [ran, owners, threshold, nonce] = decodeFunctionResult({ abi, functionName: "aggregate3", data: data! });
+    expect(ran.success).toBe(true);
+    const end = {
+      owners: decodeFunctionResult({ abi, functionName: "getOwners", data: owners.returnData }) as readonly Address[],
+      threshold: Number(decodeFunctionResult({ abi, functionName: "getThreshold", data: threshold.returnData })),
+      nonce: Number(decodeFunctionResult({ abi, functionName: "nonce", data: nonce.returnData })),
+    };
+    console.info("[sim] pair side after activation: end", end);
+    expect(lcSort([...end.owners])).toEqual(lcSort([...today.owners, newOwner]));
+    expect([end.threshold, end.nonce]).toEqual([2, 2]);
+
+    // The same side signed for nonce 0 (a stale build) is refused on chain.
+    const stale = st.buildSafeTx({ to: safeAddress, data: side.data, nonce: BigInt(0) });
+    const staleSigs = await signatures([keys[2], keys[0]], st.safeTxHash({ chainId: CELO, safeAddress, tx: stale }));
+    const staleBatch = st.encodeMultiSendCallOnly([
+      ...ar.activationBatchCalls(activation),
+      { to: safeAddress, data: ar.execTransactionData(stale, staleSigs) },
+    ]);
+    await expect(
+      publicClientFor(CELO).call({ account: relayerAddress()!, to: batch.to, data: staleBatch }),
+    ).rejects.toThrow();
+  }, 120_000);
+});
+
 // H1: what the founders can do at nonce 0 before us, and why only the log
 // tells. One eth_call each on forno through Multicall3, with helper code put
 // in place by a state override; nothing is sent, keys are fresh.

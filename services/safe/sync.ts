@@ -539,7 +539,7 @@ async function refreshOwners(a: {
           safeId: a.safeId,
           safe: { fundId: a.fundId },
           status: "EXECUTED",
-          kind: { in: ["ADD_OWNER", "SWAP_OWNER"] },
+          kind: { in: ["ADD_OWNER", "SWAP_OWNER", "MATCH_OWNERS"] },
         },
         orderBy: { executedAt: "asc" },
         select: { summary: true },
@@ -549,9 +549,33 @@ async function refreshOwners(a: {
         const s = r.summary as SafeTxSummary | null;
         if (s?.kind === "ADD_OWNER" && s.ownerLabel) labels.set(lc(s.owner), s.ownerLabel);
         if (s?.kind === "SWAP_OWNER" && s.newOwnerLabel) labels.set(lc(s.newOwner), s.newOwnerLabel);
+        // A match (Celo brought to Gnosis's signers) labels what it added.
+        if (s?.kind === "MATCH_OWNERS") {
+          for (const e of Array.isArray(s.added) ? s.added : []) {
+            if (e?.label && typeof e.address === "string") labels.set(lc(e.address), e.label);
+          }
+        }
         const holder = holderOf(s);
         if (holder && s?.kind === "ADD_OWNER") holders.set(lc(s.owner), holder);
         if (holder && s?.kind === "SWAP_OWNER") holders.set(lc(s.newOwner), holder);
+      }
+      // A Celo Safe lists the same people as its Gnosis Safe: an external
+      // owner without a label or holder of its own takes the Gnosis row's.
+      const self = await prisma.fundSafe.findFirst({
+        where: { id: a.safeId, fundId: a.fundId },
+        select: { primarySafeId: true },
+      });
+      if (self?.primarySafeId) {
+        const twins = await prisma.fundSafeOwner.findMany({
+          where: { safeId: self.primarySafeId, kind: "EXTERNAL", safe: { fundId: a.fundId } },
+          select: { address: true, label: true, holderUserId: true, holderName: true },
+        });
+        for (const o of twins) {
+          if (o.label && !labels.has(lc(o.address))) labels.set(lc(o.address), o.label);
+          if ((o.holderUserId || o.holderName) && !holders.has(lc(o.address))) {
+            holders.set(lc(o.address), { holderUserId: o.holderUserId ?? null, holderName: o.holderName ?? null });
+          }
+        }
       }
     }
     return labels.get(lc(address)) ?? null;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import "server-only";
 
+import { randomUUID } from "node:crypto";
+
 import { formatUnits, getAddress, parseUnits } from "viem";
 
 import type { Prisma } from "@/services/db/generated/client";
@@ -30,13 +32,18 @@ import {
   relayerAddress,
   verifyContractSignature,
 } from "./relayer";
+import { SAFE_ABI } from "./abi";
 import { notifySafe } from "./alerts";
+import type { PairSide, PairSideFailure } from "./paired";
+import { ownerTransitionCalls, sameOwnerSet, type OwnerSet } from "./activation-rule";
+import { CELO_CHAIN_ID, CELO_TOKEN_ADDRESS } from "./config";
 import { safeHoldsValue } from "./holdings";
 import { checkOwnerChange, externalPersonId, ownerRuleViolation, type RuleOwner } from "./owner-rules";
 import { contractSignature } from "./passkey-signature";
 import {
   activePasskeySignersByUser,
   ensurePasskeySignerDeployed,
+  findPasskeySignerById,
   passkeyForSafe,
   passkeySignerRowMismatch,
   type PasskeySignerRow,
@@ -79,6 +86,8 @@ import {
   type Address,
   type Hex,
   type OwnerMigrationReason,
+  type SafeErrorCode,
+  type SafeTx,
   type SafeTxSummary,
 } from "./types";
 
@@ -120,6 +129,12 @@ export type ProposeResult = {
   // True when the proposer is a passkey owner: the proposal carries no
   // signature yet and the browser must run the signing ceremony next.
   awaitingSignature: boolean;
+  // A paired change (a Safe active on Gnosis and Celo): every side, Gnosis
+  // first. The top-level fields are the first side's. Absent for a single
+  // proposal.
+  pair?: PairSide[];
+  // Reject on a pair: the sides that could not be rejected (the others were).
+  pairFailures?: PairSideFailure[];
 };
 
 export type TryExecuteReason =
@@ -129,6 +144,8 @@ export type TryExecuteReason =
   | "config" // configuration drift (FundSafe.configWarning, read live before sending) — see sync.ts
   | "mismatch" // the row does not decode to its proposal (errorMessage `tx_mismatch: <reason>`)
   | "unavailable" // the pre-send checks could not run (RPC failure): stays PENDING, retried later
+  | "stale" // a "match Celo to Gnosis" that Gnosis has moved past (errorMessage `match_stale: …`)
+  | "pair_required" // an unpaired signer change on an account active on Gnosis and Celo (errorMessage `chains_differ: …`)
   // Queued behind an earlier nonce (or the nonce is already consumed on
   // chain — sync settles that). Not in the original contract; it saves a
   // guaranteed-revert relayer tx.
@@ -717,6 +734,9 @@ async function requireSafeSteward(a: {
   if (!owner) throw new SafeError("not_owner", "Only an owner of this Safe or a fund owner can do this");
 }
 
+// A Gnosis Safe and its Celo Safe are one account: rename, archive and
+// unarchive act on the Gnosis row (a Celo row's id is resolved to it for a
+// rename; archive and unarchive refuse it) and carry the Celo row along.
 export async function renameSafe(a: {
   fundId: string;
   safeId: string;
@@ -724,14 +744,26 @@ export async function renameSafe(a: {
   userId: string;
   isFundOwner: boolean;
 }): Promise<void> {
-  const safe = await prisma.fundSafe.findFirst({
+  const found = await prisma.fundSafe.findFirst({
     where: { id: a.safeId, fundId: a.fundId, archivedAt: null },
-    select: { id: true },
+    select: { id: true, primarySafeId: true },
   });
-  if (!safe) throw new SafeError("not_found", "Safe not found");
-  await requireSafeSteward(a);
+  if (!found) throw new SafeError("not_found", "Safe not found");
+  const safeId = found.primarySafeId ?? found.id;
+  if (found.primarySafeId) {
+    const primary = await prisma.fundSafe.findFirst({
+      where: { id: safeId, fundId: a.fundId, archivedAt: null },
+      select: { id: true },
+    });
+    if (!primary) throw new SafeError("not_found", "Safe not found");
+  }
+  await requireSafeSteward({ ...a, safeId });
   await prisma.fundSafe.updateMany({
-    where: { id: a.safeId, fundId: a.fundId, archivedAt: null },
+    where: { id: safeId, fundId: a.fundId, archivedAt: null },
+    data: { name: a.name },
+  });
+  await prisma.fundSafe.updateMany({
+    where: { primarySafeId: safeId, fundId: a.fundId },
     data: { name: a.name },
   });
 }
@@ -743,6 +775,13 @@ export async function renameSafe(a: {
  * threshold — while the Safe still holds value: archiving a team-only Safe
  * with a balance would strand that balance. Reversible with
  * `unarchiveSafe`.
+ *
+ * With a Celo row: the same checks there (open transactions, CELO and the
+ * fund's Celo tokens read on Celo; a failed read refuses), then both rows are
+ * archived together. A row still activating is deleted (its approvals with
+ * it; the activation can start again after unarchiving), and archiving is
+ * refused while the Celo Safe is being deployed. A Celo row is never
+ * archived alone.
  */
 export async function archiveSafe(a: {
   fund: TransferFund;
@@ -758,29 +797,68 @@ export async function archiveSafe(a: {
       address: true,
       threshold: true,
       status: true,
+      primarySafeId: true,
       owners: { where: { removedAt: null }, select: { kind: true } },
     },
   });
   if (!safe) throw new SafeError("not_found", "Safe not found");
+  if (safe.primarySafeId) {
+    throw new SafeError("invalid_state", "A Celo Safe is archived with its Gnosis Safe");
+  }
   await requireSafeSteward({ fundId: a.fund.id, safeId: safe.id, userId: a.userId, isFundOwner: a.isFundOwner });
+  const companions = await prisma.fundSafe.findMany({
+    where: { fundId: a.fund.id, primarySafeId: safe.id },
+    select: { id: true, chainId: true, address: true, status: true, archivedAt: true },
+  });
+  if (companions.some((c) => c.status === "DEPLOYING")) {
+    throw new SafeError("invalid_state", "The Celo Safe is being created");
+  }
+  const kept = companions.filter((c) => c.status !== "ACTIVATING");
+  const gone = companions.filter((c) => c.status === "ACTIVATING");
   const open = await prisma.fundSafeTransaction.count({
-    where: { safeId: safe.id, safe: { fundId: a.fund.id }, status: { in: ["PENDING", "EXECUTING"] } },
+    where: {
+      safeId: { in: [safe.id, ...kept.map((c) => c.id)] },
+      safe: { fundId: a.fund.id },
+      status: { in: ["PENDING", "EXECUTING"] },
+    },
   });
   if (open > 0) {
     throw new SafeError("invalid_state", "Safe has pending transactions");
   }
   const externals = safe.owners.filter((o) => o.kind === "EXTERNAL").length;
   const membersNeeded = externals < safe.threshold;
-  if (membersNeeded && safe.status === "ACTIVE") {
-    const holds = await safeHoldsValue(a.fund, { chainId: safe.chainId, address: safe.address });
-    if (holds === null) {
-      throw new SafeError("relayer_failed", "Could not read the Safe's balances");
+  if (membersNeeded) {
+    // The Gnosis Safe when active; every Celo row, active or not (CELO sent
+    // to the address before activation counts too).
+    const reads = [
+      ...(safe.status === "ACTIVE" ? [{ chainId: safe.chainId, address: safe.address }] : []),
+      ...companions.map((c) => ({ chainId: c.chainId, address: c.address })),
+    ];
+    for (const read of reads) {
+      const holds = await safeHoldsValue(a.fund, read);
+      if (holds === null) {
+        throw new SafeError("relayer_failed", "Could not read the Safe's balances");
+      }
+      if (holds) throw new SafeError("holds_value", "Safe still holds funds that only team members can move");
     }
-    if (holds) throw new SafeError("holds_value", "Safe still holds funds that only team members can move");
   }
-  await prisma.fundSafe.updateMany({
-    where: { id: safe.id, fundId: a.fund.id, archivedAt: null },
-    data: { archivedAt: new Date() },
+  const now = new Date();
+  await prisma.$transaction(async (db) => {
+    if (gone.length > 0) {
+      await db.fundSafe.deleteMany({
+        where: { id: { in: gone.map((c) => c.id) }, fundId: a.fund.id, status: "ACTIVATING" },
+      });
+    }
+    if (kept.length > 0) {
+      await db.fundSafe.updateMany({
+        where: { id: { in: kept.map((c) => c.id) }, fundId: a.fund.id, archivedAt: null },
+        data: { archivedAt: now },
+      });
+    }
+    await db.fundSafe.updateMany({
+      where: { id: safe.id, fundId: a.fund.id, archivedAt: null },
+      data: { archivedAt: now },
+    });
   });
 }
 
@@ -792,14 +870,21 @@ export async function unarchiveSafe(a: {
 }): Promise<void> {
   const safe = await prisma.fundSafe.findFirst({
     where: { id: a.safeId, fundId: a.fundId, archivedAt: { not: null } },
-    select: { id: true },
+    select: { id: true, primarySafeId: true },
   });
   if (!safe) throw new SafeError("not_found", "Safe not found");
+  if (safe.primarySafeId) {
+    throw new SafeError("invalid_state", "A Celo Safe is unarchived with its Gnosis Safe");
+  }
   await requireSafeSteward(a);
+  // Force a sync on the next view: owners / threshold may have moved while
+  // it was out of sight.
   await prisma.fundSafe.updateMany({
     where: { id: safe.id, fundId: a.fundId },
-    // Force a sync on the next view: owners / threshold may have moved while
-    // it was out of sight.
+    data: { archivedAt: null, lastSyncedAt: null },
+  });
+  await prisma.fundSafe.updateMany({
+    where: { primarySafeId: safe.id, fundId: a.fundId, archivedAt: { not: null } },
     data: { archivedAt: null, lastSyncedAt: null },
   });
 }
@@ -957,7 +1042,7 @@ async function requireQueueRoom(safeId: string, userId: string): Promise<void> {
   }
 }
 
-async function propose(a: {
+type ProposeArgs = {
   fundId: string;
   safe: LoadedSafe;
   userId: string;
@@ -968,7 +1053,31 @@ async function propose(a: {
   note?: string | null;
   nonce?: number; // REJECTION: the target's nonce
   conversionId?: string; // CONVERSION: the FundConversion this is a step of
-}): Promise<ProposeResult> {
+};
+
+// A proposal checked, hashed and (server key) signed, not written yet.
+type PreparedProposal = {
+  args: ProposeArgs;
+  acting: ActingOwner;
+  safeAddress: Address;
+  tx: SafeTx;
+  nonce: number;
+  hash: Hex;
+  signature: Hex | null;
+};
+
+// The client a proposal is written with: the shared one, or a database
+// transaction's (a pair is written in one).
+type TxWriter = Pick<typeof prisma, "fundSafeTransaction">;
+
+async function propose(a: ProposeArgs): Promise<ProposeResult> {
+  const prepared = await prepareProposal(a);
+  const created = await insertProposal(prepared, prisma, null);
+  return finishProposal(prepared, created);
+}
+
+// (1) Every check, the hash and the server-key signature; nothing written.
+async function prepareProposal(a: ProposeArgs): Promise<PreparedProposal> {
   const { safe } = a;
   const acting = await requireActingOwner(a.fundId, a.userId, safe.owners);
   const safeAddress = getAddress(safe.address);
@@ -1010,23 +1119,32 @@ async function propose(a: {
     acting.kind === "MEMBER"
       ? await signSafeTxWithSigner(acting.signer, { chainId: safe.chainId, safeAddress, tx })
       : null;
+  return { args: a, acting, safeAddress, tx, nonce, hash, signature };
+}
 
-  let created: { id: string };
+// (2) The row, with the proposer's signature in the same write.
+async function insertProposal(
+  p: PreparedProposal,
+  db: TxWriter,
+  pairId: string | null,
+): Promise<{ id: string }> {
+  const { args: a, acting, tx, signature } = p;
   try {
-    created = await prisma.fundSafeTransaction.create({
+    return await db.fundSafeTransaction.create({
       data: {
-        safeId: safe.id,
-        nonce,
+        safeId: a.safe.id,
+        nonce: p.nonce,
         kind: a.kind,
         to: tx.to,
         value: tx.value.toString(),
         data: tx.data,
         operation: tx.operation,
         conversionId: a.conversionId ?? null,
-        safeTxHash: hash,
+        safeTxHash: p.hash,
         summary: a.summary as Prisma.InputJsonValue,
         note: a.note?.trim() || null,
         proposedById: a.userId,
+        ...(pairId ? { pairId } : {}),
         // Nested create: the transaction and the proposer's signature are
         // written atomically.
         ...(signature && acting.kind === "MEMBER"
@@ -1051,6 +1169,12 @@ async function propose(a: {
     }
     throw e;
   }
+}
+
+// (3) Announce, mirror, and execute when the proposer's signature is enough.
+async function finishProposal(p: PreparedProposal, created: { id: string }): Promise<ProposeResult> {
+  const { args: a, acting, safeAddress, tx, hash, signature } = p;
+  const { safe } = a;
   notifySafe({
     fundId: a.fundId,
     safeId: safe.id,
@@ -1098,6 +1222,54 @@ async function propose(a: {
   };
 }
 
+/**
+ * A paired change: every side prepared (all checks, hashes, server-key
+ * signatures) first, then all rows written in ONE database transaction with
+ * a shared pairId, and only then announced and executed side by side. If a
+ * side cannot be prepared or written, no row exists and nothing executes.
+ * An execution error of one side does not stop the other side's finish; the
+ * first such error is rethrown after both (the rows stay, as for a single
+ * proposal).
+ */
+async function proposePair(sides: ProposeArgs[]): Promise<ProposeResult> {
+  const prepared: PreparedProposal[] = [];
+  for (const side of sides) prepared.push(await prepareProposal(side));
+  const pairId = randomUUID();
+  const created = await prisma.$transaction(async (db) => {
+    const rows: { id: string }[] = [];
+    for (const p of prepared) rows.push(await insertProposal(p, db, pairId));
+    return rows;
+  });
+  const results: ProposeResult[] = [];
+  let firstError: unknown = null;
+  for (const [i, p] of prepared.entries()) {
+    try {
+      results.push(await finishProposal(p, created[i]));
+    } catch (e) {
+      firstError ??= e;
+      results.push({
+        transactionId: created[i].id,
+        safeTxHash: p.hash,
+        executed: false,
+        txHash: null,
+        awaitingSignature: p.signature === null,
+      });
+    }
+  }
+  if (firstError) throw firstError;
+  return {
+    ...results[0],
+    pair: results.map((r, i) => ({
+      safeId: prepared[i].args.safe.id,
+      transactionId: r.transactionId,
+      chainId: prepared[i].args.safe.chainId,
+      safeTxHash: r.safeTxHash,
+      executed: r.executed,
+      awaitingSignature: r.awaitingSignature,
+    })),
+  };
+}
+
 // What a transfer moves and how: the fund token (an ERC-20 transfer on
 // Fund.tokenAddress), or one of the display tokens the fund shows next to it
 // (services/token/extra-tokens.ts) — an ERC-20 for EURe and for a custom
@@ -1115,8 +1287,15 @@ type ResolvedTransferToken = {
 async function resolveTransferToken(
   fund: TransferFund,
   token: TransferToken,
+  // The Safe's chain: built-ins and custom tokens are looked up on it (the
+  // same address on two chains is two tokens, with their own decimals).
+  chainId: number,
 ): Promise<ResolvedTransferToken> {
   if (token === "fund") {
+    // The fund token lives on its own chain only.
+    if (chainId !== fund.tokenChainId) {
+      throw new SafeError("unsupported_chain", "The fund token is not on this Safe's chain");
+    }
     if (!fund.tokenAddress || fund.tokenDecimals == null) {
       throw new SafeError("config", "Fund token is not configured");
     }
@@ -1132,7 +1311,7 @@ async function resolveTransferToken(
   if (isCustomTokenKey(token)) {
     // Must be one of THIS fund's registered tokens (stored checksummed).
     const row = await prisma.fundDisplayToken.findFirst({
-      where: { fundId: fund.id, address: getAddress(customTokenAddress(token)) },
+      where: { fundId: fund.id, chainId, address: getAddress(customTokenAddress(token)) },
       select: { address: true, symbol: true, decimals: true },
     });
     if (!row) throw new SafeError("invalid_state", "Token not enabled");
@@ -1144,7 +1323,7 @@ async function resolveTransferToken(
       contract: getAddress(row.address),
     };
   }
-  const extra = enabledExtraTokens(fund).find((tok) => tok.key === token);
+  const extra = enabledExtraTokens({ ...fund, tokenChainId: chainId }).find((tok) => tok.key === token);
   if (!extra) throw new SafeError("invalid_state", "Token not enabled");
   return {
     token,
@@ -1162,10 +1341,13 @@ export async function proposeTokenTransfer(a: {
   input: ProposeTransferInput;
 }): Promise<ProposeResult> {
   const { fund, input } = a;
-  const tok = await resolveTransferToken(fund, input.token ?? "fund");
   const safe = await loadActiveSafe(fund.id, a.safeId);
-  // Display tokens are registered per fund chain too, so one check covers all.
-  if (safe.chainId !== fund.tokenChainId) {
+  // The fund token's chain, or a Celo Safe of one of the fund's accounts
+  // (CELO and the fund's Celo tokens; never the fund token: refused by
+  // resolveTransferToken). Nothing else.
+  const celoSide = safe.chainId === CELO_CHAIN_ID && Boolean(safe.primarySafeId);
+  const tok = await resolveTransferToken(fund, input.token ?? "fund", celoSide ? safe.chainId : fund.tokenChainId);
+  if (safe.chainId !== fund.tokenChainId && !celoSide) {
     throw new SafeError("unsupported_chain", "Safe and fund token are on different chains");
   }
 
@@ -1186,7 +1368,9 @@ export async function proposeTokenTransfer(a: {
     sameAddress(recipient, ZERO_ADDRESS) ||
     sameAddress(recipient, safe.address) ||
     (tok.contract && sameAddress(recipient, tok.contract)) ||
-    (fund.tokenAddress && sameAddress(recipient, fund.tokenAddress))
+    (fund.tokenAddress && sameAddress(recipient, fund.tokenAddress)) ||
+    // CELO's ERC-20 face: native CELO sent there would be lost.
+    (safe.chainId === CELO_CHAIN_ID && sameAddress(recipient, CELO_TOKEN_ADDRESS))
   ) {
     throw new SafeError("recipient_refused", "This address cannot receive a transfer from the Safe");
   }
@@ -1299,6 +1483,48 @@ function withHolder(summary: SafeTxSummary, holder: SummaryHolder | null): SafeT
   return holder ? ({ ...summary, holder } as SafeTxSummary) : summary;
 }
 
+/**
+ * The rows of one account: the Gnosis Safe and, when it is ACTIVE on Celo
+ * too, its Celo Safe, from either row's id. Both scoped to the fund; the
+ * row acted on must be active and unarchived (loadActiveSafe). A Celo row
+ * still activating does not count: the Gnosis Safe changes alone then (the
+ * activation goes stale and is started again).
+ */
+async function loadAccount(
+  fundId: string,
+  safeId: string,
+): Promise<{ primary: LoadedSafe; celo: LoadedSafe | null }> {
+  const acted = await loadActiveSafe(fundId, safeId);
+  if (acted.primarySafeId) {
+    const primary = await prisma.fundSafe.findFirst({
+      where: { id: acted.primarySafeId, fundId, archivedAt: null },
+      include: ownerInclude,
+    });
+    if (!primary || primary.status !== "ACTIVE") throw new SafeError("invalid_state", "The Gnosis Safe is not active");
+    return { primary, celo: acted };
+  }
+  const companion = await prisma.fundSafe.findFirst({
+    where: { fundId, primarySafeId: acted.id, chainId: CELO_CHAIN_ID, status: "ACTIVE" },
+    include: ownerInclude,
+  });
+  if (companion?.archivedAt) throw new SafeError("invalid_state", "The Celo Safe is archived");
+  return { primary: acted, celo: companion ?? null };
+}
+
+function ownerSetOf(state: { owners: string[]; threshold: number }): OwnerSet {
+  return { owners: state.owners.map((o) => getAddress(o)), threshold: state.threshold };
+}
+
+/**
+ * A signer change. On a Safe active on Gnosis and Celo (either row's id) it
+ * is a pair: the signer sets are read on both chains right now and must be
+ * equal (else chains_differ: match Celo to Gnosis first); the change is
+ * judged once, by the owner rules on the Gnosis set (the Celo set is the
+ * same, so it cannot pass on one chain and fail on the other); a new owner is
+ * checked on each chain (passkey signer contract, external wallet); each
+ * side's calldata follows its own chain's owner order; both rows are written
+ * together (proposePair). Otherwise a single proposal, as before.
+ */
 export async function proposeOwnerChange(a: {
   fund: { id: string; tokenChainId: number };
   safeId: string;
@@ -1307,13 +1533,17 @@ export async function proposeOwnerChange(a: {
 }): Promise<ProposeResult> {
   const { fund, input } = a;
   const change = input.change;
-  const safe = await loadActiveSafe(fund.id, a.safeId);
-  // A Celo companion's signers change together with its Gnosis Safe (the
-  // paired change, not built yet); alone they would drift apart.
-  if (safe.primarySafeId) throw new SafeError("unsupported_chain", "Signer changes of a Celo Safe go with its Gnosis Safe");
+  const { primary: safe, celo } = await loadAccount(fund.id, a.safeId);
   const safeAddress = getAddress(safe.address);
   // Owner-list calldata (prevOwner) needs the on-chain getOwners() order.
   const state = await readSafeState({ chainId: safe.chainId, safeAddress });
+  let celoState: Awaited<ReturnType<typeof readSafeState>> | null = null;
+  if (celo) {
+    celoState = await readSafeState({ chainId: celo.chainId, safeAddress: getAddress(celo.address) });
+    if (!celoState.deployed || !sameOwnerSet(ownerSetOf(state), ownerSetOf(celoState))) {
+      throw new SafeError("chains_differ", "The signers differ between Gnosis and Celo");
+    }
+  }
   const chainOwners = state.owners.map((o) => getAddress(o));
   const isOwner = (addr: string) => chainOwners.some((o) => sameAddress(o, addr));
   // The owner set as the chain has it, with the person behind each row we
@@ -1325,9 +1555,11 @@ export async function proposeOwnerChange(a: {
   const currentRules = chainOwners.map(ruleOwnerAt);
   const before = { owners: currentRules, threshold: state.threshold };
 
-  let kind: FundSafeTxKind;
-  let data: Hex;
-  let summary: SafeTxSummary;
+  // What the change is, decided once (on Gnosis); `build` turns it into one
+  // side's call and summary from that side's owner order.
+  let build: (side: LoadedSafe, owners: Address[]) => { kind: FundSafeTxKind; data: Hex; summary: SafeTxSummary };
+  let newOwner: Awaited<ReturnType<typeof resolveNewOwner>> | null = null;
+  const labelOf = (side: LoadedSafe, addr: Address) => ownerLabel(side, addr) ?? ownerLabel(safe, addr);
 
   switch (change.kind) {
     case "ADD_OWNER": {
@@ -1337,18 +1569,21 @@ export async function proposeOwnerChange(a: {
         throw new SafeError("invalid_state", "Invalid threshold");
       }
       requireOwnerChangeRules(before, { owners: [...currentRules, owner.rule], threshold: change.threshold });
-      kind = "ADD_OWNER";
-      data = addOwnerWithThresholdData(owner.address, BigInt(change.threshold));
-      summary = withHolder(
-        {
-          kind,
-          owner: owner.address,
-          ownerLabel: owner.label,
-          threshold: change.threshold,
-          previousThreshold: state.threshold,
-        },
-        owner.holder,
-      );
+      newOwner = owner;
+      build = () => ({
+        kind: "ADD_OWNER",
+        data: addOwnerWithThresholdData(owner.address, BigInt(change.threshold)),
+        summary: withHolder(
+          {
+            kind: "ADD_OWNER",
+            owner: owner.address,
+            ownerLabel: owner.label,
+            threshold: change.threshold,
+            previousThreshold: state.threshold,
+          },
+          owner.holder,
+        ),
+      });
       break;
     }
     case "REMOVE_OWNER": {
@@ -1362,15 +1597,17 @@ export async function proposeOwnerChange(a: {
         owners: chainOwners.filter((o) => !sameAddress(o, owner)).map(ruleOwnerAt),
         threshold: change.threshold,
       });
-      kind = "REMOVE_OWNER";
-      data = removeOwnerData(chainOwners, owner, BigInt(change.threshold));
-      summary = {
-        kind,
-        owner,
-        ownerLabel: ownerLabel(safe, owner),
-        threshold: change.threshold,
-        previousThreshold: state.threshold,
-      };
+      build = (side, owners) => ({
+        kind: "REMOVE_OWNER",
+        data: removeOwnerData(owners, owner, BigInt(change.threshold)),
+        summary: {
+          kind: "REMOVE_OWNER",
+          owner,
+          ownerLabel: labelOf(side, owner),
+          threshold: change.threshold,
+          previousThreshold: state.threshold,
+        },
+      });
       break;
     }
     case "SWAP_OWNER": {
@@ -1382,20 +1619,23 @@ export async function proposeOwnerChange(a: {
         owners: chainOwners.map((o) => (sameAddress(o, oldOwner) ? next.rule : ruleOwnerAt(o))),
         threshold: state.threshold,
       });
-      kind = "SWAP_OWNER";
-      data = swapOwnerData(chainOwners, oldOwner, next.address);
+      newOwner = next;
       const migration = migrationReasonFor(safe, oldOwner, next);
-      summary = withHolder(
-        {
-          kind,
-          oldOwner,
-          oldOwnerLabel: ownerLabel(safe, oldOwner),
-          newOwner: next.address,
-          newOwnerLabel: next.label,
-          ...(migration ? { migration } : {}),
-        },
-        next.holder,
-      );
+      build = (side, owners) => ({
+        kind: "SWAP_OWNER",
+        data: swapOwnerData(owners, oldOwner, next.address),
+        summary: withHolder(
+          {
+            kind: "SWAP_OWNER",
+            oldOwner,
+            oldOwnerLabel: labelOf(side, oldOwner),
+            newOwner: next.address,
+            newOwnerLabel: next.label,
+            ...(migration ? { migration } : {}),
+          },
+          next.holder,
+        ),
+      });
       break;
     }
     case "CHANGE_THRESHOLD": {
@@ -1406,21 +1646,51 @@ export async function proposeOwnerChange(a: {
         throw new SafeError("invalid_state", "Threshold unchanged");
       }
       requireOwnerChangeRules(before, { owners: currentRules, threshold: change.threshold });
-      kind = "CHANGE_THRESHOLD";
-      data = changeThresholdData(BigInt(change.threshold));
-      summary = { kind, threshold: change.threshold, previousThreshold: state.threshold };
+      build = () => ({
+        kind: "CHANGE_THRESHOLD",
+        data: changeThresholdData(BigInt(change.threshold)),
+        summary: { kind: "CHANGE_THRESHOLD", threshold: change.threshold, previousThreshold: state.threshold },
+      });
       break;
     }
   }
 
-  return propose({
-    fundId: fund.id,
-    safe,
-    userId: a.userId,
-    kind,
-    call: { to: safeAddress, data },
-    summary,
-    note: input.note,
+  const sideArgs = (side: LoadedSafe, owners: Address[]): ProposeArgs => {
+    const built = build(side, owners);
+    return {
+      fundId: fund.id,
+      safe: side,
+      userId: a.userId,
+      kind: built.kind,
+      call: { to: getAddress(side.address), data: built.data },
+      summary: built.summary,
+      note: input.note,
+    };
+  };
+  if (!celo || !celoState) return propose(sideArgs(safe, chainOwners));
+
+  // The new owner must be usable on Celo too: the member's passkey signer
+  // contract checked (and created when missing) there, an external wallet
+  // checked against Celo's code.
+  if (newOwner) await requireNewOwnerOn(celo, newOwner);
+  return proposePair([sideArgs(safe, chainOwners), sideArgs(celo, celoState.owners.map((o) => getAddress(o)))]);
+}
+
+async function requireNewOwnerOn(
+  side: LoadedSafe,
+  owner: Awaited<ReturnType<typeof resolveNewOwner>>,
+): Promise<void> {
+  if (owner.passkey) {
+    const deployed = await ensurePasskeySignerDeployed(owner.passkey, side.chainId);
+    if (!sameAddress(deployed.address, owner.address)) {
+      throw new SafeError("signer_mismatch", "The signing key's address differs between chains");
+    }
+    return;
+  }
+  await requireAllowedExternalOwner({
+    chainId: side.chainId,
+    address: owner.address,
+    safeAddress: getAddress(side.address),
   });
 }
 
@@ -1443,7 +1713,8 @@ function migrationReasonFor(
 }
 
 // Standard Safe rejection: an empty self-call at the target's nonce. Once it
-// executes the nonce is consumed and the target can never run.
+// executes the nonce is consumed and the target can never run. A side of a
+// pair: every side still open is rejected (rejectPair).
 export async function proposeRejection(a: {
   fund: { id: string; tokenChainId: number };
   safeId: string;
@@ -1453,9 +1724,20 @@ export async function proposeRejection(a: {
   const safe = await loadActiveSafe(a.fund.id, a.safeId);
   const target = await prisma.fundSafeTransaction.findFirst({
     where: { id: a.transactionId, safeId: safe.id, safe: { fundId: a.fund.id } },
-    select: { id: true, nonce: true, kind: true, status: true },
+    select: { id: true, nonce: true, kind: true, status: true, pairId: true },
   });
   if (!target) throw new SafeError("not_found", "Transaction not found");
+  if (target.pairId) return rejectPair({ fundId: a.fund.id, userId: a.userId, pairId: target.pairId });
+  return rejectOne({ fundId: a.fund.id, userId: a.userId, safe, target });
+}
+
+async function rejectOne(a: {
+  fundId: string;
+  userId: string;
+  safe: LoadedSafe;
+  target: { id: string; nonce: number; kind: FundSafeTxKind; status: string };
+}): Promise<ProposeResult> {
+  const { safe, target } = a;
   if (target.kind === "REJECTION") throw new SafeError("invalid_state", "Cannot reject a rejection");
   if (target.status !== "PENDING" && target.status !== "FAILED") {
     throw new SafeError("invalid_state", "Transaction is not pending");
@@ -1474,7 +1756,7 @@ export async function proposeRejection(a: {
   if (state.nonce > target.nonce) throw new SafeError("nonce", "Nonce already used on chain");
 
   return propose({
-    fundId: a.fund.id,
+    fundId: a.fundId,
     safe,
     userId: a.userId,
     kind: "REJECTION",
@@ -1482,6 +1764,67 @@ export async function proposeRejection(a: {
     summary: { kind: "REJECTION", rejectsNonce: target.nonce },
     nonce: target.nonce,
   });
+}
+
+// The rows of a pair, Gnosis first, each with its Safe; only the fund's.
+async function loadPairSides(fundId: string, pairId: string) {
+  const rows = await prisma.fundSafeTransaction.findMany({
+    where: { pairId, safe: { fundId } },
+    select: { id: true, safeId: true, nonce: true, kind: true, status: true, proposedById: true },
+  });
+  const sides = [];
+  for (const row of rows) {
+    const safe = await prisma.fundSafe.findFirst({
+      where: { id: row.safeId, fundId },
+      include: ownerInclude,
+    });
+    if (safe) sides.push({ row, safe });
+  }
+  // Gnosis (the primary row) first.
+  return sides.sort((x, y) => Number(Boolean(x.safe.primarySafeId)) - Number(Boolean(y.safe.primarySafeId)));
+}
+
+function codeOf(e: unknown): SafeErrorCode {
+  return isSafeError(e) ? e.code : "invalid_state";
+}
+
+/**
+ * Reject every side of a pair that is still open (PENDING or FAILED), each
+ * on its own chain. An executed or superseded side is left alone; a side
+ * being executed cannot be rejected and is reported. A side that fails does
+ * not undo the others: the result lists the rejections made (`pair`) and
+ * the sides that failed (`pairFailures`). Throws only when nothing could be
+ * rejected.
+ */
+async function rejectPair(a: { fundId: string; userId: string; pairId: string }): Promise<ProposeResult> {
+  const sides = await loadPairSides(a.fundId, a.pairId);
+  const made: { side: (typeof sides)[number]; res: ProposeResult }[] = [];
+  const failures: PairSideFailure[] = [];
+  let firstError: unknown = null;
+  for (const side of sides) {
+    const { row, safe } = side;
+    if (row.status === "EXECUTED" || row.status === "SUPERSEDED") continue;
+    try {
+      if (safe.status !== "ACTIVE" || safe.archivedAt) throw new SafeError("invalid_state", "Safe is not active");
+      made.push({ side, res: await rejectOne({ fundId: a.fundId, userId: a.userId, safe, target: row }) });
+    } catch (e) {
+      firstError ??= e;
+      failures.push({ safeId: safe.id, chainId: safe.chainId, transactionId: row.id, code: codeOf(e) });
+    }
+  }
+  if (made.length === 0) throw firstError ?? new SafeError("invalid_state", "Transaction is not pending");
+  return {
+    ...made[0].res,
+    pair: made.map(({ side, res }) => ({
+      safeId: side.safe.id,
+      transactionId: res.transactionId,
+      chainId: side.safe.chainId,
+      safeTxHash: res.safeTxHash,
+      executed: res.executed,
+      awaitingSignature: res.awaitingSignature,
+    })),
+    ...(failures.length > 0 ? { pairFailures: failures } : {}),
+  };
 }
 
 /**
@@ -1493,6 +1836,8 @@ export async function proposeRejection(a: {
  * mirrored to the Transaction Service, where it stays visible; Safe{Wallet}
  * can still gather signatures for it there, so the dialog says so and the
  * rejection flow remains the way to kill a nonce for good (review S9).
+ * A side of a pair: every side still open is withdrawn, each reported in
+ * `sides`; an executed side is never touched.
  */
 export async function withdrawProposal(a: {
   fundId: string;
@@ -1500,13 +1845,26 @@ export async function withdrawProposal(a: {
   transactionId: string;
   userId: string;
   isFundOwner: boolean;
-}): Promise<{ mirrored: boolean }> {
+}): Promise<WithdrawResult> {
   const safe = await loadActiveSafe(a.fundId, a.safeId);
   const tx = await prisma.fundSafeTransaction.findFirst({
     where: { id: a.transactionId, safeId: safe.id, safe: { fundId: a.fundId } },
-    select: { id: true, status: true, proposedById: true, kind: true, conversionId: true },
+    select: { id: true, status: true, proposedById: true, kind: true, conversionId: true, pairId: true },
   });
   if (!tx) throw new SafeError("not_found", "Transaction not found");
+  if (tx.pairId) return withdrawPair({ ...a, pairId: tx.pairId });
+  await withdrawOne({ ...a, safe, tx });
+  return { mirrored: shouldMirror(safe.chainId, safe.owners) };
+}
+
+async function withdrawOne(a: {
+  fundId: string;
+  userId: string;
+  isFundOwner: boolean;
+  safe: { chainId: number };
+  tx: { id: string; status: string; proposedById: string | null; kind: FundSafeTxKind; conversionId: string | null };
+}): Promise<void> {
+  const { tx } = a;
   if (tx.status !== "PENDING" && tx.status !== "FAILED") {
     throw new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
   }
@@ -1530,7 +1888,211 @@ export async function withdrawProposal(a: {
       console.error("[safe] conversion hand-back failed", tx.conversionId, errorMessageOf(e));
     }
   }
-  return { mirrored: shouldMirror(safe.chainId, safe.owners) };
+}
+
+async function withdrawPair(a: {
+  fundId: string;
+  userId: string;
+  isFundOwner: boolean;
+  pairId: string;
+}): Promise<WithdrawResult> {
+  const sides = await loadPairSides(a.fundId, a.pairId);
+  const out: NonNullable<WithdrawResult["sides"]> = [];
+  let mirrored = false;
+  let firstError: unknown = null;
+  for (const { row, safe } of sides) {
+    const entry = { safeId: safe.id, chainId: safe.chainId, transactionId: row.id };
+    if (row.status === "EXECUTED" || row.status === "SUPERSEDED") {
+      out.push({ ...entry, withdrawn: false, code: null });
+      continue;
+    }
+    try {
+      await withdrawOne({ ...a, safe, tx: { ...row, conversionId: null } });
+      out.push({ ...entry, withdrawn: true, code: null });
+      mirrored ||= shouldMirror(safe.chainId, safe.owners);
+    } catch (e) {
+      firstError ??= e;
+      out.push({ ...entry, withdrawn: false, code: codeOf(e) });
+    }
+  }
+  if (!out.some((s) => s.withdrawn)) {
+    throw firstError ?? new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
+  }
+  return { mirrored, sides: out };
+}
+
+export type WithdrawResult = {
+  mirrored: boolean;
+  // A paired change: each side, Gnosis first (code null = withdrawn, or an
+  // executed side left alone: withdrawn false).
+  sides?: { safeId: string; chainId: number; transactionId: string; withdrawn: boolean; code: SafeErrorCode | null }[];
+};
+
+// errorMessage of a "match Celo to Gnosis" that no longer brings Celo to
+// Gnosis's signers (Gnosis changed since): refused at sign and execute time.
+export const MATCH_STALE_ERROR_PREFIX = "match_stale:";
+
+/**
+ * "Match Celo to Gnosis": one MATCH_OWNERS proposal on the active Celo Safe
+ * of the Gnosis Safe `safeId` (either row's id), bringing Celo's signers and
+ * threshold to Gnosis's as read on chain now. Signed by Celo's current
+ * signers. Refused when the sets are already equal or a pair / match is open.
+ */
+export async function proposeMatchOwners(a: {
+  fund: { id: string; tokenChainId: number };
+  safeId: string;
+  userId: string;
+}): Promise<ProposeResult> {
+  const { primary, celo } = await loadAccount(a.fund.id, a.safeId);
+  if (!celo) throw new SafeError("unsupported_chain", "This account is not active on Celo");
+  const open = ["PENDING", "EXECUTING", "FAILED"] as const;
+  const openPairs = await prisma.fundSafeTransaction.count({
+    where: { safeId: { in: [primary.id, celo.id] }, safe: { fundId: a.fund.id }, pairId: { not: null }, status: { in: [...open] } },
+  });
+  const openMatches = await prisma.fundSafeTransaction.count({
+    where: { safeId: celo.id, safe: { fundId: a.fund.id }, kind: "MATCH_OWNERS", status: { in: [...open] } },
+  });
+  if (openPairs > 0 || openMatches > 0) {
+    throw new SafeError("owner_change_open", "A signer change on both chains is still open");
+  }
+
+  const celoAddress = getAddress(celo.address);
+  const [gnosisState, celoState] = await Promise.all([
+    readSafeState({ chainId: primary.chainId, safeAddress: getAddress(primary.address) }),
+    readSafeState({ chainId: celo.chainId, safeAddress: celoAddress }),
+  ]);
+  if (!gnosisState.deployed || !celoState.deployed) throw new SafeError("invalid_state", "Safe is not deployed");
+  const from = ownerSetOf(celoState); // getOwners() order: the calldata needs it
+  const to = ownerSetOf(gnosisState);
+  if (sameOwnerSet(from, to)) throw new SafeError("invalid_state", "The signers are already the same on both chains");
+  const added = to.owners.filter((o) => !from.owners.some((x) => sameAddress(x, o)));
+  const removed = from.owners.filter((o) => !to.owners.some((x) => sameAddress(x, o)));
+
+  // Missing signer contracts first: a passkey owner gets its signer contract
+  // on Celo now (same address, derived from the key). An external owner that
+  // is a contract on Gnosis with no code on Celo could not sign there; it may
+  // be listed only while the others still reach the threshold.
+  let missing = 0;
+  for (const owner of added) {
+    const row = primary.owners.find((o) => sameAddress(o.address, owner));
+    const key = row?.kind === "PASSKEY" && row.passkeyId ? await findPasskeySignerById(a.fund.id, row.passkeyId) : null;
+    if (key) {
+      const deployed = await ensurePasskeySignerDeployed(key, CELO_CHAIN_ID);
+      if (!sameAddress(deployed.address, owner)) {
+        throw new SafeError("signer_mismatch", "The signing key's address differs between chains");
+      }
+    } else if (row?.kind !== "MEMBER") {
+      const [onGnosis, onCelo] = await Promise.all([
+        accountCode(primary.chainId, owner),
+        accountCode(CELO_CHAIN_ID, owner),
+      ]);
+      if (onGnosis === "contract" && onCelo === "none") missing++;
+    }
+  }
+  if (to.owners.length - missing < to.threshold) {
+    throw new SafeError("owner_refused", "Owners without a contract on Celo would leave the Celo Safe below its threshold");
+  }
+
+  const calls = ownerTransitionCalls({ safe: celoAddress, from, to });
+  const labelOf = (addr: Address) => ownerLabel(primary, addr) ?? ownerLabel(celo, addr);
+  const summary = {
+    kind: "MATCH_OWNERS",
+    added: added.map((address) => ({ address, label: labelOf(address) })),
+    removed: removed.map((address) => ({ address, label: labelOf(address) })),
+    threshold: to.threshold,
+    previousThreshold: from.threshold,
+    // Not the activation: the MATCH_OWNERS rule (verify/check.ts) allows any
+    // nonce only with this mark; the activation stays at nonce 0.
+    purpose: "match",
+  } as SafeTxSummary;
+  return propose({
+    fundId: a.fund.id,
+    safe: celo,
+    userId: a.userId,
+    kind: "MATCH_OWNERS",
+    call: batchCall(CELO_CHAIN_ID, calls),
+    summary,
+  });
+}
+
+/**
+ * Why a "match Celo to Gnosis" no longer does what it says, or null when it
+ * still does: its net effect (the summary, which the check ties to the
+ * calldata) applied to Celo's signers now must give exactly Gnosis's signers
+ * and threshold now. Only for a match on an active Celo row (the activation's
+ * own update lives on an activating row and is checked by activation.ts).
+ * Throws when a chain read fails.
+ */
+async function matchStaleReason(
+  fundId: string,
+  safe: { chainId: number; address: string; primarySafeId: string | null },
+  row: { kind: string; summary: unknown },
+): Promise<string | null> {
+  if (row.kind !== "MATCH_OWNERS" || !safe.primarySafeId) return null;
+  const primary = await prisma.fundSafe.findFirst({
+    where: { id: safe.primarySafeId, fundId },
+    select: { chainId: true, address: true },
+  });
+  if (!primary) return "the Gnosis Safe is gone";
+  const [gnosisState, celoState] = await Promise.all([
+    readSafeState({ chainId: primary.chainId, safeAddress: getAddress(primary.address) }),
+    readSafeState({ chainId: safe.chainId, safeAddress: getAddress(safe.address) }),
+  ]);
+  const s = row.summary as { added?: { address: string }[]; removed?: { address: string }[]; threshold?: number };
+  const added = (s.added ?? []).map((e) => getAddress(e.address));
+  const removed = (s.removed ?? []).map((e) => getAddress(e.address));
+  const onCelo = (addr: string) => celoState.owners.some((o) => sameAddress(o, addr));
+  if (removed.some((r) => !onCelo(r)) || added.some((x) => onCelo(x))) return "Celo's signers changed since";
+  const after: OwnerSet = {
+    owners: [...celoState.owners.filter((o) => !removed.some((r) => sameAddress(r, o))), ...added].map((o) =>
+      getAddress(o),
+    ),
+    threshold: Number(s.threshold),
+  };
+  return sameOwnerSet(after, ownerSetOf(gnosisState)) ? null : "Gnosis's signers changed since";
+}
+
+/** Refuse to sign a stale match (the row is marked so the card says why). */
+async function requireMatchCurrent(
+  fundId: string,
+  tx: { id: string; kind: string; summary: unknown; safe: { chainId: number; address: string; primarySafeId: string | null } },
+): Promise<void> {
+  const reason = await matchStaleReason(fundId, tx.safe, tx);
+  if (!reason) return;
+  await prisma.fundSafeTransaction.updateMany({
+    where: { id: tx.id, safe: { fundId }, status: "PENDING" },
+    data: { errorMessage: `${MATCH_STALE_ERROR_PREFIX} ${reason}` },
+  });
+  throw new SafeError("chains_differ", `This match no longer brings Celo to Gnosis's signers (${reason})`);
+}
+
+/**
+ * An owner change that is not part of a pair, on a Safe whose account is now
+ * active on both chains (proposed while the Celo Safe was still activating):
+ * run alone it would set the chains apart, so it is neither signed nor
+ * executed; withdraw or reject it and propose it again (as a pair). Null
+ * when it may go ahead. A match is the one Celo-only change, by design.
+ */
+async function loneOwnerChangeReason(
+  fundId: string,
+  safe: { id: string; primarySafeId: string | null },
+  row: { kind: FundSafeTxKind; pairId?: string | null },
+): Promise<string | null> {
+  if (!OWNER_CHANGE_KINDS.includes(row.kind) || row.kind === "MATCH_OWNERS" || row.pairId) return null;
+  const other = await prisma.fundSafe.count({
+    where: safe.primarySafeId
+      ? { id: safe.primarySafeId, fundId, status: "ACTIVE" }
+      : { primarySafeId: safe.id, fundId, chainId: CELO_CHAIN_ID, status: "ACTIVE" },
+  });
+  return other > 0 ? "signer changes now go on Gnosis and Celo together: propose it again" : null;
+}
+
+async function requireNotLoneOwnerChange(
+  fundId: string,
+  tx: { kind: FundSafeTxKind; pairId?: string | null; safe: { id: string; primarySafeId: string | null } },
+): Promise<void> {
+  const reason = await loneOwnerChangeReason(fundId, tx.safe, tx);
+  if (reason) throw new SafeError("chains_differ", `This signer change is on one chain only (${reason})`);
 }
 
 // ---------------------------------------------------------------------------
@@ -1588,6 +2150,8 @@ export async function signTransaction(a: {
     throw new SafeError("already_signed", "Already signed");
   }
   const { safeAddress, safeTx } = await checkedSafeTx(a.fundId, tx);
+  await requireMatchCurrent(a.fundId, tx);
+  await requireNotLoneOwnerChange(a.fundId, tx);
   const signature = await signSafeTxWithSigner(acting.signer, {
     chainId: tx.safe.chainId,
     safeAddress,
@@ -1638,6 +2202,8 @@ export async function signTransactionWithPasskey(a: {
     throw new SafeError("already_signed", "Already signed");
   }
   const { safeTx } = await checkedSafeTx(a.fundId, tx);
+  await requireMatchCurrent(a.fundId, tx);
+  await requireNotLoneOwnerChange(a.fundId, tx);
   const accepted = await verifyContractSignature({
     chainId: tx.safe.chainId,
     owner,
@@ -1764,6 +2330,61 @@ export async function clearMirrorFailure(fundId: string, transactionId: string):
   }
 }
 
+// Gas × 1.2 (as the relayer sends it) × price × 1.5 (plan decision h).
+const GAS_BUFFER_NUM = BigInt(12);
+const GAS_BUFFER_DEN = BigInt(10);
+const COST_MARGIN_NUM = BigInt(3);
+const COST_MARGIN_DEN = BigInt(2);
+
+/**
+ * On Celo, the relayer must hold gas × price × 1.5 for this execTransaction,
+ * else relayer_no_gas and nothing is sent (the row stays PENDING with its
+ * signatures; "Try again" works once the relayer is funded). An estimate
+ * that fails is left to execSafeTransaction, which simulates first and
+ * reports the revert. Gnosis: no check, as before.
+ */
+async function requireRelayerGas(chainId: number, safeAddress: Address, tx: SafeTx, signatures: Hex): Promise<void> {
+  if (chainId !== CELO_CHAIN_ID) return;
+  const from = relayerAddress();
+  if (!from) return;
+  const client = publicClientFor(chainId);
+  let estimate: bigint;
+  let gasPrice: bigint;
+  let balance: bigint;
+  try {
+    [estimate, gasPrice, balance] = await Promise.all([
+      client.estimateContractGas({
+        address: safeAddress,
+        abi: SAFE_ABI,
+        functionName: "execTransaction",
+        args: [
+          tx.to,
+          tx.value,
+          tx.data,
+          tx.operation,
+          tx.safeTxGas,
+          tx.baseGas,
+          tx.gasPrice,
+          tx.gasToken,
+          tx.refundReceiver,
+          signatures,
+        ],
+        account: from,
+      }),
+      client.getGasPrice(),
+      client.getBalance({ address: from }),
+    ]);
+  } catch (e) {
+    console.warn("[safe] relayer gas check skipped", errorMessageOf(e));
+    return;
+  }
+  const gas = (estimate * GAS_BUFFER_NUM) / GAS_BUFFER_DEN;
+  const cost = (gas * gasPrice * COST_MARGIN_NUM) / COST_MARGIN_DEN;
+  if (balance < cost) {
+    throw new SafeError("relayer_no_gas", `Relayer holds ${balance} wei, needs ${cost}`);
+  }
+}
+
 // Execute when the threshold is met. Returns a reason (not an error) for the
 // "not yet" outcomes. After the guarded EXECUTING claim the row is read again
 // and everything that decides the send is checked on that copy: the Safe's
@@ -1864,6 +2485,27 @@ export async function tryExecute(a: {
     await release(`${MISMATCH_ERROR_PREFIX} ${check.reason}`);
     return { executed: false, txHash: null, reason: "mismatch" };
   }
+  // A match is executed only while it still brings Celo to Gnosis's signers;
+  // a lone owner change never once the account is active on both chains.
+  let stale: string | null;
+  let lone: string | null;
+  try {
+    lone = await loneOwnerChangeReason(a.fundId, safe, row);
+    stale = await matchStaleReason(a.fundId, safe, row);
+  } catch (e) {
+    await release(`${UNAVAILABLE_ERROR_PREFIX} ${errorMessageOf(e)}`);
+    return { executed: false, txHash: null, reason: "unavailable" };
+  }
+  if (lone) {
+    console.warn("[safe] one-chain signer change on a two-chain account, not executed", tx.id);
+    await release(`chains_differ: ${lone}`);
+    return { executed: false, txHash: null, reason: "pair_required" };
+  }
+  if (stale) {
+    console.warn("[safe] stale match, not executed", tx.id, stale);
+    await release(`${MATCH_STALE_ERROR_PREFIX} ${stale}`);
+    return { executed: false, txHash: null, reason: "stale" };
+  }
   const valid = validOf(row.signatures);
   if (valid.length < threshold) {
     await release(null);
@@ -1876,11 +2518,20 @@ export async function tryExecute(a: {
     .sort((x, y) => (lc(x.ownerAddress) < lc(y.ownerAddress) ? -1 : 1))
     .slice(0, threshold);
 
+  const signatures = packSignatures(
+    chosen.map((s) => ({ owner: getAddress(s.ownerAddress), signature: s.signature as Hex })),
+  );
+  // Celo: the relayer must hold enough CELO for this execution (the same
+  // rule and answer as the activation). Gnosis keeps its behaviour.
+  try {
+    await requireRelayerGas(safe.chainId, safeAddress, safeTxFromRow(row), signatures);
+  } catch (e) {
+    await release(errorMessageOf(e));
+    throw e;
+  }
+
   let txHash: Hex;
   try {
-    const signatures = packSignatures(
-      chosen.map((s) => ({ owner: getAddress(s.ownerAddress), signature: s.signature as Hex })),
-    );
     ({ txHash } = await execSafeTransaction({
       chainId: safe.chainId,
       safeAddress,

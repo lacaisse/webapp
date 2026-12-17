@@ -66,6 +66,7 @@ vi.mock("@/services/transaction-annotation/annotate", () => ({
 
 import { contractSignature } from "./passkey-signature";
 import { fake, resetFake } from "./test-fake-prisma";
+import { getPairs } from "./paired";
 import { syncSafe } from "./sync";
 
 const db = fake.db;
@@ -563,5 +564,98 @@ describe("sync and the check against the proposal (plan lc2)", () => {
     chain([A, X, Y], 2, 1);
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
     expect(db.fundSafeOwner.find((o) => o.address === Y)).toMatchObject({ kind: "EXTERNAL", label: "Ledger", holderName: "Ana" });
+  });
+});
+
+describe("sync and paired changes (lc3)", () => {
+  const CELO_ID = "safe-celo";
+  const D = getAddress("0xdddddddddddddddddddddddddddddddddddddddd");
+
+  // A pair: an owner change on the Gnosis Safe (SAFE_ID) and on its Celo Safe.
+  function pair() {
+    db.fundSafe.push({
+      id: CELO_ID, fundId: FUND_ID, name: "Treasury", chainId: 42220, saltNonce: "1", address: SAFE, threshold: 2,
+      status: "ACTIVE", primarySafeId: SAFE_ID, archivedAt: null, lastSyncedAt: null, errorMessage: null,
+    });
+    db.fundSafeOwner.push(
+      { id: "c-a", safeId: CELO_ID, address: A, kind: "MEMBER", signerId: "signer-a", label: null, removedAt: null },
+      { id: "c-x", safeId: CELO_ID, address: X, kind: "EXTERNAL", signerId: null, label: "Bank", removedAt: null },
+    );
+    const summary = { kind: "CHANGE_THRESHOLD", threshold: 1, previousThreshold: 2 };
+    const g = addTx({ kind: "CHANGE_THRESHOLD", summary, pairId: "pair-1" });
+    const c = addTx({ safeId: CELO_ID, kind: "CHANGE_THRESHOLD", summary, pairId: "pair-1" });
+    return { g, c };
+  }
+
+  it("one side superseded outside La Caisse: the other side is untouched and the pair shows both", async () => {
+    const { g, c } = pair();
+    chain([A, X], 2, 1); // Gnosis's nonce consumed by a transaction La Caisse never saw
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(g.status).toBe("SUPERSEDED");
+    expect(c.status).toBe("PENDING");
+    const sides = (await getPairs(FUND_ID, ["pair-1"])).get("pair-1")!;
+    expect(sides.map((s) => [s.safeId, s.status])).toEqual([
+      [SAFE_ID, "SUPERSEDED"],
+      [CELO_ID, "PENDING"],
+    ]);
+  });
+
+  it("one side executed outside La Caisse, or reverted: recorded on that side only", async () => {
+    const { g, c } = pair();
+    chain([A, X], 1, 1);
+    relayer.findSafeExecution.mockResolvedValue({ success: true, txHash: EXT_HASH });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(g).toMatchObject({ status: "EXECUTED", executedBy: "external" });
+    expect(c.status).toBe("PENDING");
+    expect((await getPairs(FUND_ID, ["pair-1"])).get("pair-1")!.map((s) => s.status)).toEqual(["EXECUTED", "PENDING"]);
+
+    // The Celo side reverts on chain: FAILED there, Gnosis stays executed.
+    chain([A, X], 2, 1);
+    relayer.findSafeExecution.mockResolvedValue({ success: false, txHash: EXT_HASH });
+    await syncSafe({ fundId: FUND_ID, safeId: CELO_ID, force: true });
+    expect(c.status).toBe("FAILED");
+    expect(g.status).toBe("EXECUTED");
+    expect((await getPairs(FUND_ID, ["pair-1"])).get("pair-1")!.map((s) => s.status)).toEqual(["EXECUTED", "FAILED"]);
+  });
+
+  it("a match run on Celo outside La Caisse: the added wallet takes the Gnosis row's label and holder", async () => {
+    pair();
+    db.fundSafeTransaction.length = 0;
+    db.fundSafeOwner.push({
+      id: "o-d", safeId: SAFE_ID, address: D, kind: "EXTERNAL", signerId: null, label: "Dana (Gnosis)", holderUserId: null,
+      holderName: "Dana", removedAt: null,
+    });
+    const m = addTx({
+      safeId: CELO_ID,
+      kind: "MATCH_OWNERS",
+      summary: { kind: "MATCH_OWNERS", added: [{ address: D, label: "Dana's wallet" }], removed: [], threshold: 2, purpose: "match" },
+    });
+    chain([D, A, X], 2, 1);
+    relayer.findSafeExecution.mockResolvedValue({ success: true, txHash: EXT_HASH });
+    await syncSafe({ fundId: FUND_ID, safeId: CELO_ID, force: true });
+    expect(m.status).toBe("EXECUTED");
+    const row = db.fundSafeOwner.find((o) => o.safeId === CELO_ID && o.address === D);
+    // The owner list is refreshed before the execution is recorded: the Gnosis row names it.
+    expect(row).toMatchObject({ kind: "EXTERNAL", label: "Dana (Gnosis)", holderName: "Dana", removedAt: null });
+  });
+
+  it("an executed match labels the wallet it added when the Gnosis row has no label", async () => {
+    pair();
+    db.fundSafeTransaction.length = 0;
+    db.fundSafeOwner.push({
+      id: "o-d", safeId: SAFE_ID, address: D, kind: "EXTERNAL", signerId: null, label: null, holderUserId: null,
+      holderName: "Dana", removedAt: null,
+    });
+    addTx({
+      safeId: CELO_ID,
+      kind: "MATCH_OWNERS",
+      status: "EXECUTED",
+      executedAt: new Date(),
+      summary: { kind: "MATCH_OWNERS", added: [{ address: D, label: "Dana's wallet" }], removed: [], threshold: 2, purpose: "match" },
+    });
+    chain([D, A, X], 2, 1);
+    await syncSafe({ fundId: FUND_ID, safeId: CELO_ID, force: true });
+    const row = db.fundSafeOwner.find((o) => o.safeId === CELO_ID && o.address === D);
+    expect(row).toMatchObject({ kind: "EXTERNAL", label: "Dana's wallet", holderName: "Dana", removedAt: null });
   });
 });
