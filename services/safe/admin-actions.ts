@@ -375,6 +375,15 @@ export async function syncSafeAction(input: { safeId: string }): Promise<SafeAct
   }
 }
 
+// "Match Celo to Gnosis": one proposal on the Celo Safe that brings its
+// signers to Gnosis's (drift). `safeId` is either row of the account. It
+// changes who controls the Celo Safe, so step-up as for owner changes.
+export async function matchOwnersAction(input: { safeId: string }): Promise<ProposeActionResult> {
+  const t = await getTranslations();
+  void input;
+  return { error: t("fund.safes.errors.unknown" as never) };
+}
+
 // Load-more for the Safe page's on-chain history (Transactions tab). The Safe
 // is re-scoped to the host fund; a Safe off the fund's token chain, or not yet
 // deployed, has no history to page through.

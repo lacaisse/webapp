@@ -4,6 +4,7 @@ import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/bro
 
 import { REAUTH_REQUIRED } from "@/services/auth/step-up-types";
 import type { FundRole } from "@/services/db/generated/enums";
+import type { PairSide } from "./paired";
 import type { QuorumRisk, SignerCheck } from "./passkey-signers";
 import type { SignableTx } from "./signing-core";
 import type { SafeTransfersPage } from "./transfers";
@@ -32,7 +33,16 @@ export type ProposeActionResult =
       // The proposer owns the Safe with a passkey: the proposal is stored
       // unsigned and the dialog runs the signing ceremony next.
       awaitingSignature: boolean;
+      // A paired change (Gnosis and Celo): every side, Gnosis first; the
+      // fields above are the first side's. Each side is signed on its own
+      // (one passkey ceremony per side).
+      pair?: PairSide[];
+      // Reject on a pair: sides that could not be rejected, with the message.
+      pairFailures?: PairSideError[];
     };
+
+// A side of a pair an action could not act on (the other sides went ahead).
+export type PairSideError = { safeId: string; chainId: number; transactionId: string; error: string };
 export type SignActionResult =
   | ActionError
   | { ok: true; executed: boolean; txHash: string | null };
@@ -90,7 +100,22 @@ export type SigningPasskeyHandle = {
   address: string; // the signer contract (the Safe owner)
   rpId: string;
 };
-export type WithdrawActionResult = { error: string } | { ok: true; mirrored: boolean };
+export type WithdrawActionResult =
+  | { error: string }
+  | {
+      ok: true;
+      mirrored: boolean;
+      // A paired change: what happened to each side, Gnosis first. An
+      // executed side is never touched (withdrawn false, error null).
+      sides?: WithdrawSide[];
+    };
+export type WithdrawSide = {
+  safeId: string;
+  chainId: number;
+  transactionId: string;
+  withdrawn: boolean;
+  error: string | null;
+};
 export type SafeTransfersActionResult =
   | { error: string }
   | ({ ok: true } & SafeTransfersPage);
