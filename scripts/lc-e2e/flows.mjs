@@ -393,15 +393,20 @@ export const FLOWS = [
         expect(p2.nonce === n + 1, `second proposal took #${p2.nonce}`);
         await signChecked(ctx, "B", p2.nonce, { amount: "0.2 WXDAI", recipient: to2 });
         expect(ctx.chain.read.nonce(safe.safeAddress) === n, "executed out of order");
-        await rpc(ctx.chain.url, "anvil_setStorageAt", [safe.safeAddress, "0x5", `0x${(n + 1).toString(16).padStart(64, "0")}`]);
-        expect(ctx.chain.read.nonce(safe.safeAddress) === n + 1, "could not move the nonce on the fork");
+        // Opening the page syncs (and may execute), so the seal changes before the nonce makes #n+1 executable.
         await ctx.ui.B.openSafe(safe.safeId, "signers");
         setSeal(badSeal);
+        await rpc(ctx.chain.url, "anvil_setStorageAt", [safe.safeAddress, "0x5", `0x${(n + 1).toString(16).padStart(64, "0")}`]);
+        expect(ctx.chain.read.nonce(safe.safeAddress) === n + 1, "could not move the nonce on the fork");
         const r = await ctx.ui.B.clickRefreshHere();
         await sleep(5_000);
         expect(ctx.chain.read.nonce(safe.safeAddress) === n + 1, `#${n + 1} executed with a changed seal`);
+        await sleep(31_000); // past the page sync's 30 s debounce (services/safe/sync.ts)
+        await ctx.ui.B.openSafe(safe.safeId, "signers");
+        await sleep(5_000);
+        expect(ctx.chain.read.nonce(safe.safeAddress) === n + 1, `#${n + 1} executed by the page sync with a changed seal`);
         expect(ctx.chain.read.tokenBalance(WXDAI, to2) === 0n, "recipient paid with a changed seal");
-        notes.push(`fully signed #${n + 1} not executed by a sync with a changed seal${r.mismatchShown ? " (refusal shown)" : ""}`);
+        notes.push(`fully signed #${n + 1} not executed by Refresh or the page sync with a changed seal${r.mismatchShown ? " (refusal shown)" : ""}`);
 
         // 4. Restored: the page is clean and the waiting transaction executes.
         restore();
