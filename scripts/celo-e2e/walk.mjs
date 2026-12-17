@@ -2,8 +2,11 @@
 // Scenarios A and B of the Celo activation on the rig (after up.sh, with its
 // env.sh sourced), in Chrome with virtual passkeys:
 //  A. a 2-of-2 Safe of two passkey founders (as made before today's owner
-//     rules, by the app's own deploySafe), a third signer added through the
-//     app, Celo switched on, activation started, both founders approve.
+//     rules, by the app's own deploySafe, with no address seal), a third
+//     signer added through the app, Celo switched on; the Celo panel asks to
+//     confirm the Gnosis address first (no Start), the owner confirms it with
+//     lc2's dialog on the Gnosis page, then activation started, both
+//     founders approve.
 //  B. a Safe made through "New account" whose signers never changed: one click.
 // Each ends with the chain read back from both forks. Screenshots:
 // /tmp/lc3-e2e-<case>-*.png. Exit code 1 if a check fails.
@@ -92,6 +95,30 @@ try {
   await U.stepUp(o, 4000);
   await U.sleep(2500);
   await U.shot(o, "A-celo-switch");
+  // The older Safe has no seal: the panel asks to confirm the Gnosis address first.
+  await U.openSafe(o, a.safeId, "?chain=celo");
+  const first = o.page.locator('[data-testid="celo-confirm-gnosis-first"]');
+  check("A: Celo panel asks to confirm the Gnosis address first", (await first.count()) === 1);
+  check(
+    "A: no Start while unconfirmed",
+    (await o.page.locator("main").getByRole("button", { name: /^Start activation$/ }).count()) === 0,
+  );
+  await U.sleep(400);
+  await o.page.screenshot({ path: "/tmp/lc3-seal-confirm-first.png", fullPage: true });
+  await first.click();
+  await o.page.waitForURL((u) => !u.search.includes("chain=celo"), { timeout: 30_000 });
+  await U.hydrated(o.page, '[data-testid="confirm-address-open"]');
+  await o.page.locator('[data-testid="confirm-address-open"]').click();
+  const shown = (await o.page.locator('[data-testid="confirm-address-value"]').textContent({ timeout: 60_000 })).trim();
+  check("A: the dialog shows the Safe's address read on chain", shown.toLowerCase() === a.address.toLowerCase(), shown);
+  // Base UI checkbox: the visible control has the role (the id sits on a hidden input).
+  const dialog = o.page.getByRole("dialog");
+  await dialog.getByRole("checkbox").first().click();
+  await dialog.locator('[data-testid="confirm-address-submit"]').click();
+  await U.stepUp(o, 5000);
+  await o.page.locator('[data-testid="address-unproven"]').waitFor({ state: "detached", timeout: 60_000 }).catch(() => {});
+  await U.shot(o, "A-gnosis-confirmed");
+  check("A: Gnosis address confirmed", (await o.page.locator('[data-testid="address-unproven"]').count()) === 0);
   await U.openSafe(o, a.safeId, "?chain=celo");
   await U.shot(o, "A-panel-ready");
   await o.page.locator("main").getByRole("button", { name: /^Start activation$/ }).click();

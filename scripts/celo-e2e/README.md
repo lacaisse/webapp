@@ -20,7 +20,9 @@ scripts/celo-e2e/down.sh                                 # stops everything, del
 
 `walk.mjs` covers these scenarios, each through the browser:
 
-- A: two passkey founders on a 2-of-2 Safe, then a third signer added on Gnosis, Celo switched on, and the activation
+- A: two passkey founders on a 2-of-2 Safe (made before the address seal, so it has none), then a third signer added
+  on Gnosis, Celo switched on. The Celo panel asks to confirm the Gnosis address first (no Start; screenshot
+  `/tmp/lc3-seal-confirm-first.png`); the owner confirms it with the dialog on the Gnosis page, then the activation is
   started and approved by both founders.
 - B: an app-made Safe whose signers never changed, activated in one click.
 
