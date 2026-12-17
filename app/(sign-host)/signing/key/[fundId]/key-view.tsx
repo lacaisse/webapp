@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import { AlertTriangle, Fingerprint, Loader2, RotateCcw } from "lucide-react";
+import { AlertTriangle, Fingerprint, Info, Loader2, RotateCcw } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { CopyButton } from "@/components/copy-button";
@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import type { QuorumRisk } from "@/services/safe/passkey-signers";
 
 import { BackLink, STATE_HEADING_ID, StatePanel } from "../../_components/state-panel";
-import { keyStatus, shownRisks, type KeyPageContext } from "./model";
+import { keyStatus, replaceModes, shownRisks, type KeyPageContext, type ReplaceMode } from "./model";
 
 // What `/key/<fundId>` shows. Pure: key-registration.tsx holds the state and
 // runs the actions. Shows the fund's domain and addresses only.
@@ -23,11 +23,14 @@ export type KeyResult = {
   deployed: boolean;
   deployError: string | null;
   backupState: boolean;
-  replaced: boolean;
+  // null: a first key
+  mode: ReplaceMode | null;
 };
 
 export type KeyViewState = {
   working: boolean;
+  // Replacing: move a working key, or replace a lost one.
+  mode: ReplaceMode | null;
   // Replacing: the Safes a replacement leaves short (null while read).
   risks: QuorumRisk[] | null;
   confirmed: boolean;
@@ -43,6 +46,7 @@ export function KeyView({
   canStart,
   onStart,
   onConfirmedChange,
+  onModeChange = () => {},
   onRetryDeploy,
 }: {
   ctx: KeyPageContext;
@@ -50,6 +54,7 @@ export function KeyView({
   canStart: boolean;
   onStart: () => void;
   onConfirmedChange: (confirmed: boolean) => void;
+  onModeChange?: (mode: ReplaceMode) => void;
   onRetryDeploy: () => void;
 }) {
   const t = useTranslations("signing");
@@ -65,12 +70,13 @@ export function KeyView({
       <div className="space-y-4">
         <StatePanel
           tone="success"
-          title={r.replaced ? tk("done.titleReplace") : tk("done.titleRegister")}
+          title={r.mode ? tk("done.titleReplace") : tk("done.titleRegister")}
           testId="key-done"
         >
           <p>{tk("done.address")}</p>
           <Address value={r.address} />
-          {r.replaced && <p>{tk("done.replaceNext")}</p>}
+          {r.mode === "move" && <p>{tk("done.moveNext")}</p>}
+          {r.mode === "lost" && <p>{tk("done.replaceNext")}</p>}
           <p className="text-muted-foreground">{r.backupState ? tk("done.backedUp") : tk("done.deviceOnly")}</p>
         </StatePanel>
         {!r.deployed && (
@@ -87,8 +93,16 @@ export function KeyView({
   }
 
   const risks = state.risks ? shownRisks(state.risks) : null;
+  const modes = replaceModes(status);
+  const mode = state.mode ?? modes[0] ?? null;
   const startLabel =
-    status === "none" ? tk("register") : status === "current" ? tk("replace") : tk("replaceRecommended");
+    status === "none"
+      ? tk("register")
+      : mode === "move"
+        ? tk("move")
+        : status === "elsewhere"
+          ? tk("replaceRecommended")
+          : tk("replace");
 
   return (
     <section className="space-y-5" data-testid={`key-page-${status}`}>
@@ -111,7 +125,6 @@ export function KeyView({
           })}
         </p>
         <p className="font-medium">{tk("loss")}</p>
-        {replace && <p>{tk("replaceExplain")}</p>}
       </div>
 
       {ctx.activeKey && (
@@ -132,11 +145,13 @@ export function KeyView({
       )}
 
       {status === "oldAddress" && (
-        <Alert variant="warning" data-testid="key-old-address">
-          <AlertTriangle className="size-4" />
-          <AlertTitle>{tk("oldAddress.title")}</AlertTitle>
-          <AlertDescription>{tk("oldAddress.body", { rpId: ctx.activeKey!.rpId })}</AlertDescription>
-        </Alert>
+        <div className="space-y-1 rounded-xl border bg-card p-3 text-sm" data-testid="key-old-address">
+          <h2 className="flex items-center gap-1.5 font-medium">
+            <Info className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            {tk("oldAddress.title")}
+          </h2>
+          <p>{tk("oldAddress.body", { rpId: ctx.activeKey!.rpId })}</p>
+        </div>
       )}
       {status === "elsewhere" && (
         <Alert variant="destructive" data-testid="key-elsewhere">
@@ -146,6 +161,36 @@ export function KeyView({
         </Alert>
       )}
 
+      {modes.length > 1 && (
+        <fieldset className="space-y-2" data-testid="key-modes">
+          <legend className="mb-2 text-sm font-medium">{tk("choice.legend")}</legend>
+          {modes.map((m) => (
+            <label
+              key={m}
+              className="flex cursor-pointer items-start gap-2 rounded-lg border bg-card p-3 text-sm has-[:checked]:border-primary"
+            >
+              {/* Native radios: no inline style in server-rendered HTML. */}
+              <input
+                type="radio"
+                name="replace-mode"
+                value={m}
+                checked={mode === m}
+                onChange={() => onModeChange(m)}
+                disabled={state.working}
+                className="mt-0.5 size-4 shrink-0 accent-primary"
+                data-testid={`key-mode-${m}`}
+              />
+              <span>
+                <span className="block font-medium">{tk(`choice.${m}`)}</span>
+                <span className="block text-muted-foreground">{tk(`choice.${m}Hint`)}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      {replace && <p className="text-sm">{mode === "move" ? tk("moveExplain") : tk("replaceExplain")}</p>}
+
       {replace && risks === null && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
           <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -153,41 +198,13 @@ export function KeyView({
         </p>
       )}
       {replace && risks && risks.length > 0 && (
-        <Alert variant="warning" data-testid="key-quorum">
-          <AlertTriangle className="size-4" />
-          <AlertTitle>{tk("quorum.title")}</AlertTitle>
-          <AlertDescription className="space-y-2">
-            <p>{tk("quorum.body")}</p>
-            <ul className="list-disc space-y-1 pl-4">
-              {risks.map((r) => (
-                <li key={r.key} className="break-all">
-                  {tk.rich("quorum.safe", {
-                    address: r.address,
-                    usable: r.usable,
-                    threshold: r.threshold,
-                    b: (c) => <span className="font-mono">{c}</span>,
-                  })}
-                </li>
-              ))}
-            </ul>
-            <p>{tk("quorum.consequence")}</p>
-            <div className="flex items-start gap-2 pt-1">
-              {/* A native checkbox: Base UI's renders an inline style attribute,
-                  which this host's CSP refuses in server-rendered HTML. */}
-              <input
-                type="checkbox"
-                id="replace-quorum-confirm"
-                checked={state.confirmed}
-                onChange={(e) => onConfirmedChange(e.target.checked)}
-                disabled={state.working}
-                className="mt-0.5 size-4 shrink-0 accent-primary"
-              />
-              <Label htmlFor="replace-quorum-confirm" className="leading-snug text-foreground">
-                {tk("quorum.confirm")}
-              </Label>
-            </div>
-          </AlertDescription>
-        </Alert>
+        <QuorumNotice
+          mode={mode === "move" ? "move" : "lost"}
+          risks={risks}
+          confirmed={state.confirmed}
+          disabled={state.working}
+          onConfirmedChange={onConfirmedChange}
+        />
       )}
 
       <Notice notice={state.notice} cancelledText={tk("cancelled")} />
@@ -209,6 +226,82 @@ export function KeyView({
         {back}
       </div>
     </section>
+  );
+}
+
+/**
+ * The Safes a replacement leaves below their threshold when the current key
+ * is counted out, and the confirmation the server asks for. Moving a working
+ * key: a calm note (the current key signs its own swap). A lost key: the
+ * warning.
+ */
+function QuorumNotice({
+  mode,
+  risks,
+  confirmed,
+  disabled,
+  onConfirmedChange,
+}: {
+  mode: ReplaceMode;
+  risks: { key: string; address: string; usable: number; threshold: number }[];
+  confirmed: boolean;
+  disabled: boolean;
+  onConfirmedChange: (confirmed: boolean) => void;
+}) {
+  const tk = useTranslations("signing.key");
+  const ns = mode === "move" ? "moveQuorum" : "quorum";
+  const list = (
+    <ul className="list-disc space-y-1 pl-4">
+      {risks.map((r) => (
+        <li key={r.key}>
+          {tk.rich(`${ns}.safe`, {
+            address: r.address,
+            usable: r.usable,
+            threshold: r.threshold,
+            b: (c) => <span className="font-mono break-all">{c}</span>,
+          })}
+        </li>
+      ))}
+    </ul>
+  );
+  const confirm = (
+    <div className="flex items-start gap-2 pt-1">
+      {/* A native checkbox: Base UI's renders an inline style attribute,
+          which this host's CSP refuses in server-rendered HTML. */}
+      <input
+        type="checkbox"
+        id="replace-quorum-confirm"
+        checked={confirmed}
+        onChange={(e) => onConfirmedChange(e.target.checked)}
+        disabled={disabled}
+        className="mt-0.5 size-4 shrink-0 accent-primary"
+      />
+      <Label htmlFor="replace-quorum-confirm" className="leading-snug text-foreground">
+        {tk(`${ns}.confirm`)}
+      </Label>
+    </div>
+  );
+  if (mode === "move") {
+    return (
+      <div className="space-y-2 rounded-xl border bg-card p-3 text-sm" data-testid="key-move-quorum">
+        <h2 className="font-medium">{tk("moveQuorum.title")}</h2>
+        <p>{tk("moveQuorum.body")}</p>
+        {list}
+        {confirm}
+      </div>
+    );
+  }
+  return (
+    <Alert variant="warning" data-testid="key-quorum">
+      <AlertTriangle className="size-4" />
+      <AlertTitle>{tk("quorum.title")}</AlertTitle>
+      <AlertDescription className="space-y-2">
+        <p>{tk("quorum.body")}</p>
+        {list}
+        <p>{tk("quorum.consequence")}</p>
+        {confirm}
+      </AlertDescription>
+    </Alert>
   );
 }
 

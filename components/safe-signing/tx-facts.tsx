@@ -49,6 +49,11 @@ export type TxFactsProps = {
   // token gets `unknownText` next to its amount and its contract address
   // right below, never a symbol from the context. Absent: names as before.
   pinnedTokens?: { unknownText: string };
+  // The signing host: a new owner (added or swapped in) is marked unknown
+  // unless `labels` names it, also when `labels` is empty or absent, and
+  // gets `compareHint` below it; payment recipients are not marked.
+  // `labelText` words the labels (else "Name in La Caisse: …"). Absent: as before.
+  ownerCheck?: { compareHint: string; labelText?: (label: string) => string };
   className?: string;
 };
 
@@ -73,23 +78,27 @@ export function TxFacts({
   technicalOpen = false,
   currentThreshold = null,
   pinnedTokens,
+  ownerCheck,
   className,
 }: TxFactsProps) {
   const t = useTranslations("fund.safes.verify");
   const chainId = raw.chainId;
 
-  // `flag`: an address money or control goes to; with labels given, one
-  // nobody in La Caisse named is marked.
-  const address = (value: string, opts?: { label?: boolean; flag?: boolean }) => {
+  // `flag`: an address money ("recipient") or control ("owner") goes to;
+  // with labels given, one nobody in La Caisse named is marked. With
+  // `ownerCheck`, only new owners are marked, labels or not.
+  const address = (value: string, opts?: { label?: boolean; flag?: "recipient" | "owner" }) => {
     const label = opts?.label === false ? null : (labels?.[value.toLowerCase()] ?? null);
+    const marked = ownerCheck ? opts?.flag === "owner" && !label : Boolean(opts?.flag && labels && !label);
     return (
       <FullAddress
         value={value}
         href={explorerAddressUrl(chainId, value)}
         linkLabel={t("viewOnExplorer")}
         label={label}
-        labelText={(name) => t("label", { name })}
-        unknownText={opts?.flag && labels && !label ? t("unknownAddress") : null}
+        labelText={ownerCheck?.labelText ?? ((name) => t("label", { name }))}
+        unknownText={marked ? t("unknownAddress") : null}
+        note={ownerCheck && opts?.flag === "owner" ? ownerCheck.compareHint : null}
       />
     );
   };
@@ -187,7 +196,7 @@ function CallFacts({
   index: number | null;
   raw: RawSafeTx;
   ctx: TxContext | null;
-  address: (value: string, opts?: { label?: boolean; flag?: boolean }) => ReactNode;
+  address: (value: string, opts?: { label?: boolean; flag?: "recipient" | "owner" }) => ReactNode;
   amount: (a: TokenAmount & { unknownToken?: boolean }) => ReactNode;
   threshold: (n: number) => ReactNode;
   pinnedOnly: boolean;
@@ -251,7 +260,7 @@ function CallFacts({
           {head(t("calls.send"))}
           {fields([
             [t("fields.amount"), amount(a)],
-            [t("fields.recipient"), address(call.to, { flag: true })],
+            [t("fields.recipient"), address(call.to, { flag: "recipient" })],
           ])}
         </>
       );
@@ -264,7 +273,7 @@ function CallFacts({
           {fields([
             [t("fields.amount"), amount(a)],
             ...tokenRow(a, call.token),
-            [t("fields.recipient"), address(call.to, { flag: true })],
+            [t("fields.recipient"), address(call.to, { flag: "recipient" })],
           ])}
         </>
       );
@@ -287,7 +296,7 @@ function CallFacts({
         <>
           {head(t("calls.addOwner"))}
           {fields([
-            [t("fields.newOwner"), address(call.owner, { flag: true })],
+            [t("fields.newOwner"), address(call.owner, { flag: "owner" })],
             [t("fields.threshold"), threshold(call.threshold)],
           ])}
         </>
@@ -308,7 +317,7 @@ function CallFacts({
           {head(t("calls.swapOwner"))}
           {fields([
             [t("fields.removedOwner"), address(call.oldOwner)],
-            [t("fields.newOwner"), address(call.newOwner, { flag: true })],
+            [t("fields.newOwner"), address(call.newOwner, { flag: "owner" })],
           ])}
         </>
       );
@@ -336,7 +345,7 @@ function CallFacts({
                   {t("thisSafe")}
                 </span>
               ) : (
-                address(order.receiver, { flag: true })
+                address(order.receiver, { flag: "recipient" })
               ),
             ],
             [
@@ -503,6 +512,7 @@ function FullAddress({
   label,
   labelText,
   unknownText,
+  note = null,
 }: {
   value: string;
   href: string;
@@ -510,6 +520,7 @@ function FullAddress({
   label: string | null;
   labelText: (name: string) => string;
   unknownText: string | null;
+  note?: string | null;
 }) {
   return (
     <span className="block min-w-0">
@@ -534,6 +545,7 @@ function FullAddress({
           {unknownText}
         </Badge>
       )}
+      {note && <span className="mt-0.5 block text-muted-foreground" data-testid="owner-compare-hint">{note}</span>}
     </span>
   );
 }

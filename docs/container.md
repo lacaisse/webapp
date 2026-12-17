@@ -144,7 +144,9 @@ Set by the image (do not put them in a bundle): `NODE_ENV=production`, `HOSTNAME
 
 ## Signing host
 
-Off until `SIGNING_HOST` is set. With it, Safe signing passkeys are registered and used only on that one host, which serves nothing but the signing pages, so that script on a fund host, the auth host or a custom domain cannot use a signing key.
+Off until `SIGNING_HOST` is set. With it, Safe signing passkeys are registered and used only on that one host, which serves nothing but the signing pages, so that script on a fund host, the auth host or a custom domain cannot use a key registered there.
+
+**Older keys.** A key registered before the switch (RP ID = the apex) keeps working, on the signing host. It has the protection of the signing host only once it has been replaced by a key for the signing host and the owner change has been executed on each Safe it owns; until then it stays bound to the apex, not to the signing host. The Safe page's Signers tab marks such owners "older key" while the host is on, so that everyone sees who still has to move.
 
 - **Name.** A host directly below `APP_DOMAIN` (it must end in `.<APP_DOMAIN>`; `auth`, `www`, `api`, `admin` and `app` are refused): `sign.lacaisse.eu` in production, `sign.staging.lacaisse.eu` on staging. Lower case, no port, no scheme. A malformed value counts as unset. `sign` is reserved as a fund name, so no fund can own it.
 - **DNS and certificate.** The name must resolve to the same edge as the apex and the fund hosts, with a certificate for exactly that name (a wildcard `*.<APP_DOMAIN>` covers it). With on-demand TLS, `GET /api/internal/hostname-allowed` answers 200 for it once the variable is set. The edge must pass the original `Host`, as for every other host.

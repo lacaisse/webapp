@@ -266,6 +266,7 @@ async function SafeDetailView({
     isFormerMember: o.isFormerMember,
     backedUp: o.backedUp,
     passkeyReplaced: o.passkeyReplaced,
+    olderKey: o.passkeyOlderKey,
   }));
 
   return (

@@ -8,13 +8,13 @@ import { describe, expect, it } from "vitest";
 
 import en from "@/messages/en.json";
 
-import { decide, type Problem } from "./model";
+import { decide, type KeyEmails, type Problem } from "./model";
 import { addOwnerTx, BOB, KEY_ADDR, SAFE, TOKEN, transferTx, TYPED } from "./test-fixtures";
 import { TxView, type TxState } from "./tx-view";
 
 const noop = () => {};
 
-function render(state: TxState, emails: Record<string, string> = {}) {
+function render(state: TxState, emails: KeyEmails = {}) {
   return unescape(renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={en} timeZone="Europe/Brussels">
       <TxView state={state} emails={emails} onSign={noop} onRetry={noop} />
@@ -61,7 +61,7 @@ describe("TxView", () => {
   it("ready: no admin-typed text anywhere, also for an owner change with labels in the proposal", () => {
     const state = decide("tx2", addOwnerTx);
     expect(state.kind).toBe("ready");
-    const html = render(state, { [KEY_ADDR.toLowerCase()]: "member@example.org" });
+    const html = render(state, { [KEY_ADDR.toLowerCase()]: { email: "member@example.org", replaced: false } });
     expectNoTypedText(html);
     // the member's own email next to the address derived from their key
     expect(html).toContain("member@example.org");

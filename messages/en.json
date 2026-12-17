@@ -392,10 +392,12 @@
         "registerOn": "You register your key on {host}",
         "signLink": "Sign on {host}",
         "moveKey": "Move this key to {host}",
-        "moveKeyHint": "Your current key keeps signing; moving it is a recommendation.",
+        "moveKeyHint": "Your current key keeps working. It has the protection of the signing address only once it has been moved and the owner change is executed on each Safe.",
         "moveKeyBlocked": "Your current key cannot be used there, so replace it to keep signing.",
         "keyTabHint": "The key page on {host} opens in a new tab, so what you typed here stays.",
-        "keyTabOpened": "Finish on {host} in the other tab, then come back: your key appears here."
+        "keyTabOpened": "Finish on {host} in the other tab, then come back: your key appears here.",
+        "olderKey": "older key",
+        "olderKeyHint": "Made before the signing address. It still works, and has that address's protection once it has been moved and the owner change is executed."
       },
       "relayerMissing": "The La Caisse relayer isn't configured, so Safes can't be created or executed yet. Ask the platform team to set it up.",
       "balancesError": "Couldn't load on-chain balances. Try again shortly.",
@@ -5582,7 +5584,8 @@
       "networkTitle": "Connection problem",
       "networkBody": "The server could not be reached. Check your connection and try again.",
       "errorTitle": "Something went wrong",
-      "reload": "This page could not be loaded. Reload it in a moment."
+      "reload": "This page could not be loaded. Reload it in a moment.",
+      "signedInAs": "Signed in as <b>{email}</b>"
     },
     "tx": {
       "title": "Sign transaction #{nonce}",
@@ -5641,7 +5644,10 @@
           "title": "Could not be checked now",
           "body": "Something needed to check this transaction could not be loaded. Try again in a moment."
         }
-      }
+      },
+      "compareOwner": "Compare this address with the person who holds the key, by phone or in person, before you sign.",
+      "memberLabel": "Team member: {email}",
+      "memberLabelReplaced": "Team member: {email} (replaced key)"
     },
     "key": {
       "titleRegister": "Create your signing key",
@@ -5658,8 +5664,8 @@
         "usable": "This key works at this address. Replace it only if you lost the device or no longer trust it."
       },
       "oldAddress": {
-        "title": "Replace it with a key for this address",
-        "body": "Your current key was made for {rpId}. It still signs here, but new keys are made for this address. Replacing it is recommended."
+        "title": "An older key",
+        "body": "Your current key was made for {rpId}. It keeps working here. It has the protection of this signing address only once it has been replaced by a key for this address and the owner change has been executed on each Safe."
       },
       "elsewhere": {
         "title": "Your current key cannot be used here",
@@ -5683,9 +5689,10 @@
         "titleRegister": "Signing key created",
         "titleReplace": "New signing key created",
         "address": "Your signer address, the owner address Safes list for you:",
-        "replaceNext": "The other owners now have to sign, on each Safe, the owner change that swaps your old key for this one. Until it is executed, your old key keeps signing.",
+        "replaceNext": "On each Safe, an owner now proposes the owner change that swaps your old key for this one, and the other owners sign it. Until it is executed, your old key still counts as an owner.",
         "backedUp": "Your passkey is synced by your password manager or account, so a new device can use it.",
-        "deviceOnly": "This passkey stays on this device only. If you lose the device, you will need the other owners to replace it."
+        "deviceOnly": "This passkey stays on this device only. If you lose the device, you will need the other owners to replace it.",
+        "moveNext": "On each Safe, an owner now proposes the owner change that swaps your current key for this one, and the owners sign it. Your current key counts as an owner until then, so you can sign it with that key."
       },
       "deploy": {
         "failedTitle": "The signer contract could not be deployed",
@@ -5695,6 +5702,21 @@
       "notFound": {
         "title": "Not found",
         "body": "This fund does not exist or you are not one of its administrators. Check that you are signed in with the right account."
+      },
+      "choice": {
+        "legend": "What do you want to do?",
+        "move": "Move to a key for this address",
+        "moveHint": "Your current key still works. Recommended.",
+        "lost": "Replace a lost key",
+        "lostHint": "Your current key is lost, or you no longer trust it."
+      },
+      "moveExplain": "You create a new key for this address. Your current key keeps signing until the owner change has been executed on each Safe, so you can sign that change with it yourself.",
+      "move": "Move to a key for this address",
+      "moveQuorum": {
+        "title": "Keep your current key until the change is done",
+        "body": "These Safes still need your current key to reach their threshold until the owner change has been executed:",
+        "safe": "Safe <b>{address}</b>: {threshold} signatures needed",
+        "confirm": "I keep my current key and sign the owner change on each Safe with it"
       }
     }
   }

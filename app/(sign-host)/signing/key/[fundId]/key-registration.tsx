@@ -17,7 +17,7 @@ import type { QuorumRisk } from "@/services/safe/passkey-signers";
 import { canReplaceKey } from "@/app/(fund)/accounts/safes/owner-forms";
 
 import { useFocusOnChange } from "../../_components/use-focus-on-change";
-import { keyStatus, type KeyPageContext } from "./model";
+import { keyStatus, replaceModes, type KeyPageContext, type ReplaceMode } from "./model";
 import { KeyView, type KeyNotice, type KeyResult } from "./key-view";
 
 // `/key/<fundId>` in the browser: register a first signing key or replace
@@ -27,7 +27,9 @@ import { KeyView, type KeyNotice, type KeyResult } from "./key-view";
 // leave short and needs a confirmation for them.
 export function KeyRegistration({ ctx, hasPasskey }: { ctx: KeyPageContext; hasPasskey: boolean }) {
   const tk = useTranslations("signing.key");
-  const replace = keyStatus(ctx) !== "none";
+  const status = keyStatus(ctx);
+  const replace = status !== "none";
+  const [mode, setMode] = useState<ReplaceMode | null>(replaceModes(status)[0] ?? null);
   const stepUp = useStepUp(hasPasskey);
   const [working, startWork] = useTransition();
   const [deploying, startDeploy] = useTransition();
@@ -95,7 +97,7 @@ export function KeyRegistration({ ctx, hasPasskey }: { ctx: KeyPageContext; hasP
           deployed: finish.deployed,
           deployError: finish.deployError,
           backupState: finish.backupState,
-          replaced: replace,
+          mode: replace ? mode : null,
         });
       } catch {
         setNotice({ kind: "network" });
@@ -125,10 +127,16 @@ export function KeyRegistration({ ctx, hasPasskey }: { ctx: KeyPageContext; hasP
     <>
       <KeyView
         ctx={ctx}
-        state={{ working: busy, risks, confirmed, notice, result, deploying: deploying || stepUp.pending, deployNotice }}
+        state={{ working: busy, mode, risks, confirmed, notice, result, deploying: deploying || stepUp.pending, deployNotice }}
         canStart={!replace || canReplaceKey(risks, confirmed)}
         onStart={onStart}
         onConfirmedChange={setConfirmed}
+        onModeChange={(m) => {
+          // A confirmation given for one choice does not carry over.
+          setMode(m);
+          setConfirmed(false);
+          setNotice(null);
+        }}
         onRetryDeploy={onRetryDeploy}
       />
       {stepUp.dialog}

@@ -126,8 +126,11 @@ Transaction Service mirror happens with the first signature.
 Off until `SIGNING_HOST` is set (name, DNS and what the host serves:
 [container.md](./container.md#signing-host)). Registration and signing then move to that one
 host: script on a fund host, the auth host or a custom domain cannot use a key registered
-there, and an assertion made elsewhere with an older key (rpId = the apex) is refused by its
-origin.
+there, and the app refuses an assertion made elsewhere with an older key (rpId = the apex) by
+its origin. An older key has the protection of the signing host only once it has been
+replaced and the owner change has been executed on each Safe; until then it stays bound to
+the apex, not to the signing host. The Signers tab marks such owners "older key" (`isOlderKey`,
+`app/(fund)/accounts/safes/data.ts`) while the host is on.
 
 **Without it** nothing changes: keys are registered for the apex (`signingPasskeyRpId`) and
 used on the fund's own host.
@@ -166,12 +169,16 @@ used on the fund's own host.
   The quorum warning lists Safes by address.
 - A missing transaction and one the user may not see get the same answer.
 
-**Moving an old key.** An apex key keeps signing on the signing host, so a move is advised,
-not required. On `/key/<fundId>` choose replace: the new key is registered for the signing
-host and the old row is closed (`replacedAt`). The old key stays an owner of each Safe, and
-keeps signing there, until the owner swap executes. Per Safe, an owner then proposes the
-swap to the new key and the owners sign it (see "Recovery rules"). The page warns, with
-`replace_below_quorum`, when the replacement would leave a Safe unable to reach its threshold.
+**Moving an old key.** An apex key keeps signing on the signing host, but it has the
+protection of that host only once it has been moved and the swap has been executed (see
+above). On `/key/<fundId>` an older key that still works offers two ways: "Move to a key for
+this address" and "Replace a lost key". Both register a new key for the signing host and close
+the old row (`replacedAt`). The old key stays an owner of each Safe, and keeps signing there,
+until the owner swap executes, so in a move it can sign its own swap. Per Safe, an owner then
+proposes the swap to the new key and the owners sign it (see "Recovery rules"). The server
+rule is the same for both: when the old key counted out would leave a Safe below its threshold
+(`replace_below_quorum`), the start needs `acknowledgeQuorum`, which the page sends only after
+an explicit confirmation (a calm note for a move, the warning for a lost key).
 
 ## Checking what a transaction does
 

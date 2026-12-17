@@ -63,5 +63,6 @@ async function handleLogout(request: NextRequest) {
       // bad return_to → ignore, use apex default
     }
   }
-  return NextResponse.redirect(final);
+  // After a POST, 303: the browser opens the target with GET (307 would post to it).
+  return NextResponse.redirect(final, request.method === "POST" ? 303 : 307);
 }
