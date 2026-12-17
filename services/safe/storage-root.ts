@@ -15,9 +15,14 @@ import { encodeAbiParameters, getAddress, keccak256, toRlp, type Address, type H
 //   slot 4            threshold
 //   FALLBACK slot     fallback handler
 // (mappings modules and owners are at slots 1 and 2; nonce at slot 5 stays 0;
-// no guard, no signedMessages, no approvedHashes). Any later change, a hidden
-// module, an approved hash or a nonce written back to 0 included, gives
-// another root.
+// no guard, no signedMessages, no approvedHashes at slot 8). Whatever is
+// still in storage and differs from that, a hidden module, a guard, an
+// approved hash still set, other owners or another threshold, gives another
+// root. It shows the storage NOW, not its past: a zero slot is not in the
+// trie, so an execution that wrote all its slots back to zero (the nonce
+// included) leaves the same root, and what it did outside the Safe's
+// storage (an ERC-20 allowance, held by the token) is not in it at all. The
+// caller reads the logs for that (activation.ts, freshOrHistory).
 
 export const EMPTY_TRIE_ROOT: Hex = "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421";
 export const EMPTY_CODE_HASH: Hex = "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470";

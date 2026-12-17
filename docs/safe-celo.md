@@ -107,7 +107,15 @@ one of these holds (`activation.ts`, `storage-root.ts`, `activation-relayer.ts`)
   update when signers changed.
 - **The storage-root proof**: `eth_getProof` at the head: the code hash is the pinned proxy code
   and the storage hash equals the root of a fresh Safe with the founding setup
-  (`freshSafeStorageRoot`). Fresh means nobody executed anything yet.
+  (`freshSafeStorageRoot`). This shows the storage **now**: no module, guard, approved hash
+  (`approvedHashes` lives in the Safe's storage), other owners or threshold. It does **not** show
+  that nothing ever ran: a zero slot is not in the trie, so an execution that wrote everything
+  back, the nonce included, leaves the same root, and what it did elsewhere (an ERC-20 allowance)
+  is not in the Safe's storage at all. So for a proxy we did not create ourselves the logs are
+  read too (`freshOrHistory`), for one click as well: an execution that is not our update is
+  **taken**. When the node cannot give the logs, the Safe stays fresh: with changed signers our
+  update is still needed and `finish` judges the logs again once it is mined; with one click the
+  founders are today's signers, who control the Safe anyway, so refusing would only lock them out.
 - **The full log history**: it shows the setup, and the first execution is nonce 0 with exactly
   our update's fields. Without an execution the Safe is fresh.
 
@@ -131,7 +139,8 @@ and it is tried again later. A node without `eth_getProof` falls back to the log
 ## Server-key hold
 
 A server-held founding key (legacy `FundSigner`) is **kept** (`key-hold.ts`, `serverKeysHeldForCelo`)
-while Celo is on, it founded an ACTIVE Gnosis account of the fund, and that account is not ACTIVE
+while Celo is on, it founded an ACTIVE Gnosis account of the fund (archived ones too: they can be
+unarchived and activated later), and that account is not ACTIVE
 on Celo. The hold narrows to the recorded founders only when the Gnosis address is `proven` by the
 seal and the setup gives it back; otherwise (no seal, no key to check it, `differs`, no setup)
 every key that was ever an owner is held: a wrong narrowing would erase a key for good. `retireServerKeys` does

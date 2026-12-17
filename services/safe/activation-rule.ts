@@ -146,6 +146,7 @@ export type ActivationView = {
     | "limit"
     | "taken" // the founding signers already used the address on Celo: never trusted
     | "unconfirmed" // the Gnosis Safe's address is not proven (no seal): confirm it there first
+    | "address_differs" // the Gnosis Safe's address differs from its seal or setup (address_mismatch)
     | null;
   // What the viewer can do now.
   sign:

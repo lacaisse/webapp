@@ -74,12 +74,16 @@ describe("server keys held for Celo", () => {
     expect(enc("s1")).toBeNull();
   });
 
-  it("lets it go when Celo is switched off or the Safe is archived", async () => {
+  it("lets it go when Celo is switched off", async () => {
     db.fund.find((f) => f.id === FUND)!.celoEnabledAt = null;
     expect(await serverKeysHeldForCelo(FUND)).toEqual(new Set());
-    db.fund.find((f) => f.id === FUND)!.celoEnabledAt = new Date();
+  });
+
+  it("keeps holding while the Safe is archived: it can be unarchived and activated later", async () => {
     db.fundSafe.find((s) => s.id === "g1")!.archivedAt = new Date();
-    expect(await serverKeysHeldForCelo(FUND)).toEqual(new Set());
+    expect(await serverKeysHeldForCelo(FUND)).toEqual(new Set(["s1"]));
+    await retireServerKeys(FUND);
+    expect(enc("s1")).toBe("enc");
   });
 
   it("narrows to the founding set only on a proven address with a setup that gives it", async () => {
