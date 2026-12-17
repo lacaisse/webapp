@@ -13,8 +13,8 @@ import { request as httpRequest } from "node:http";
 import { getAddress, keccak256, parseEther, toHex } from "viem";
 
 import { addAuthenticator, copyCredentials } from "./lib/browser.mjs";
-import { erc20TransferData, safeTxHash } from "./lib/chain.mjs";
-import { matchesAnyLocale, msg, TEXTS as T } from "./lib/pages.mjs";
+import { dealErc20, erc20TransferData, safeTxHash } from "./lib/chain.mjs";
+import { matchesAnyLocale, msg, msgRe, TEXTS as T } from "./lib/pages.mjs";
 import { sleep, waitFor } from "./lib/proc.mjs";
 import { Blocked, FLOWS, H, WXDAI } from "./flows.mjs";
 
@@ -126,6 +126,102 @@ async function pending(ctx, who, { amount = "0.1", sign = false } = {}) {
   expect(nonce > before, `no new proposal after "${r.text}"`);
   return { nonce, txId: txIdAt(ctx, safe.safeId, nonce), to, facts: r.sign };
 }
+
+/** On the auth host's login form (waits for it): signs in as `email` and waits until the page left /login. */
+async function loginHere(ctx, page, email) {
+  await page.waitForURL((u) => u.host === ctx.hosts.auth && u.pathname.includes("/login"), { timeout: 30_000 });
+  await page.fill("#email", email);
+  await page.fill("#password", ctx.password);
+  await page.getByRole("button", { name: T.signIn }).click();
+  await page.waitForURL((u) => !u.pathname.includes("/login"), { timeout: 60_000 });
+  await page.waitForLoadState("networkidle").catch(() => {});
+}
+
+/** Records the main frame's navigations of `page` as "METHOD status url". */
+function navHops(page) {
+  const hops = [];
+  page.on("response", (r) => {
+    const req = r.request();
+    if (req.isNavigationRequest() && req.frame() === page.mainFrame()) hops.push(`${req.method()} ${r.status()} ${r.url()}`);
+  });
+  return hops;
+}
+
+/** The older-key badges on a Safe's Signers tab, in total and on the row naming `who` (a person's name). */
+async function olderKeys(ui, safeId, who) {
+  await ui.openSafe(safeId, "signers");
+  await ui.page.waitForLoadState("networkidle").catch(() => {});
+  await sleep(1_000);
+  const total = await ui.page.locator(T.olderKey).count();
+  const onRow = who ? await ui.page.locator("li, tr").filter({ hasText: who }).filter({ has: ui.page.locator(T.olderKey) }).count() : 0;
+  return { total, onRow };
+}
+
+const sessionsOf = (ctx, userId) => Number(ctx.sql(`SELECT count(*) FROM "Session" WHERE "userId" = ${q(userId)}`));
+
+/**
+ * In `page`: a WebAuthn assertion for the passkey options `opts` (as the server
+ * sent them), serialised the way the passkey client posts it.
+ */
+async function assertionIn(page, opts) {
+  return page.evaluate(async (o) => {
+    const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+    try {
+      const c = await navigator.credentials.get({
+        publicKey: {
+          challenge: unb64(o.challenge),
+          rpId: o.rpId,
+          allowCredentials: (o.allowCredentials ?? []).map((x) => ({ ...x, id: unb64(x.id) })),
+          userVerification: "required",
+          timeout: 10_000,
+        },
+      });
+      return {
+        ok: true,
+        response: {
+          id: c.id,
+          rawId: b64(c.rawId),
+          type: c.type,
+          authenticatorAttachment: c.authenticatorAttachment ?? undefined,
+          response: {
+            clientDataJSON: b64(c.response.clientDataJSON),
+            authenticatorData: b64(c.response.authenticatorData),
+            signature: b64(c.response.signature),
+            userHandle: c.response.userHandle ? b64(c.response.userHandle) : undefined,
+          },
+        },
+        origin: JSON.parse(new TextDecoder().decode(c.response.clientDataJSON)).origin,
+      };
+    } catch (e) {
+      return { ok: false, error: `${e.name}: ${e.message}` };
+    }
+  }, opts);
+}
+
+/** Same-origin fetch from `page`: { status, body }. */
+async function fetchIn(page, path, { method = "GET", body } = {}) {
+  return page.evaluate(
+    async ({ path, method, body }) => {
+      const r = await fetch(path, { method, credentials: "same-origin", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+      const text = await r.text();
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        // not JSON
+      }
+      return { status: r.status, body: json ?? text.slice(0, 300) };
+    },
+    { path, method, body },
+  );
+}
+
+/** Counts `needle` in `text`. */
+const occurrences = (text, needle) => (needle ? text.split(needle).length - 1 : 0);
+
+/** A token the signing page does not know (not on its pinned list), shown on the fund pages as a display token. */
+const GNO = getAddress("0x9c58bacc331c9aa871afd802db6379a98e80cedb");
 
 const isolationWebauthn = {
   id: "isolation-webauthn",
@@ -591,6 +687,178 @@ export const SIGN_FLOWS = [
       return notes.join("; ");
     },
   },
+  {
+    id: "step-up-sign-to-fund",
+    title: "a step-up proof made on the signing host does not count on the fund host",
+    async run(ctx) {
+      const A = ctx.ui.A;
+      const page = A.page;
+      await A.forgetStepUp();
+      const before = activeSigner(ctx, ctx.people.A.email).address;
+      await page.goto(ctx.urls.sign(`/key/${ctx.fundId}`));
+      await page.locator(T.keyStart).waitFor({ timeout: 60_000 });
+      // Only the step-up is wanted: the key prompt that follows is cancelled, as a person would.
+      await page.evaluate(() => {
+        navigator.credentials.create = () => Promise.reject(new DOMException("cancelled by the test", "NotAllowedError"));
+      });
+      await sleep(2_000);
+      if (await page.locator(T.keyQuorumCheck).count()) await page.locator(T.keyQuorumCheck).check();
+      await waitFor("key start enabled", () => page.locator(T.keyStart).isEnabled(), { timeoutMs: 20_000, everyMs: 300 });
+      await page.locator(T.keyStart).click();
+      const asked = await A.answerStepUp(10_000);
+      expect(asked, "no step-up on the signing host");
+      await page.locator('[data-testid="key-cancelled"]').or(page.locator(T.keyError)).first().waitFor({ timeout: 30_000 });
+      expect(activeSigner(ctx, ctx.people.A.email).address === before, "A's key changed");
+      const cookies = await A.p.context.cookies();
+      const signProof = cookies.filter((c) => T.proofCookie.test(c.name) && c.domain.replace(/^\./, "") === ctx.sign);
+      const fundProof = cookies.filter((c) => T.proofCookie.test(c.name) && c.domain.replace(/^\./, "") === ctx.hosts.fund);
+      expect(signProof.length === 1 && fundProof.length === 0, `proof cookies: signing host ${signProof.length}, fund host ${fundProof.length}`);
+      await A.p.context.addCookies(signProof.map((c) => ({ ...c, domain: ctx.hosts.fund })));
+      // A gated action on the fund host: a role change asks again.
+      const eRole = () => ctx.sql(`SELECT role FROM "FundMember" WHERE "userId" = ${q(ctx.people.E.userId)} AND "fundId" = ${q(ctx.fundId)}`);
+      const role0 = eRole();
+      await page.goto(ctx.urls.fund("/team"));
+      const row = page.locator("li, tr").filter({ hasText: ctx.people.E.email }).filter({ has: page.getByLabel(T.roleSelect) }).last();
+      await row.getByLabel(T.roleSelect).selectOption({ label: role0 === "OPERATOR" ? "Admin" : "Operator" });
+      const askedAgain = await page.locator(T.reauthPassword).waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false);
+      await page.keyboard.press("Escape").catch(() => {});
+      await sleep(1_500);
+      expect(askedAgain, "the signing host's step-up proof was accepted on the fund host");
+      expect(eRole() === role0, `E's role changed without a step-up on the fund host (${role0} → ${eRole()})`);
+      await A.forgetStepUp();
+      await A.accounts();
+      return "proof made on the signing host (password step-up on /key, key prompt cancelled, key unchanged), copied to the fund host: role change asked for step-up again, cancelled, role unchanged";
+    },
+  },
+  {
+    id: "owner-marks",
+    title: "/t: a new owner outside the team gets the unknown mark and the compare hint",
+    async run(ctx) {
+      const safe = S2(ctx);
+      const external = randomAddress();
+      const r = await ctx.ui.A.proposeAddOwner(safe.safeId, { external: { address: external, label: "E2E outside", holder: { name: "E2E Holder" } } });
+      const f = r.sign;
+      expect(f?.onHost, `the proposal did not lead to /t (${JSON.stringify(r).slice(0, 200)})`);
+      expect(f.facts.toLowerCase().includes(external.toLowerCase()), "the new owner's address is not on /t");
+      expect(f.marks.unknownAddress >= 1 && f.marks.compareHints >= 1, `new outside owner: marks ${JSON.stringify(f.marks)}`);
+      expect(!msgRe("signing.tx.memberLabel").test(f.facts), "an outside address is labelled as a team member");
+      await withdrawOpen({ ...ctx, state: { ...ctx.state, safeId: safe.safeId, safeAddress: safe.safeAddress } });
+      return `add owner ${external.slice(0, 10)}…: unknown mark ×${f.marks.unknownAddress}, compare hint ×${f.marks.compareHints}, no team-member label; withdrawn`;
+    },
+  },
+  {
+    id: "token-marks",
+    title: "/t: a pinned token by its symbol; a token not on the page's list with the 'not known' mark and its contract address",
+    async run(ctx) {
+      const safe = S2(ctx);
+      const A = ctx.ui.A;
+      const sfx = { ...ctx, state: { ...ctx.state, safeId: safe.safeId, safeAddress: safe.safeAddress } };
+      // Pinned: WXDAI.
+      const p = await pending(ctx, "A");
+      await A.page.goto(ctx.urls.sign(`/t/${p.txId}`));
+      const f1 = await A.readSignPage();
+      expect(f1.marks.unknownTokens === 0, `WXDAI marked as unknown: ${f1.marks.unknownTokenText}`);
+      expect(/\bWXDAI\b/.test(f1.facts), "WXDAI transfer without its symbol");
+      await withdrawOpen(sfx);
+      // Not pinned: a display token of the fund with a typed symbol the page must not show.
+      const typed = "E2EGNOX";
+      ctx.sql(`INSERT INTO "FundDisplayToken" (id, "fundId", address, symbol, name, decimals) VALUES ('e2e-gno', ${q(ctx.fundId)}, ${q(GNO)}, ${q(typed)}, 'E2E typed name', 18) ON CONFLICT DO NOTHING`);
+      ctx.extraTokens.push(GNO);
+      await dealErc20(ctx.chain.url, GNO, safe.safeAddress, parseEther("2"));
+      const to = randomAddress();
+      const r = await A.proposeTransfer(safe.safeId, { to, amount: "0.5", token: typed, sign: false });
+      const nonce = Number(ctx.sql(`SELECT max(nonce) FROM "FundSafeTransaction" WHERE "safeId" = ${q(safe.safeId)}`));
+      const txId = txIdAt(ctx, safe.safeId, nonce);
+      await A.page.goto(ctx.urls.sign(`/t/${txId}`));
+      const f2 = await A.readSignPage();
+      const notes = [`pinned: WXDAI shown, no mark`];
+      try {
+        expect(f2.marks.unknownTokens === 1, `unknown token: marks ${JSON.stringify(f2.marks)} (proposal: ${flat(r.text).slice(0, 120)})`);
+        expect(msgRe("signing.tx.unknownToken").test(f2.marks.unknownTokenText), `no "not known" mark: ${f2.marks.unknownTokenText}`);
+        expect(f2.marks.unknownTokenText.toLowerCase().includes(GNO.toLowerCase()), `the contract address is not next to the mark: ${f2.marks.unknownTokenText}`);
+        expect(!f2.text.includes(typed) && !f2.text.includes("E2E typed name"), "the typed symbol or name reached the signing page");
+        notes.push(`not pinned (${GNO.slice(0, 10)}…): "not known" mark with the contract address, typed symbol not shown, state ${f2.state}`);
+      } finally {
+        await withdrawOpen(sfx);
+      }
+      return notes.join("; ");
+    },
+  },
+  {
+    id: "sign-out",
+    title: "sign-out link on /t and /key: to the login, back on the same page as another admin, old sessions gone; the posted form ends on a GET page",
+    async run(ctx) {
+      const p = await pending(ctx, "A");
+      const K = { ...ctx.people.K, ui: ctx.ui.K };
+      const D = { ...ctx.people.D, ui: ctx.ui.D };
+      const tUrl = ctx.urls.sign(`/t/${p.txId}`);
+      const kUrl = ctx.urls.sign(`/key/${ctx.fundId}`);
+      const v = await freshVisit(ctx, K.email, tUrl);
+      const page = v.page;
+      const hops = navHops(page);
+      const notes = [];
+      const same = (a, b) => {
+        const x = new URL(a);
+        const y = new URL(b);
+        return x.host === y.host && x.pathname === y.pathname;
+      };
+      try {
+        const out = async (url, from, to) => {
+          if (!same(page.url(), url)) await page.goto(url);
+          await page.locator(T.signedInAs).waitFor({ timeout: 30_000 });
+          const line = flat(await page.locator(T.signedInAs).innerText());
+          expect(line.includes(from.email), `${url}: signed-in line "${line}" does not name ${from.email}`);
+          const href = await page.locator(T.signOutLink).getAttribute("href");
+          expect(href === `/auth/logout?return_to=${encodeURIComponent(url)}`, `sign-out link ${href}`);
+          const h0 = hops.length;
+          await page.locator(T.signOutLink).click();
+          await page.waitForURL((u) => u.host === ctx.hosts.auth && u.pathname.includes("/login"), { timeout: 30_000 });
+          await page.waitForLoadState("networkidle").catch(() => {});
+          const way = hops.slice(h0);
+          expect(way.length && way.every((h) => !/^\S+ [45]\d\d /.test(h)), `on the way out: ${way.join(" → ")}`);
+          expect(sessionsOf(ctx, from.userId) === 0, `${from.email} still has sessions`);
+          // Old session gone on the fund host too.
+          await from.ui.page.goto(ctx.urls.fund("/accounts"));
+          await from.ui.page.waitForLoadState("networkidle").catch(() => {});
+          const fundEnd = new URL(from.ui.page.url());
+          expect(fundEnd.host === ctx.hosts.auth && fundEnd.pathname.includes("/login"), `${from.email}'s fund page after the sign-out: ${fundEnd.href}`);
+          await loginHere(ctx, page, to.email);
+          await page.waitForURL((u) => same(u.href, url), { timeout: 30_000 });
+          await page.locator(T.signedInAs).waitFor({ timeout: 30_000 });
+          const line2 = flat(await page.locator(T.signedInAs).innerText());
+          expect(line2.includes(to.email) && !line2.includes(from.email), `back on ${url}: signed-in line "${line2}"`);
+          notes.push(`${new URL(url).pathname.split("/")[1]}: ${way.map((h) => h.split(" ").slice(0, 2).join(" ")).join(" → ")} → login → back as the other admin; old sessions gone (fund host too)`);
+        };
+        await out(tUrl, K, D);
+        await out(kUrl, D, K);
+        // The posted form (apex home, signed in): 303, then a page opened with GET.
+        await page.goto(ctx.urls.auth(`/login?return_to=${encodeURIComponent(ctx.urls.apex("/"))}`));
+        await page.waitForLoadState("networkidle").catch(() => {});
+        if (new URL(page.url()).host === ctx.hosts.auth) await loginHere(ctx, page, K.email);
+        await page.waitForURL((u) => u.host === ctx.hosts.apex, { timeout: 30_000 });
+        const form = page.locator('form[action="/auth/logout"][method="post"]');
+        await form.first().waitFor({ timeout: 30_000 });
+        const h0 = hops.length;
+        await form.first().locator('button[type="submit"]').click();
+        await waitFor("posted sign-out done", async () => hops.slice(h0).some((h) => h.startsWith("GET ")), { timeoutMs: 30_000, everyMs: 300 });
+        await page.waitForLoadState("networkidle").catch(() => {});
+        const way = hops.slice(h0);
+        const last = way[way.length - 1] ?? "";
+        expect(/^POST 303 /.test(way[0] ?? "") && /^GET 200 /.test(last), `posted sign-out: ${way.join(" → ")}`);
+        expect(sessionsOf(ctx, K.userId) === 0, "K still has sessions after the posted sign-out");
+        notes.push(`posted form on the apex home: ${way.map((h) => h.split(" ").slice(0, 2).join(" ")).join(" → ")} (${new URL(last.split(" ")[2]).pathname})`);
+        const issues = [...v.person.issues];
+        expect(!issues.length, `CSP violations or page errors: ${issues.join("; ").slice(0, 300)}`);
+      } finally {
+        await v.close();
+        // Both admins were signed out everywhere: back in for the flows after this one.
+        await K.ui.login();
+        await D.ui.login();
+      }
+      await withdrawOpen({ ...ctx, state: { ...ctx.state, ...S2(ctx) } });
+      return notes.join("; ");
+    },
+  },
 ];
 
 // ---------------------------------------------------------------- mode sign-upgrade
@@ -613,6 +881,15 @@ export const SIGN_UPGRADE_OFF = [
       await ctx.ui.B.openSafe(ctx.state.safeId);
       await ctx.ui.C.accounts();
       return `rpId ${rp}; #${nonce} signed by A; B's Safe page and C's accounts page stay open`;
+    },
+  },
+  {
+    id: "older-key-off",
+    title: "flag off: no older-key badge on the Signers tab",
+    async run(ctx) {
+      const r = await olderKeys(ctx.ui.A, ctx.state.safeId);
+      expect(r.total === 0, `${r.total} older-key badges with the signing host off`);
+      return "Signers tab: no older-key badge";
     },
   },
 ];
@@ -646,6 +923,15 @@ export const SIGN_UPGRADE_ON = [
     },
   },
   isolationWebauthn,
+  {
+    id: "older-key-on",
+    title: "flag on: the Signers tab marks the release 1 keys as older keys",
+    async run(ctx) {
+      const r = await olderKeys(ctx.ui.A, ctx.state.safeId, ctx.people.C.name);
+      expect(r.total === 3 && r.onRow === 1, `older-key badges: ${r.total} (C's row: ${r.onRow}), expected 3 (A, B, C)`);
+      return "older-key badge on A, B and C (rpId = apex)";
+    },
+  },
   {
     id: "move-note",
     title: "the key card recommends moving a key whose rpId the signing host can use",
@@ -682,12 +968,38 @@ export const SIGN_UPGRADE_ON = [
       expect(C.onSignHost(new RegExp(`^/key/${ctx.fundId}$`)), `C's stale page went to ${page.url()}`);
       expect(rows() === n0, "a signer row was written from the fund host");
       await page.locator('[data-testid="key-page-oldAddress"]').waitFor({ timeout: 30_000 });
-      const r = await C.registerOnKeyPage({ replace: true });
+      // The two choices for an older key: "move" by default. With B below ADMIN for a moment, the change
+      // would leave the Safe short of keys, so both notes show: the calm one for "move", the warning for "lost".
+      const defaultMove = await page.locator(T.keyModeMove).isChecked();
+      expect(defaultMove && !(await page.locator(T.keyModeLost).isChecked()), "the move choice is not the default");
+      const choice = {};
+      ctx.sql(`UPDATE "FundMember" SET role = 'OPERATOR' WHERE "userId" = ${q(ctx.people.B.userId)} AND "fundId" = ${q(ctx.fundId)}`);
+      try {
+        await page.reload();
+        await page.locator(T.keyMoveQuorum).waitFor({ timeout: 30_000 });
+        choice.moveNote = msgRe("signing.key.moveQuorum.title").test(flat(await page.locator(T.keyMoveQuorum).innerText()));
+        choice.moveWarning = (await page.locator(T.keyQuorum).count()) > 0;
+        await page.locator(T.keyQuorumCheck).check();
+        await page.locator(T.keyModeLost).check();
+        await page.locator(T.keyQuorum).waitFor({ timeout: 10_000 });
+        choice.lostWarning = msgRe("signing.key.quorum.title").test(flat(await page.locator(T.keyQuorum).innerText()));
+        choice.cleared = !(await page.locator(T.keyQuorumCheck).isChecked());
+        choice.startBlocked = !(await page.locator(T.keyStart).isEnabled());
+        await page.locator(T.keyModeMove).check();
+      } finally {
+        ctx.sql(`UPDATE "FundMember" SET role = 'ADMIN' WHERE "userId" = ${q(ctx.people.B.userId)} AND "fundId" = ${q(ctx.fundId)}`);
+      }
+      expect(choice.moveNote && !choice.moveWarning, `move choice: ${JSON.stringify(choice)}`);
+      expect(choice.lostWarning && choice.cleared && choice.startBlocked, `lost choice: ${JSON.stringify(choice)}`);
+      await page.reload();
+      await page.locator('[data-testid="key-page-oldAddress"]').waitFor({ timeout: 30_000 });
+      const r = await C.registerOnKeyPage({ replace: true, mode: "move" });
+      expect(r.modes.defaultMove && r.modes.used === "move", `key modes: ${JSON.stringify(r.modes)}`);
       const fresh = activeSigner(ctx, ctx.people.C.email).address;
       const rp = ctx.sql(`SELECT "rpId" FROM "FundPasskeySigner" WHERE "fundId" = ${q(ctx.fundId)} AND "userId" = ${q(ctx.people.C.userId)} AND "replacedAt" IS NULL`);
       expect(fresh !== old && rp === ctx.sign, `after the move: ${fresh} with rpId ${rp}`);
       ctx.state.replaced = { old, fresh };
-      return `stale replace → ${ctx.sign}/key/${ctx.fundId}, nothing written on the way; key page said "old address"; moved: ${old} → ${fresh} (rpId ${rp})${r.quorumAck ? ", quorum acknowledged" : ""}`;
+      return `stale replace → ${ctx.sign}/key/${ctx.fundId}, nothing written on the way; key page said "old address"; "move" by default (calm note), "lost" shows the warning and clears the box; moved with "move": ${old} → ${fresh} (rpId ${rp})${r.quorumAck ? ", quorum acknowledged" : ""}`;
     },
   },
   {
@@ -698,12 +1010,28 @@ export const SIGN_UPGRADE_ON = [
       if (!fresh) throw new Blocked("no moved key");
       const safe = ctx.state.safeAddress;
       const n = ctx.chain.read.nonce(safe);
-      await ctx.ui.A.proposeSwapFromBanner(ctx.state.safeId, ctx.people.C.name);
+      const r = await ctx.ui.A.proposeSwapFromBanner(ctx.state.safeId, ctx.people.C.name);
+      // /t names both keys: the new one as C's, the removed one as C's replaced key; no unknown mark.
+      const f = r.sign;
+      const plain = msg("signing.tx.memberLabel").replace("{email}", ctx.people.C.email);
+      const replacedLabel = msg("signing.tx.memberLabelReplaced").replace("{email}", ctx.people.C.email);
+      const nReplaced = occurrences(f.facts, replacedLabel);
+      const nPlain = occurrences(f.facts, plain) - nReplaced;
+      expect(nPlain >= 1 && nReplaced >= 1 && f.marks.unknownAddress === 0, `swap on /t: member label ×${nPlain}, replaced label ×${nReplaced}, marks ${JSON.stringify(f.marks)}`);
       await signChecked(ctx, "B", n);
       await waitNonce(ctx, safe, n + 1);
       const owners = lower(ctx.chain.read.owners(safe));
       expect(owners.includes(fresh.toLowerCase()) && !owners.includes(old.toLowerCase()), `owners on chain: ${owners}`);
-      return `#${n}: ${old} → ${fresh} on chain`;
+      return `#${n}: ${old} → ${fresh} on chain; /t named the new key as C's and the old one as C's replaced key, no unknown mark`;
+    },
+  },
+  {
+    id: "older-key-after-swap",
+    title: "after the swap, C's moved key has no older-key badge; A's and B's still have one",
+    async run(ctx) {
+      const r = await olderKeys(ctx.ui.A, ctx.state.safeId, ctx.people.C.name);
+      expect(r.total === 2 && r.onRow === 0, `older-key badges after the swap: ${r.total} (C's row: ${r.onRow})`);
+      return "badges: A and B only";
     },
   },
   {
@@ -721,6 +1049,72 @@ export const SIGN_UPGRADE_ON = [
   },
 ];
 
+SIGN_UPGRADE_ON.push({
+  id: "passkey-step-up",
+  title: "a login passkey (added on the apex account page) confirms the step-up on /key; an assertion made on the auth host is refused by the signing host",
+  async run(ctx) {
+    const K = ctx.ui.K;
+    const page = K.page;
+    const notes = [];
+    // A login passkey, added where it is offered: the apex account page.
+    const keys = () => Number(ctx.sql(`SELECT count(*) FROM "Passkey" WHERE "userId" = ${q(ctx.people.K.userId)}`));
+    const k0 = keys();
+    await page.goto(ctx.urls.apex("/account/security"));
+    await page.waitForLoadState("networkidle").catch(() => {});
+    if (new URL(page.url()).host === ctx.hosts.auth) await loginHere(ctx, page, ctx.people.K.email);
+    await page.getByRole("button", { name: msgRe("account.passkeys.addButton", { exact: true }) }).click();
+    const dialog = page.locator("[role=dialog]").last();
+    await dialog.locator("#passkey-name").fill("E2E login key");
+    await dialog.getByRole("button", { name: msgRe("account.passkeys.registerSubmit", { exact: true }) }).click();
+    const steppedAdd = await K.answerStepUp(10_000);
+    await waitFor("login passkey stored", async () => keys() > k0, { timeoutMs: 30_000, everyMs: 500 });
+    notes.push(`login passkey added on ${ctx.hosts.apex}/account/security${steppedAdd ? " (step-up asked)" : ""}`);
+    // The step-up on /key answered with that passkey; K's signing key is registered.
+    await K.forgetStepUp();
+    await page.goto(ctx.urls.sign(`/key/${ctx.fundId}`));
+    await page.waitForLoadState("networkidle").catch(() => {});
+    if (new URL(page.url()).host === ctx.hosts.auth) await loginHere(ctx, page, ctx.people.K.email);
+    const before = K.passkeyStepUps ?? 0;
+    const r = await K.registerOnKeyPage({ stepUpWith: "passkey" });
+    expect(r.stepped && (K.passkeyStepUps ?? 0) === before + 1, "the step-up on /key was not answered with the login passkey (no passkey button in the dialog?)");
+    const signer = ctx.sql(`SELECT "rpId" FROM "FundPasskeySigner" WHERE "fundId" = ${q(ctx.fundId)} AND "userId" = ${q(ctx.people.K.userId)} AND "replacedAt" IS NULL`);
+    expect(signer === ctx.sign, `K's signing key: rpId ${signer}`);
+    notes.push(`step-up on /key confirmed with the login passkey; K's signing key ${r.address} registered (rpId ${signer})`);
+    // An assertion made on the auth host, sent to the signing host: refused, no proof, no session.
+    await page.goto(ctx.urls.sign(`/key/${ctx.fundId}`));
+    await page.locator(T.keyPage).first().waitFor({ timeout: 30_000 });
+    await K.forgetStepUp();
+    const other = await ctx.newPerson(`${ctx.people.K.email} (auth host tab)`);
+    try {
+      await copyCredentials(K.p.auth, other.auth);
+      await other.page.goto(ctx.urls.auth("/login"));
+      await other.page.waitForLoadState("networkidle").catch(() => {});
+      expect(new URL(other.page.url()).host === ctx.hosts.auth, `auth host page: ${other.page.url()}`);
+      const opts = await fetchIn(page, "/api/auth/passkey/generate-authenticate-options");
+      expect(opts.status === 200 && opts.body?.challenge, `options on the signing host: ${opts.status} ${JSON.stringify(opts.body).slice(0, 120)}`);
+      const a = await assertionIn(other.page, opts.body);
+      expect(a.ok && a.origin === ctx.urls.auth(""), `assertion on the auth host: ${a.error ?? a.origin}`);
+      const s0 = sessionsOf(ctx, ctx.people.K.userId);
+      const res = await fetchIn(page, "/api/auth/passkey/verify-authentication", { method: "POST", body: { response: a.response } });
+      const proofs = (await K.p.context.cookies()).filter((c) => T.proofCookie.test(c.name));
+      expect(res.status >= 400, `the auth host's assertion was accepted by the signing host (${res.status})`);
+      expect(!proofs.length && sessionsOf(ctx, ctx.people.K.userId) === s0, `after the refused assertion: proof cookies ${proofs.length}, sessions ${s0} → ${sessionsOf(ctx, ctx.people.K.userId)}`);
+      notes.push(`assertion from ${ctx.hosts.auth} posted to ${ctx.sign}: ${res.status}, no proof, no session`);
+      // Control: the same request with an assertion made on the signing host itself is accepted.
+      const opts2 = await fetchIn(page, "/api/auth/passkey/generate-authenticate-options");
+      const b = await assertionIn(page, opts2.body);
+      const ok = await fetchIn(page, "/api/auth/passkey/verify-authentication", { method: "POST", body: { response: b.response } });
+      expect(b.ok && ok.status === 200, `control on the signing host: ${b.error ?? ""} ${ok.status} ${JSON.stringify(ok.body).slice(0, 120)}`);
+      notes.push(`control (assertion made on ${ctx.sign}): ${ok.status}`);
+    } finally {
+      await other.context.close();
+      await K.forgetStepUp();
+      await K.accounts();
+    }
+    return notes.join("; ");
+  },
+});
+
 export const SIGN_UPGRADE_OFF_AGAIN = [
   {
     id: "off-again",
@@ -737,7 +1131,9 @@ export const SIGN_UPGRADE_OFF_AGAIN = [
       await signChecked(ctx, "B", nonce, { amount: "0.1 WXDAI", recipient: to });
       await waitNonce(ctx, ctx.state.safeAddress, nonce + 1);
       expect(ctx.chain.read.tokenBalance(WXDAI, to) === parseEther("0.1"), "recipient not paid");
-      return `C (key with rpId ${ctx.hosts.sign}): refused with signing_key_elsewhere, nothing stored; A and B (rpId ${ctx.hosts.apex}) signed #${nonce} on the fund host, executed`;
+      const badges = await olderKeys(ctx.ui.A, ctx.state.safeId);
+      expect(badges.total === 0, `${badges.total} older-key badges with the signing host off again`);
+      return `no older-key badge; C (key with rpId ${ctx.hosts.sign}): refused with signing_key_elsewhere, nothing stored; A and B (rpId ${ctx.hosts.apex}) signed #${nonce} on the fund host, executed`;
     },
   },
 ];

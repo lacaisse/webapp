@@ -155,6 +155,14 @@ const T = {
   signingExecuted: '[data-testid="signing-executed"]',
   signingProblem: '[data-testid^="signing-problem-"]',
   signingBack: 'a[data-testid="signing-back"]',
+  ownerCompareHint: '[data-testid="owner-compare-hint"]',
+  unknownToken: '[data-testid="unknown-token"]',
+  signedInAs: '[data-testid="signed-in-as"]',
+  signOutLink: 'a[data-testid="sign-out"]',
+  olderKey: '[data-testid="older-key"]',
+  keyModeMove: 'input[data-testid="key-mode-move"]',
+  keyModeLost: 'input[data-testid="key-mode-lost"]',
+  keyMoveQuorum: '[data-testid="key-move-quorum"]',
   signingHostLine: '[data-testid="signing-host-line"]',
   stateHeading: "h1#signing-state-heading",
   keyStart: '[data-testid="key-start"]',
@@ -231,6 +239,23 @@ export class Ui {
   }
 
   /** Answers the step-up dialog if it opens within `waitMs`; true if it did. */
+  /** Step-up dialog answered with the login passkey ("Confirm with a passkey"); false when no dialog or no such button. */
+  async answerStepUpWithPasskey(waitMs = 5_000) {
+    const pw = this.page.locator(T.reauthPassword);
+    try {
+      await pw.waitFor({ state: "visible", timeout: waitMs });
+    } catch {
+      return false;
+    }
+    const btn = this.page.getByRole("button", { name: msgRe("auth.reauth.passkeyButton", { exact: true }) });
+    if (!(await btn.count())) return false;
+    await btn.click();
+    await pw.waitFor({ state: "hidden", timeout: 30_000 });
+    this.stepUps++;
+    this.passkeyStepUps = (this.passkeyStepUps ?? 0) + 1;
+    return true;
+  }
+
   async answerStepUp(waitMs = 5_000) {
     const pw = this.page.locator(T.reauthPassword);
     try {
@@ -576,7 +601,7 @@ export class Ui {
    * On /key/<fundId>: register (or replace) the key there, answer step-up, read the
    * done state, follow the back link. Returns what registerSigningKey returns.
    */
-  async registerOnKeyPage({ replace = false } = {}) {
+  async registerOnKeyPage({ replace = false, mode = null, stepUpWith = "password" } = {}) {
     const { page } = this;
     await this.waitSignHost(/^\/key\//);
     await page.locator(T.keyPage).or(page.locator(T.keyNotFound)).first().waitFor({ timeout: 60_000 });
@@ -584,18 +609,24 @@ export class Ui {
     const start = page.locator(T.keyStart);
     await start.waitFor({ timeout: 30_000 });
     let quorumAck = false;
+    // An older key offers "move" (default) and "lost": record the default, pick `mode` when asked.
+    const modes = { offered: (await page.locator(T.keyModeMove).count()) > 0, defaultMove: await page.locator(T.keyModeMove).isChecked().catch(() => false) };
+    if (mode && modes.offered) await page.locator(mode === "lost" ? T.keyModeLost : T.keyModeMove).check();
+    modes.used = modes.offered ? ((await page.locator(T.keyModeLost).isChecked()) ? "lost" : "move") : null;
     // A replacement loads its risks first; when there are some, the box must be ticked.
+    const quorumNote = page.locator(T.keyQuorum).or(page.locator(T.keyMoveQuorum));
     const end = Date.now() + 20_000;
     while (Date.now() < end) {
-      if ((await page.locator(T.keyQuorum).count()) && !(await page.locator(T.keyQuorumCheck).isChecked())) {
+      if ((await quorumNote.count()) && !(await page.locator(T.keyQuorumCheck).isChecked())) {
         await page.locator(T.keyQuorumCheck).check();
         quorumAck = true;
       }
       if (await start.isEnabled()) break;
       await sleep(300);
     }
+    modes.quorumNote = (await page.locator(T.keyMoveQuorum).count()) ? "move" : (await page.locator(T.keyQuorum).count()) ? "lost" : null;
     await start.click();
-    const stepped = await this.answerStepUp(10_000);
+    const stepped = stepUpWith === "passkey" ? await this.answerStepUpWithPasskey(10_000) : await this.answerStepUp(10_000);
     const done = page.locator(T.keyDone);
     const err = page.locator(T.keyError).or(page.locator('[data-testid="key-network"]')).or(page.locator('[data-testid="key-cancelled"]'));
     await Promise.race([done.waitFor({ timeout: 180_000 }), err.first().waitFor({ timeout: 180_000 })]);
@@ -605,7 +636,7 @@ export class Ui {
     const titleKind = msgRe("signing.key.done.titleReplace").test(heading) ? "replace" : msgRe("signing.key.done.titleRegister").test(heading) ? "register" : "?";
     const deployed = !(await page.locator(T.keyDeployFailed).count());
     await this.backFromSignHost();
-    return { address, deployed, stepped, quorumAck, title: heading, titleKind, onHost: true };
+    return { address, deployed, stepped, quorumAck, modes, title: heading, titleKind, onHost: true };
   }
 
   /**
@@ -636,7 +667,15 @@ export class Ui {
     const nonce = Number(heading.match(/#(\d+)/)?.[1] ?? text.match(/#(\d+)/)?.[1] ?? NaN);
     const factsText = flat(await page.locator(T.txFacts).first().innerText().catch(() => ""));
     const hash = (factsText || text).match(new RegExp(`${T.hashLabel}\\s*(0x[0-9a-fA-F]{64})`))?.[1]?.toLowerCase() ?? null;
-    this.lastSign = { state, problem, nonce, hash, facts: factsText, text, legacy: false, onHost: true, url: page.url() };
+    // Owner and token marks (sign-pages round 3): by test id, the badge by its message.
+    const factsBox = page.locator(T.txFacts).first();
+    const marks = {
+      unknownAddress: await factsBox.getByText(msgRe("fund.safes.verify.unknownAddress", { exact: true })).count().catch(() => 0),
+      compareHints: await factsBox.locator(T.ownerCompareHint).count().catch(() => 0),
+      unknownTokens: await factsBox.locator(T.unknownToken).count().catch(() => 0),
+      unknownTokenText: flat(await factsBox.locator(T.unknownToken).first().innerText({ timeout: 1_000 }).catch(() => "")),
+    };
+    this.lastSign = { state, problem, nonce, hash, facts: factsText, text, marks, legacy: false, onHost: true, url: page.url() };
     return this.lastSign;
   }
 
