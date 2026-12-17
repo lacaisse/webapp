@@ -268,7 +268,8 @@ async function main() {
     certs: makeCerts(runDir, HOSTS),
     target: () => ({ port: appPort }),
     attempts: trap.attempts,
-    extra: Object.fromEntries(HOSTS.map((h) => [h, `http://127.0.0.1:${appPort}`])),
+    // The app listens on "localhost" (lib/app.mjs: next start -H localhost).
+    extra: Object.fromEntries(HOSTS.map((h) => [h, `http://localhost:${appPort}`])),
   });
   const browser = await launchChrome({ headed: args.headed, proxyUrl: front.url });
   onCleanup("chrome", () => browser.close());

@@ -204,9 +204,9 @@ export async function startFrontProxy({ certs, target, attempts, extra = {}, ape
   const forward = (req, res) => {
     const host = String(req.headers.host ?? "").split(":")[0];
     const port = extra[host] ? Number(new URL(extra[host]).port) : target().port;
-    // The app listens on "localhost" (see app.mjs), the local fakes on 127.0.0.1.
+    // The app listens on "localhost" (see app.mjs); an `extra` host goes to its own URL's host name.
     const up = httpRequest(
-      { host: extra[host] ? "127.0.0.1" : "localhost", port, method: req.method, path: req.url, headers: req.headers },
+      { host: extra[host] ? new URL(extra[host]).hostname : "localhost", port, method: req.method, path: req.url, headers: req.headers },
       (r) => {
         res.writeHead(r.statusCode, r.rawHeaders);
         r.pipe(res);

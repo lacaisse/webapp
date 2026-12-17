@@ -203,7 +203,9 @@ async function main() {
   // Infrastructure.
   const pg = await startPostgres(runDir, "lc_e2e");
   const anvil = await startAnvil(runDir, { forkUrl: args.forkUrl, forkBlock: args.forkBlock });
-  const proxy = await startRpcProxy(anvil.url, { knownTokens: () => [WXDAI, BREAD] });
+  // Tokens a flow adds (sign-flows token-marks) are answered by the RPC proxy too.
+  const extraTokens = [];
+  const proxy = await startRpcProxy(anvil.url, { knownTokens: () => [WXDAI, BREAD, ...extraTokens] });
   const tx = await startTxService();
   const mail = await startMailSink();
   const alchemyHost = "gnosis-mainnet.g.alchemy.com";
@@ -300,6 +302,7 @@ async function main() {
     chain: { url: anvil.url, cast: anvil.cast, read: chainReads(anvil.cast) },
     mocks: { tx, mail, cow },
     state: { stepUps: [] },
+    extraTokens,
     ui: {},
     hosts: H,
     // The signing host while it is switched on (set per phase), else null.

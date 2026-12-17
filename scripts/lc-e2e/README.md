@@ -95,8 +95,18 @@ production. Chrome refuses rpId `localhost` on `sign.localhost`, so this mode ca
 | return-trip | the back link shows the fresh state; back / forward through the back/forward cache (enabled in these modes) |
 | create-form-key-tab | key registered in the new tab, the typed Safe name kept, the new key selectable |
 | session-isolation | cookies of one host are not a session on the other; a fund-host step-up proof does not count on the signing host |
+| step-up-sign-to-fund | a step-up proof made on the signing host (key prompt cancelled in the page) does not count on the fund host: a role change asks again |
+| owner-marks | an add-owner of an outside address: unknown mark and `owner-compare-hint` on `/t`, no team-member label |
+| token-marks | a WXDAI transfer shows its symbol and no mark; a display token not on the page's pinned list shows `unknown-token` with the "not known" message and its contract address, never the typed symbol or name |
+| sign-out | the `sign-out` link on `/t` and `/key`: auth host login with no 4xx/5xx on the way, back on the same page as another admin (`signed-in-as` names it), the old account has no session left (fund host too); the posted form on the apex home: 303, then a GET page |
 | carry-pending, stale-sign-moved, stale-register-moved, move-note, move-swap, moved-key-signs (sign-upgrade) | release 1 keys sign at `/t/<id>`; pages loaded before the switch get `signing_moved` and land on the signing host, nothing stored; one key moved, swapped on chain, signs |
+| stale-register-moved (also) | `/key` for an older key: "move" checked by default with the calm note (`key-move-quorum`), "lost" shows the warning (`key-quorum`) and clears the box (B is below ADMIN for that moment so the notes show); the key is moved with "move" |
+| move-swap (also) | `/t` labels the new key "Team member: <email>" and the removed one "(replaced key)", no unknown mark |
+| older-key-off, older-key-on, older-key-after-swap | Signers tab `older-key` badge: none with the flag off, on A, B, C with it on, gone for C after the swap; none again in off-again |
+| passkey-step-up (sign-upgrade) | K adds a login passkey on the apex account page, then answers the step-up on `/key` with it ("Confirm with a passkey") and registers a key; an assertion made on the auth host posted to the signing host's `verify-authentication` is refused (no proof, no session), the same with an assertion made on the signing host is accepted |
 | off-again (sign-upgrade) | flag off again: the moved key gets `signing_key_elsewhere`, the others sign on the fund host |
+
+`passkey-origin.mjs` (separate script, apex `lacaisse.test`) checks login passkeys on every host type.
 
 ## Flows
 
