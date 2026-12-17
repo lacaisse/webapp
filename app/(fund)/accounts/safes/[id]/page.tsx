@@ -176,9 +176,12 @@ async function SafeDetailView({
           <ManageOnGnosis safeId={route.id} />
         </header>
         {chainSwitch}
-        <Suspense fallback={<Skeleton className="h-80 w-full" />}>
-          <CeloPanel fundId={fund.id} safeId={route.id} userId={user.id} />
-        </Suspense>
+        {/* The activation panel links its passkey approval to the signing host when it is on. */}
+        <SigningLinksProvider links={signingLinksFor(fund.id)}>
+          <Suspense fallback={<Skeleton className="h-80 w-full" />}>
+            <CeloPanel fundId={fund.id} safeId={route.id} userId={user.id} />
+          </Suspense>
+        </SigningLinksProvider>
       </div>
     );
   }
