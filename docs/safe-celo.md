@@ -131,7 +131,8 @@ and it is tried again later. A node without `eth_getProof` falls back to the log
 ## Server-key hold
 
 A server-held founding key (legacy `FundSigner`) is **kept** (`key-hold.ts`, `serverKeysHeldForCelo`)
-while Celo is on, it founded an ACTIVE Gnosis account of the fund, and that account is not ACTIVE
+while Celo is on, it founded an ACTIVE Gnosis account of the fund (archived ones too: they can be
+unarchived and activated later), and that account is not ACTIVE
 on Celo. The hold narrows to the recorded founders only when the Gnosis address is `proven` by the
 seal and the setup gives it back; otherwise (no seal, no key to check it, `differs`, no setup)
 every key that was ever an owner is held: a wrong narrowing would erase a key for good. `retireServerKeys` does
