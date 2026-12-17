@@ -658,7 +658,7 @@
         "withdrawMirrored": "This Safe has external owners: the proposal stays visible in Safe'{Wallet}', where it can still be signed. To block it for good, propose a rejection instead.",
         "withdrawConfirm": "Withdraw proposal",
         "formerMember": "No longer a team member",
-        "configBlocked": "Execution paused: the Safe's configuration is not standard.",
+        "configBlocked": "Execution paused: see the notice at the top of this page.",
         "signWithPasskey": "Sign with passkey",
         "mirrorFailed": "Safe'{Wallet}' does not have this transaction yet ({error}). It is retried on every sync.",
         "passkeyReplaced": "Your passkey on this Safe was replaced: finish the owner swap to sign again."

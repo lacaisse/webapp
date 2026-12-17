@@ -641,7 +641,7 @@
         "withdrawMirrored": "Deze Safe heeft externe ondertekenaars: het voorstel blijft zichtbaar in Safe'{Wallet}', waar het nog ondertekend kan worden. Stel een afwijzing voor om het definitief te blokkeren.",
         "withdrawConfirm": "Voorstel intrekken",
         "formerMember": "Geen teamlid meer",
-        "configBlocked": "Uitvoering gepauzeerd: de configuratie van de Safe is niet standaard.",
+        "configBlocked": "Uitvoering gepauzeerd: zie de melding bovenaan deze pagina.",
         "signWithPasskey": "Tekenen met passkey",
         "mirrorFailed": "Safe'{Wallet}' heeft deze transactie nog niet ({error}). Wordt bij elke synchronisatie opnieuw geprobeerd.",
         "passkeyReplaced": "Je passkey op deze Safe is vervangen: rond de eigenaarswissel af om weer te tekenen."

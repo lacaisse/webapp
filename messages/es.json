@@ -636,7 +636,7 @@
         "withdrawMirrored": "Este Safe tiene firmantes externos: la propuesta sigue visible en Safe'{Wallet}', donde todavía puede firmarse. Para bloquearla definitivamente, proponga un rechazo.",
         "withdrawConfirm": "Retirar la propuesta",
         "formerMember": "Ya no es miembro del equipo",
-        "configBlocked": "Ejecución en pausa: la configuración del Safe no es estándar.",
+        "configBlocked": "Ejecución en pausa: consulta el aviso en la parte superior de esta página.",
         "signWithPasskey": "Firmar con passkey",
         "mirrorFailed": "Safe'{Wallet}' aún no tiene esta transacción ({error}). Se reintenta en cada sincronización.",
         "passkeyReplaced": "Tu passkey en este Safe fue reemplazada: termina el cambio de propietario para volver a firmar."

@@ -90,7 +90,7 @@ export function PendingTxCard({
   hasPasskey: boolean;
   currentUserId: string;
   isFundOwner: boolean; // fund OWNER role: may withdraw while nobody else signed
-  configBlocked: boolean; // FundSafe.configWarning set: nothing executes
+  configBlocked: boolean; // configuration drift or a differing address: nothing executes
   safeId: string;
   chainId: number; // the Safe's chain (the facts read it from tx.raw)
   tx: SafeTxView;
