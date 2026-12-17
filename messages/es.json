@@ -857,12 +857,29 @@
           "body": "Los firmantes, o el número de aprobaciones necesarias, no son iguales en las dos redes. Iguala Celo con Gnosis antes de volver a cambiar de firmantes.",
           "waiting": "Hay un cambio de firmantes todavía abierto. Cuando esté hecho en las dos redes, comprueba aquí que los firmantes son los mismos.",
           "match": "Igualar Celo con Gnosis",
-          "matchConfirm": "Se propondrá dar a Celo los mismos firmantes y el mismo número de aprobaciones que en Gnosis. Deben aprobarlo los firmantes actuales de Celo. Una vez hecho, quien no esté en la lista de Gnosis ya no podrá aprobar en Celo. Gnosis y el dinero de la cuenta no se ven afectados."
+          "matchConfirm": "Se propondrá dar a Celo los mismos firmantes y el mismo número de aprobaciones que en Gnosis. Deben aprobarlo los firmantes actuales de Celo. Una vez hecho, quien no esté en la lista de Gnosis ya no podrá aprobar en Celo. Gnosis y el dinero de la cuenta no se ven afectados.",
+          "gnosisOnlyOpen": "Sigue abierto un cambio de firmantes solo en Gnosis. Cuando esté hecho (o retirado), iguala aquí Celo con Gnosis."
         },
         "tx": {
           "matchOwners": "Actualizar los firmantes de Celo como en Gnosis",
           "added": "Añadidos: {names}",
           "removed": "Quitados: {names}"
+        },
+        "gnosisOnly": {
+          "badge": "Solo Gnosis",
+          "title": "Este cambio no puede ir ahora a Gnosis y Celo a la vez",
+          "reason": {
+            "chains_differ": "Los firmantes no son los mismos en Gnosis y en Celo.",
+            "celo_unreadable": "Ahora no se puede leer Celo.",
+            "celo_signer": "Ahora no se puede preparar en Celo la clave del nuevo firmante (puede que la cuenta que paga las comisiones no tenga CELO)."
+          },
+          "help": {
+            "chains_differ": "Lo mejor: cierra esto, usa «Igualar Celo con Gnosis» en esta página y haz el cambio cuando Celo esté igualado: entonces irá a las dos redes.",
+            "celo_unreadable": "Lo mejor: vuelve a intentarlo en unos minutos: el cambio irá entonces a las dos redes.",
+            "celo_signer": "Lo mejor: vuelve a intentarlo más tarde: el cambio irá entonces a las dos redes."
+          },
+          "consequence": "Si cambias solo en Gnosis, Celo conserva sus firmantes actuales: quien se retire puede seguir aprobando en Celo hasta que Celo se iguale con Gnosis. Iguala después Celo con Gnosis.",
+          "action": "Cambiar solo en Gnosis"
         }
       },
       "errors": {
@@ -883,6 +900,9 @@
         "celo_off": "Celo está desactivado para este fondo (Ajustes → Token).",
         "celo_limit": "Se ha alcanzado el límite de cuentas en Celo o de intentos de activación. Contacta con soporte.",
         "chains_differ": "Los firmantes no son los mismos en Gnosis y en Celo. Primero iguala Celo con Gnosis.",
+        "change_one_chain": "Este cambio se propuso solo para Gnosis, antes de que la cuenta estuviera activa en Celo. Retíralo o recházalo y vuelve a proponerlo: entonces irá a las dos redes.",
+        "pair_impossible": "Este cambio no se puede hacer ahora en Gnosis y Celo a la vez.",
+        "pair_possible": "El cambio ya se puede hacer en Gnosis y Celo a la vez. Vuelve a proponerlo: irá a las dos redes.",
         "match_stale": "Los firmantes cambiaron desde que se propuso esta igualación. Retírala e iguala Celo con Gnosis de nuevo.",
         "owner_change_open": "Todavía hay un cambio de firmantes abierto en Gnosis. Primero termínalo o retíralo.",
         "founding_unknown": "No se han encontrado los firmantes originales de esta cuenta, así que no se puede activar en Celo. Contacta con soporte.",
@@ -1117,7 +1137,9 @@
           "finalThreshold": "Tu firma es definitiva y no se puede retirar. La transacción se ejecuta en cuanto {threshold, plural, one {se reúna # firma} other {se reúnan # firmas}}.",
           "cancel": "Cancelar",
           "close": "Cerrar",
-          "sign": "Firmar con passkey"
+          "sign": "Firmar con passkey",
+          "gnosisOnlyTitle": "Solo Gnosis",
+          "gnosisOnlyBody": "Este cambio se hace solo en Gnosis. Celo conserva sus firmantes actuales hasta que se iguale con Gnosis: quien se retire aquí puede seguir aprobando en Celo hasta entonces."
         },
         "page": {
           "title": "Antes de depositar",

@@ -35,7 +35,7 @@ import { decideSigning } from "@/components/safe-signing/decide";
 import { LazySignTxDialog } from "@/components/safe-signing/lazy";
 import { TxFacts } from "@/components/safe-signing/tx-facts";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
-import { chainLabel } from "@/services/safe/config";
+import { CELO_CHAIN_ID, chainLabel } from "@/services/safe/config";
 import type { PairSideView } from "@/services/safe/paired";
 import {
   proposeRejectionAction,
@@ -56,7 +56,7 @@ import {
 } from "../format";
 import { useStepUp } from "@/components/reauth-dialog";
 import { signTxActions, usePairReport, useProposeAndSign } from "../passkey-hooks";
-import { refusesApproval, rowErrorKind, type PairSigner, type RowErrorKind } from "../pair-rules";
+import { hasGnosisOnlyScope, isLoneOwnerChange, refusesApproval, rowErrorKind, type PairSigner, type RowErrorKind } from "../pair-rules";
 import type { OwnerRow } from "./owners-card";
 
 // How the viewer owns Safes in this fund: the addresses that are theirs
@@ -91,6 +91,7 @@ export function PendingTxCard({
   isFundOwner,
   configBlocked,
   pair,
+  accountOnBothChains = false,
 }: {
   nextNonce: number | null; // lowest open nonce — the one the Safe runs next
   hasPasskey: boolean;
@@ -109,6 +110,8 @@ export function PendingTxCard({
   canAct: boolean;
   rejectionProposed: boolean;
   pair?: PairSideView[]; // a change on Gnosis and Celo: both sides
+  // The account is active on Gnosis and Celo (no chain read: the rows' status).
+  accountOnBothChains?: boolean;
 }) {
   const t = useTranslations("fund.safes");
   const format = useFormatter();
@@ -135,7 +138,18 @@ export function PendingTxCard({
   const blocked = tx.check.state === "mismatch";
   // A stale match or a lone change on a two-network account is only withdrawn
   // or rejected; never approved or retried.
-  const rowError = rowErrorKind(tx.errorMessage);
+  // A lone change is known before anyone tried to sign it (the server's own
+  // rule, services/safe/pair-scope.ts): nothing stored on the row yet.
+  const lone =
+    tx.status === "PENDING" &&
+    isLoneOwnerChange({
+      kind: tx.kind,
+      pairId: tx.pairId,
+      summary: tx.summary,
+      onGnosisRow: chainId !== CELO_CHAIN_ID,
+      accountOnBothChains,
+    });
+  const rowError = rowErrorKind(tx.errorMessage) ?? (lone ? "change_one_chain" : null);
   const noApprove = refusesApproval(rowError);
   const canSign =
     canAct && !blocked && !noApprove && tx.status === "PENDING" && Boolean(me) && !signatureFor(me!.address);
@@ -232,6 +246,11 @@ export function PendingTxCard({
                 {t.has(`tx.kinds.${tx.kind}`) ? t(`tx.kinds.${tx.kind}` as never) : t("tx.kinds.UNKNOWN")}
               </span>
               {sides && <Badge variant="info">{t("celo.pair.badge")}</Badge>}
+              {hasGnosisOnlyScope(tx.summary) && (
+                <Badge variant="warning" data-testid="gnosis-only-badge">
+                  {t("celo.gnosisOnly.badge")}
+                </Badge>
+              )}
               <span className="font-mono text-xs text-muted-foreground">
                 {t("tx.nonce", { nonce: tx.nonce })}
               </span>
@@ -268,7 +287,7 @@ export function PendingTxCard({
           </div>
         </div>
 
-        <CheckBlock tx={tx} />
+        <CheckBlock tx={tx} lone={lone} />
         {facts}
         <TxDetails line={line} note={tx.note} safeWalletTxHref={safeWalletTxHref} />
         <MatchChanges summary={tx.summary} names={names} />
@@ -474,7 +493,7 @@ export function PendingTxCard({
 // What the check of this row says, above the facts: a red block when the
 // raw fields do not match the proposal (only Reject / Withdraw remain), a
 // note when it could not be checked now.
-function CheckBlock({ tx }: { tx: SafeTxView }) {
+function CheckBlock({ tx, lone }: { tx: SafeTxView; lone: boolean }) {
   const t = useTranslations("fund.safes.verify");
   if (tx.check.state === "mismatch") {
     return (
@@ -504,7 +523,8 @@ function CheckBlock({ tx }: { tx: SafeTxView }) {
       </Alert>
     );
   }
-  const kind = tx.status === "PENDING" || tx.status === "FAILED" ? rowErrorKind(tx.errorMessage) : null;
+  const stored = tx.status === "PENDING" || tx.status === "FAILED" ? rowErrorKind(tx.errorMessage) : null;
+  const kind = stored ?? (lone ? "change_one_chain" : null);
   if (kind) return <RowErrorBlock kind={kind} />;
   return null;
 }

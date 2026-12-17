@@ -34,6 +34,12 @@ export type SafeTx = {
 // label) so history stays readable after renames.
 export type OwnerHolder = { holderUserId: string | null; holderName: string | null };
 
+// A signer change made on Gnosis alone on an account active on Gnosis and
+// Celo, by the team's choice (services/safe/pair-scope.ts GNOSIS_ONLY_SCOPE).
+// Written by the server only; verify/check.ts allows it on these four kinds
+// on Gnosis. Absent: the usual change (a pair side, or a one-chain account).
+export type OwnerChangeScope = "gnosis_only";
+
 export type SafeTxSummary =
   | {
       kind: "TOKEN_TRANSFER";
@@ -52,6 +58,7 @@ export type SafeTxSummary =
     }
   | {
       kind: "ADD_OWNER";
+      scope?: OwnerChangeScope;
       owner: Address;
       ownerLabel: string | null;
       threshold: number; // threshold after the change
@@ -64,6 +71,7 @@ export type SafeTxSummary =
     }
   | {
       kind: "REMOVE_OWNER";
+      scope?: OwnerChangeScope;
       owner: Address;
       ownerLabel: string | null;
       threshold: number; // threshold after the change
@@ -71,6 +79,7 @@ export type SafeTxSummary =
     }
   | {
       kind: "SWAP_OWNER";
+      scope?: OwnerChangeScope;
       oldOwner: Address;
       oldOwnerLabel: string | null;
       newOwner: Address;
@@ -84,6 +93,7 @@ export type SafeTxSummary =
     }
   | {
       kind: "CHANGE_THRESHOLD";
+      scope?: OwnerChangeScope;
       threshold: number; // new threshold
       previousThreshold?: number; // on-chain threshold at proposal time
     }
@@ -149,6 +159,9 @@ export type SafeErrorCode =
   | "celo_off" // the fund has not switched Celo on
   | "celo_limit" // the per-fund cap on Celo accounts or activation sends
   | "chains_differ" // paired change refused: signer sets differ between chains
+  | "change_one_chain" // an unpaired signer change on an account now active on both chains: withdraw or reject it
+  | "pair_impossible" // a paired signer change cannot be made now (PairImpossibleReason): "Gnosis only" may be chosen
+  | "pair_possible" // "Gnosis only" was asked while the pair is possible: propose the pair
   | "match_stale" // a match proposed before the signers changed again: withdraw it and match again
   | "owner_change_open" // a signer change is still open on Gnosis
   | "founding_unknown" // the signer set the address came from can't be found
@@ -181,4 +194,21 @@ export class SafeError extends Error {
 
 export function isSafeError(e: unknown): e is SafeError {
   return e instanceof SafeError;
+}
+
+/**
+ * Why a signer change cannot go on Gnosis and Celo together now
+ * (docs/safe-celo.md "Paired changes"): the two signer sets differ, Celo
+ * cannot be read, or the new signer's contract cannot be created on Celo
+ * (relayer out of CELO, send failed). The team may then choose "Gnosis only".
+ */
+export type PairImpossibleReason = "chains_differ" | "celo_unreadable" | "celo_signer";
+
+export class PairImpossibleError extends SafeError {
+  readonly reason: PairImpossibleReason;
+  constructor(reason: PairImpossibleReason, message: string, options?: { cause?: unknown }) {
+    super("pair_impossible", message, options);
+    this.name = "PairImpossibleError";
+    this.reason = reason;
+  }
 }

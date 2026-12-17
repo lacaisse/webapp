@@ -649,6 +649,7 @@ async function SafeDetailView({
                 currentUserId={user.id}
                 isFundOwner={membership.role === "OWNER"}
                 configBlocked={Boolean(safe.configWarning) || addressDiffers}
+                accountOnBothChains={celoSafeId !== null}
               />
             ))}
           </div>
@@ -775,7 +776,14 @@ async function DriftSlot({
     console.warn("[safes] drift read failed", e instanceof Error ? e.name : "unknown");
   }
   if (!drift?.differs) return null;
-  return <DriftWarning {...rest} primarySafeId={primarySafeId} explained={drift.explainedByOpenPair} />;
+  return (
+    <DriftWarning
+      {...rest}
+      primarySafeId={primarySafeId}
+      explained={drift.explainedByOpenPair}
+      gnosisOnlyOpen={drift.gnosisOnlyOpen}
+    />
+  );
 }
 
 async function syncQuietly(fundId: string, safeId: string) {

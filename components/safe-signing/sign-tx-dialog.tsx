@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
+import { hasGnosisOnlyScope } from "@/services/safe/pair-scope";
 import {
   assertSigningChallenge,
   ceremonyErrorMessage,
@@ -275,6 +276,13 @@ export function SignTxView({
 
       {state.step === "ready" && (
         <>
+          {hasGnosisOnlyScope(state.prepared.summary) && (
+            <Alert variant="warning" data-testid="sign-gnosis-only">
+              <AlertTriangle className="size-4" />
+              <AlertTitle>{t("dialog.gnosisOnlyTitle")}</AlertTitle>
+              <AlertDescription>{t("dialog.gnosisOnlyBody")}</AlertDescription>
+            </Alert>
+          )}
           <TxFacts
             raw={state.prepared.raw}
             safeTxHash={state.decision.hash}

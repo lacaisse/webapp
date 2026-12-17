@@ -19,6 +19,7 @@ import type {
   CreateSafeActionResult,
   SafeOwnerHoldersResult,
   ProposeActionResult,
+  ProposeOwnerChangeActionResult,
   SafeActionResult,
   SafeOnChainResult,
   SafeSignerCandidatesResult,
@@ -56,6 +57,7 @@ import {
 } from "./schemas";
 import { confirmSafeAddress, readSafeForConfirm } from "./address-confirm";
 import { syncSafe } from "./sync";
+import { isSafeError, PairImpossibleError } from "./types";
 import { loadSafeTransfers } from "./transfers";
 
 // Thin, ADMIN-gated wrappers over the fund-parameterised core in
@@ -331,7 +333,7 @@ export async function proposeTransferAction(
 
 export async function proposeOwnerChangeAction(
   input: ProposeOwnerChangeInput,
-): Promise<ProposeActionResult> {
+): Promise<ProposeOwnerChangeActionResult> {
   const t = await getTranslations();
   const { fund, user } = await requireFundRole("ADMIN");
 
@@ -354,7 +356,11 @@ export async function proposeOwnerChangeAction(
     return proposed(res, t);
   } catch (e) {
     revalidateSafe(parsed.data.safeId);
-    return { error: errorFor(t, e, "propose owner change") };
+    const error = errorFor(t, e, "propose owner change");
+    // The dialog offers "Gnosis only" for these, and goes back to the pair.
+    if (e instanceof PairImpossibleError) return { error, code: "pair_impossible", reason: e.reason };
+    if (isSafeError(e) && e.code === "pair_possible") return { error, code: "pair_possible" };
+    return { error };
   }
 }
 

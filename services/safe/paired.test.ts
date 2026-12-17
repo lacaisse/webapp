@@ -90,7 +90,7 @@ import {
 } from "./safe-tx";
 import { derivePasskeySignerAddress } from "./signer-address";
 import { fake, resetFake } from "./test-fake-prisma";
-import type { SafeTxSummary } from "./types";
+import { SafeError, type SafeTxSummary } from "./types";
 import { checkSafeTx } from "./verify/check";
 
 const db = fake.db;
@@ -339,12 +339,13 @@ describe("paired signer changes", () => {
     expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
   });
 
-  it("refuses with chains_differ when the chains list different signers (read on chain, not the database)", async () => {
+  it("refuses as pair_impossible (chains_differ) when the chains list different signers (read on chain, not the database)", async () => {
     seedPair();
     setChain(CELO_CHAIN_ID, [A, B, D], 2);
-    await expect(change({ kind: "CHANGE_THRESHOLD", threshold: 3 })).rejects.toMatchObject({ code: "chains_differ" });
+    const differ = { code: "pair_impossible", reason: "chains_differ" };
+    await expect(change({ kind: "CHANGE_THRESHOLD", threshold: 3 })).rejects.toMatchObject(differ);
     setChain(CELO_CHAIN_ID, ALL, 3); // same owners, other threshold
-    await expect(change({ kind: "CHANGE_THRESHOLD", threshold: 3 })).rejects.toMatchObject({ code: "chains_differ" });
+    await expect(change({ kind: "CHANGE_THRESHOLD", threshold: 3 })).rejects.toMatchObject(differ);
     expect(db.fundSafeTransaction).toHaveLength(0);
   });
 
@@ -354,7 +355,10 @@ describe("paired signer changes", () => {
     // The Gnosis side executed, Celo's did not.
     rowsOf(G)[0].status = "EXECUTED";
     setChain(100, ALL, 3, 1);
-    await expect(change({ kind: "REMOVE_OWNER", address: Cc, threshold: 2 })).rejects.toMatchObject({ code: "chains_differ" });
+    await expect(change({ kind: "REMOVE_OWNER", address: Cc, threshold: 2 })).rejects.toMatchObject({
+      code: "pair_impossible",
+      reason: "chains_differ",
+    });
     expect(db.fundSafeTransaction).toHaveLength(2);
   });
 
@@ -422,15 +426,18 @@ describe("paired signer changes", () => {
     const res = await change({ kind: "CHANGE_THRESHOLD", threshold: 3 });
     db.fundSafe.find((s) => s.id === C)!.status = "ACTIVE";
     await expect(signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-b" })).rejects.toMatchObject({
-      code: "chains_differ",
+      code: "change_one_chain",
     });
+    // The refusal marks the row, so the card says why before anyone retries.
+    expect(String(rowsOf(G)[0].errorMessage)).toMatch(/^change_one_chain:/);
+    rowsOf(G)[0].errorMessage = null;
     db.fundSafeSignature.push({ id: "sig-b", transactionId: res.transactionId, ownerAddress: B, signature: sigFor("b1"), source: "LACAISSE" });
     expect(await tryExecute({ fundId: FUND.id, transactionId: res.transactionId })).toMatchObject({
       executed: false,
       reason: "pair_required",
     });
     expect(rowsOf(G)[0]).toMatchObject({ status: "PENDING" });
-    expect(String(rowsOf(G)[0].errorMessage)).toMatch(/^chains_differ:/);
+    expect(String(rowsOf(G)[0].errorMessage)).toMatch(/^change_one_chain:/);
     expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
     // Withdrawing it stays possible.
     await withdrawProposal({ fundId: FUND.id, safeId: G, transactionId: res.transactionId, userId: "u-a", isFundOwner: false });
@@ -846,13 +853,181 @@ describe("match Celo to Gnosis", () => {
 
   it("getDrift: differs, and whether an open pair or match explains it", async () => {
     drifted();
-    expect(await getDrift(FUND.id, G)).toEqual({ differs: true, explainedByOpenPair: false });
+    expect(await getDrift(FUND.id, G)).toEqual({ differs: true, explainedByOpenPair: false, gnosisOnlyOpen: false });
     await proposeMatchOwners({ fund: FUND, safeId: G, userId: "u-a" });
-    expect(await getDrift(FUND.id, G)).toEqual({ differs: true, explainedByOpenPair: true });
+    expect(await getDrift(FUND.id, G)).toEqual({ differs: true, explainedByOpenPair: true, gnosisOnlyOpen: false });
     expect(await getDrift("fund-2", G)).toBeNull();
     expect(await getDrift(FUND.id, C)).toBeNull(); // a Celo id is not a primary
     setChain(100, ALL, 2);
-    expect(await getDrift(FUND.id, G)).toEqual({ differs: false, explainedByOpenPair: false });
+    expect(await getDrift(FUND.id, G)).toEqual({ differs: false, explainedByOpenPair: false, gnosisOnlyOpen: false });
+  });
+});
+
+describe("Gnosis only, when Celo is behind or unreachable", () => {
+  const only = (c: Record<string, unknown>, safeId = G, userId = "u-a") =>
+    proposeOwnerChange({ fund: FUND, safeId, userId, input: { safeId, change: c, gnosisOnly: true } as never });
+
+  // A member with a passkey signer whose contract is missing on Celo.
+  function passkeyMember() {
+    const x = `0x${"a1".repeat(32)}`;
+    const y = `0x${"02".repeat(32)}`;
+    const pk = derivePasskeySignerAddress({ chainId: 100, x: BigInt(x), y: BigInt(y), verifiers: passkeyVerifiersFor(100) });
+    db.user.push({ id: "u-d", name: "User u-d", email: "d@x.test" });
+    db.fundMember.push({ fundId: FUND.id, userId: "u-d", role: "ADMIN" });
+    db.fundPasskeySigner.push({
+      id: "pk-d", fundId: FUND.id, userId: "u-d", address: pk, credentialId: "cred-d", publicKeyX: x, publicKeyY: y,
+      verifiers: "0x0100c2b78104907f722dabac4c69f826a522b2754de4", rpId: null, counter: 0, backupEligible: true,
+      backupState: true, transports: "internal", deployedAt: new Date(), replacedAt: null, createdAt: new Date(),
+    });
+    relayer.passkeySignerCodeState.mockImplementation(async ({ chainId }: { chainId: number }) =>
+      chainId === CELO_CHAIN_ID ? "absent" : "match",
+    );
+    return pk;
+  }
+
+  it("(a) chains differ: refused as the pair, accepted as one marked Gnosis row", async () => {
+    seedPair();
+    setChain(CELO_CHAIN_ID, [A, B, D], 2);
+    await expect(change({ kind: "CHANGE_THRESHOLD", threshold: 3 })).rejects.toMatchObject({
+      code: "pair_impossible",
+      reason: "chains_differ",
+    });
+    const res = await only({ kind: "CHANGE_THRESHOLD", threshold: 3 });
+    expect(res.pair).toBeUndefined();
+    expect(rowsOf(C)).toHaveLength(0);
+    expect(rowsOf(G)).toHaveLength(1);
+    expect(rowsOf(G)[0].kind).toBe("CHANGE_THRESHOLD");
+    expect(rowsOf(G)[0].pairId ?? null).toBeNull();
+    expect(rowsOf(G)[0].summary).toMatchObject({ kind: "CHANGE_THRESHOLD", threshold: 3, scope: "gnosis_only" });
+    expect((await checkRow(rowsOf(G)[0], 100)).ok).toBe(true);
+  });
+
+  it("(b) Celo cannot be read: refused as the pair, accepted as Gnosis only", async () => {
+    seedPair();
+    const read = relayer.readSafeState.getMockImplementation()!;
+    relayer.readSafeState.mockImplementation(async (a: { chainId: number }) => {
+      if (a.chainId === CELO_CHAIN_ID) throw new SafeError("relayer_failed", "rpc down");
+      return read(a);
+    });
+    await expect(change({ kind: "REMOVE_OWNER", address: Cc, threshold: 2 })).rejects.toMatchObject({
+      code: "pair_impossible",
+      reason: "celo_unreadable",
+    });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+    await only({ kind: "REMOVE_OWNER", address: Cc, threshold: 2 });
+    expect(rowsOf(G)[0].summary).toMatchObject({ kind: "REMOVE_OWNER", owner: Cc, scope: "gnosis_only" });
+    expect(rowsOf(C)).toHaveLength(0);
+  });
+
+  it("(c) the new signer's contract cannot be created on Celo: refused as the pair, accepted as Gnosis only", async () => {
+    seedPair();
+    const pk = passkeyMember();
+    relayer.deployPasskeySigner.mockRejectedValue(new SafeError("relayer_no_gas", "no CELO"));
+    const input = { kind: "ADD_OWNER", memberUserId: "u-d", memberSignerAddress: pk, threshold: 2 };
+    await expect(change(input)).rejects.toMatchObject({ code: "pair_impossible", reason: "celo_signer" });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+    relayer.deployPasskeySigner.mockRejectedValue(new SafeError("relayer_failed", "send failed"));
+    await only(input);
+    expect(rowsOf(G)[0].summary).toMatchObject({ kind: "ADD_OWNER", owner: pk, scope: "gnosis_only" });
+    expect(rowsOf(C)).toHaveLength(0);
+  });
+
+  it("(c) only a send failure counts: a key failing validation, or a refused external owner, stays a refusal", async () => {
+    seedPair();
+    const pk = passkeyMember();
+    relayer.deployPasskeySigner.mockResolvedValue({ address: D, txHash: EXEC_HASH }); // not the key's address
+    const input = { kind: "ADD_OWNER", memberUserId: "u-d", memberSignerAddress: pk, threshold: 2 };
+    await expect(change(input)).rejects.toMatchObject({ code: "signer_mismatch" });
+    await expect(only(input)).rejects.toMatchObject({ code: "signer_mismatch" });
+    code.set(`${CELO_CHAIN_ID}:${D.toLowerCase()}`, "0x6080");
+    const ext = { kind: "ADD_OWNER", address: D, label: "Ledger", holder: { name: "Dana" }, acknowledged: true, threshold: 2 };
+    await expect(only(ext)).rejects.toMatchObject({ code: "owner_refused" });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+  });
+
+  it("the flag while the pair is possible: refused with pair_possible, nothing written", async () => {
+    seedPair();
+    await expect(only({ kind: "CHANGE_THRESHOLD", threshold: 3 })).rejects.toMatchObject({ code: "pair_possible" });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+    // And the pair still goes through.
+    expect((await change({ kind: "CHANGE_THRESHOLD", threshold: 3 })).pair).toHaveLength(2);
+  });
+
+  it("the flag from the Celo row is refused", async () => {
+    seedPair();
+    setChain(CELO_CHAIN_ID, [A, B, D], 2);
+    await expect(only({ kind: "CHANGE_THRESHOLD", threshold: 3 }, C)).rejects.toMatchObject({ code: "invalid_state" });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+  });
+
+  it("on a one-chain account the flag changes nothing and marks nothing", async () => {
+    seedPair({ celoStatus: "ACTIVATING" });
+    await only({ kind: "CHANGE_THRESHOLD", threshold: 3 });
+    expect(rowsOf(G)[0].summary).not.toHaveProperty("scope");
+  });
+
+  it("the owner rules, the reviewed address and the signer check apply as before", async () => {
+    seedPair();
+    setChain(CELO_CHAIN_ID, [A, B, D], 2);
+    await expect(only({ kind: "CHANGE_THRESHOLD", threshold: 4 })).rejects.toMatchObject({ code: "rules_spare_owner" });
+    await expect(only({ kind: "CHANGE_THRESHOLD", threshold: 3 }, G, "u-x")).rejects.toMatchObject({ code: "not_owner" });
+    const pk = passkeyMember();
+    await expect(
+      only({ kind: "ADD_OWNER", memberUserId: "u-d", memberSignerAddress: D, threshold: 2 }),
+    ).rejects.toMatchObject({ code: "owner_key_changed" });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+    expect(pk).toBeTruthy();
+  });
+
+  it("is signed and executed, also once Celo is readable and equal again", async () => {
+    for (const equalAgain of [false, true]) {
+      resetFake();
+      seedPair();
+      setChain(CELO_CHAIN_ID, [A, B, D], 2);
+      const res = await only({ kind: "CHANGE_THRESHOLD", threshold: 3 });
+      if (equalAgain) setChain(CELO_CHAIN_ID, ALL, 2);
+      const signed = await signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-b" });
+      expect(signed.executed).toBe(true);
+      expect(rowsOf(G)[0].errorMessage ?? null).toBeNull();
+      expect(relayer.execSafeTransaction).toHaveBeenCalled();
+      relayer.execSafeTransaction.mockClear();
+    }
+  });
+
+  it("an open pair whose Gnosis half ran and whose Celo half is stuck does not block it", async () => {
+    seedPair();
+    await change({ kind: "CHANGE_THRESHOLD", threshold: 3 });
+    rowsOf(G)[0].status = "EXECUTED";
+    setChain(100, ALL, 3, 1);
+    const res = await only({ kind: "REMOVE_OWNER", address: Cc, threshold: 2 });
+    expect(rowsOf(G).find((r) => r.id === res.transactionId)!.summary).toMatchObject({ scope: "gnosis_only" });
+  });
+
+  it("an open Gnosis-only change: the drift says so (not explained by a pair) and the match waits for it", async () => {
+    seedPair();
+    setChain(CELO_CHAIN_ID, [A, B, D], 2);
+    const res = await only({ kind: "CHANGE_THRESHOLD", threshold: 3 });
+    expect(await getDrift(FUND.id, G)).toEqual({ differs: true, explainedByOpenPair: false, gnosisOnlyOpen: true });
+    await expect(proposeMatchOwners({ fund: FUND, safeId: G, userId: "u-a" })).rejects.toMatchObject({
+      code: "owner_change_open",
+    });
+    await withdrawProposal({ fundId: FUND.id, safeId: G, transactionId: res.transactionId, userId: "u-a", isFundOwner: false });
+    expect(await getDrift(FUND.id, G)).toEqual({ differs: true, explainedByOpenPair: false, gnosisOnlyOpen: false });
+    await proposeMatchOwners({ fund: FUND, safeId: G, userId: "u-a" });
+    expect(rowsOf(C)).toHaveLength(1);
+  });
+
+  it("the mark does not make a Celo row or a match signable alone", async () => {
+    seedPair();
+    // A database writer adds the mark to rows it should not be on.
+    await change({ kind: "CHANGE_THRESHOLD", threshold: 3 });
+    const celoSide = rowsOf(C)[0];
+    celoSide.pairId = null;
+    celoSide.summary = { ...(celoSide.summary as object), scope: "gnosis_only" };
+    expect((await checkRow(celoSide, CELO_CHAIN_ID)).ok).toBe(false);
+    await expect(
+      signTransaction({ fundId: FUND.id, transactionId: String(celoSide.id), userId: "u-b" }),
+    ).rejects.toMatchObject({ code: "tx_mismatch" });
   });
 });
 

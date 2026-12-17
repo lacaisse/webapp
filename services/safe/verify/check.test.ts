@@ -409,6 +409,49 @@ describe("REJECTION", () => {
   });
 });
 
+describe("the gnosis_only mark (a signer change the team made on Gnosis alone)", () => {
+  const scope = { scope: "gnosis_only" };
+  it("is allowed on the four owner change kinds on Gnosis, and changes nothing else", () => {
+    const add = rawOf({ to: SAFE, data: addOwnerWithThresholdData(EVE, BigInt(2)) });
+    const addS = { kind: "ADD_OWNER", owner: EVE, ownerLabel: "Eve", threshold: 2 };
+    expectOk(check(add, { ...addS, ...scope }));
+    expectNo(check(add, { ...addS, ...scope, owner: BOB }), "owner");
+    const remove = rawOf({ to: SAFE, data: removeOwnerData(OWNERS, OWNERS[1], BigInt(1)) });
+    expectOk(check(remove, { kind: "REMOVE_OWNER", owner: OWNERS[1], ownerLabel: null, threshold: 1, ...scope }));
+    const swap = rawOf({ to: SAFE, data: swapOwnerData(OWNERS, OWNERS[2], EVE) });
+    expectOk(check(swap, { kind: "SWAP_OWNER", oldOwner: OWNERS[2], oldOwnerLabel: null, newOwner: EVE, newOwnerLabel: null, ...scope }));
+    const thr = rawOf({ to: SAFE, data: changeThresholdData(BigInt(3)) });
+    expectOk(check(thr, { kind: "CHANGE_THRESHOLD", threshold: 3, ...scope }));
+    expectNo(check(thr, { kind: "CHANGE_THRESHOLD", threshold: 2, ...scope }), "threshold");
+  });
+
+  it("is refused on Celo, with another value, and on every other kind", () => {
+    const thrS = { kind: "CHANGE_THRESHOLD", threshold: 3 };
+    const celo = rawOf({ to: SAFE, data: changeThresholdData(BigInt(3)) }, { chainId: 42220 });
+    expectOk(check(celo, thrS));
+    expectNo(check(celo, { ...thrS, ...scope }), "kind");
+    const thr = rawOf({ to: SAFE, data: changeThresholdData(BigInt(3)) });
+    expectNo(check(thr, { ...thrS, scope: "both" }), "kind");
+    expectNo(check(thr, { ...thrS, scope: null }), "kind");
+    // A transfer, a rejection and a match carrying it are mismatches.
+    const units = parseUnits("12.5", 6);
+    const transfer = {
+      kind: "TOKEN_TRANSFER", amount: "12.5", recipient: BOB, recipientLabel: null, token: "fund", symbol: "CAISSE", contract: FUND_TOKEN,
+    };
+    const tRaw = rawOf({ to: FUND_TOKEN, data: erc20TransferData(BOB, units) });
+    expectOk(check(tRaw, transfer));
+    expectNo(check(tRaw, { ...transfer, ...scope }), "kind");
+    expectNo(check(rawOf({ to: SAFE }), { kind: "REJECTION", rejectsNonce: NONCE, ...scope }), "kind");
+    const match = rawOf({ to: SAFE, data: swapOwnerData(OWNERS, OWNERS[2], EVE) });
+    const matchS = {
+      kind: "MATCH_OWNERS", added: [{ address: EVE, label: null }], removed: [{ address: OWNERS[2], label: null }],
+      threshold: 2, previousThreshold: 2, purpose: "match",
+    };
+    expectOk(check(match, matchS));
+    expectNo(check(match, { ...matchS, ...scope }), "kind");
+  });
+});
+
 describe("unknown kinds and malformed input fail closed, without throwing", () => {
   const raw = rawOf({ to: SAFE });
   it("an unknown kind (e.g. one added later) has no rule", () => {
