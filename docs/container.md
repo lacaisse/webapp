@@ -97,6 +97,43 @@ crons:
   - { name: conversions,                 schedule: "*/2 * * * *",  path: /api/cron/conversions,               bearer: CRON_SECRET }
 ```
 
+## Celo for Safe accounts
+
+Safe accounts can also exist on Celo ([safe-celo.md](./safe-celo.md)). Release steps, in this order:
+
+1. **Alchemy**: enable Celo Mainnet for the app's key (`ALCHEMY_API_KEY`) and check on that network
+   `eth_chainId` (42220), `alchemy_getAssetTransfers`, the largest `eth_getLogs` block range it
+   allows (activation reads the Safe's history and halves its range on a refusal, 400 requests at
+   most) and `eth_getProof` (without it the proof falls back to the logs alone).
+2. **Relayer gas**: send about 5 CELO to the relayer address shown on the Accounts page (the
+   "relayer" details). An activation needs gas x price x 1.5 in the relayer, and each Celo
+   execution the same; the Celo account page warns under 1 CELO.
+3. **Migrations, then deploy, then the same UPDATE again.** The old version keeps writing
+   `FundDisplayToken` rows until it is replaced, with the default chain. After the deploy run once more,
+   as in migration `20261217130100_celo_safes`:
+   ```sql
+   UPDATE "FundDisplayToken" AS t
+   SET "chainId" = f."tokenChainId"
+   FROM "Fund" AS f
+   WHERE f."id" = t."fundId" AND t."chainId" <> f."tokenChainId";
+   ```
+4. **Server-held founding keys**: for a Safe founded with server keys, switch Celo on for the fund
+   (Settings, token tab) *before* those keys are replaced, or they are erased and the founders
+   cannot approve.
+5. **First activation** on a Safe that holds little. Compare owners and threshold on celoscan.io
+   and in Safe{Wallet} (chain Celo), then send a small amount each way with real signatures.
+   Only then the rest. Send nothing to the address on Celo before it is ACTIVE there.
+
+**Switching Celo off** (Settings): it deletes accounts still activating; active ones and their
+open changes stay, and held server keys are released at the next sync.
+
+**A lost RPC answer or a stuck `DEPLOYING`**: the signed batch's hash is stored before it is sent, so
+an unclear send keeps the account `DEPLOYING` (the page polls). The `safe-sync` cron (every 2 minutes)
+resumes rows `DEPLOYING` for over 5 minutes (`resumeStuckActivations`): mined with success it finishes;
+reverted or unknown, the chain decides (ours: finish; taken by someone else: blocked with
+`celo_address_taken`; nothing of ours: back to `ACTIVATING`, "Try again" sends again, 5 sends at most).
+`relayer_no_gas` means fund the relayer. A taken address cannot be recovered: do not use it.
+
 ## Environment
 
 Set by the image (do not put them in a bundle): `NODE_ENV=production`, `HOSTNAME=0.0.0.0`, `PORT=3000`, `DEPLOY_TARGET=container`, `NEXT_TELEMETRY_DISABLED=1`.
@@ -125,10 +162,11 @@ Set by the image (do not put them in a bundle): `NODE_ENV=production`, `HOSTNAME
 | `RESEND_API_KEY` | no | yes | unset = no email leaves (every send fails with a logged error) |
 | `EMAIL_FROM` | no | no | sender address, needed with `RESEND_API_KEY` |
 | `PLATFORM_BILLING_EMAIL` | no | no | where subscription notices go; unset = logged only |
-| `ALCHEMY_API_KEY` | no | yes | Gnosis RPC and token reads |
+| `ALCHEMY_API_KEY` | no | yes | Gnosis and Celo RPC and token reads (Celo Mainnet enabled for the app) |
 | `SAFE_RELAYER_PRIVATE_KEY` | no | yes | Safe relayer; unset = Safe actions report "relayer not configured" |
 | `SAFE_API_KEY` | no | yes | Safe Transaction Service |
-| `SAFE_TX_SERVICE_URL` | no | no | override of the Transaction Service base |
+| `SAFE_TX_SERVICE_URL` | no | no | override of the Transaction Service base (Gnosis only) |
+| `SAFE_TX_SERVICE_URL_CELO` | no | no | same for Celo (default: the public `celo` service) |
 | `COW_API_URL` | no | no | override of the CoW orderbook base |
 | `CSP_REPORT_ONLY` | no | no | `1` = the script policy is only reported, not enforced (a restart applies it; framing stays enforced) |
 | `GIT_COMMIT_SHA` | no | no | commit shown by the source link (Vercel uses `VERCEL_GIT_COMMIT_SHA`) |

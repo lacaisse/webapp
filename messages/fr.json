@@ -2928,7 +2928,7 @@
           "empty": "Aucun jeton personnalisé.",
           "decimals": "{decimals} décimales",
           "errors": {
-            "notErc20": "Cette adresse n'est pas un jeton ERC-20 sur la chaîne de la caisse.",
+            "notErc20": "Cette adresse n'est pas un jeton ERC-20 sur ce réseau.",
             "alreadyShown": "Ce jeton est déjà proposé ci-dessus (jeton de la caisse, xDAI ou EURe).",
             "duplicate": "Ce jeton est déjà dans la liste.",
             "addressInvalid": "Saisissez une adresse de contrat valide (0x suivi de 40 caractères hexadécimaux).",

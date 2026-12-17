@@ -1,0 +1,148 @@
+# Safe accounts on Celo
+
+An account (Safe) of a fund can also exist on Celo (chain 42220), at **the same address** as on
+Gnosis. This is the extra chain of [safe-passkeys.md](./safe-passkeys.md); everything there still
+holds on both chains. The fund token, cards, mints, payouts and conversions stay on Gnosis. Code:
+`services/safe/{activation,activation-relayer,activation-rule,activation-actions,storage-root,key-hold,paired}.ts`,
+`services/fund/celo-settings-actions.ts`. Running it: [container.md](./container.md), "Celo for Safe accounts".
+
+## Why the founding signers
+
+A Safe's address is the CREATE2 address of its proxy: it depends on the owners and threshold it was
+**created** with and on the salt nonce (`safe-address.ts`, `safeAddressFor`), not on today's
+signers. To get the same address on Celo the proxy must be created there with the founding setup
+(`FundSafe.setupOwners`, `setupThreshold`, `saltNonce`), and one transaction at nonce 0 (a
+`MATCH_OWNERS` update) then turns the founders into today's signers. The founders must sign it, so
+activation needs enough of them: a lost, departed or erased key, or an external owner, cannot. Too
+few left gives `founders_unavailable`, a setup that cannot be proven `founding_unknown`, one that
+gives another address `address_mismatch`; nothing is sent. If today's signers equal the founders it
+is "one click" and needs no approval.
+
+## Data model
+
+- The Celo account is a **second `FundSafe` row** (`chainId` 42220) that copies the Gnosis row's
+  name, `saltNonce`, `address`, `setupOwners` and `setupThreshold`, and points to it with
+  `primarySafeId` (Celo row only; cascade). Unique: `[fundId, chainId, address]` and
+  `[primarySafeId, chainId]`. Lists show primary rows only (`primarySafeId: null`).
+- Status of a Celo row: `ACTIVATING` (waiting for founders' approvals, or released after a
+  failure; `errorMessage` holds a Safe error code only), `DEPLOYING` (claimed; the signed batch's
+  hash is stored in `deployTxHash` first), `ACTIVE` (proven ours; only then does it have owner
+  rows). `FAILED` is not used on Celo rows.
+- `FundSafeTransaction.kind` `MATCH_OWNERS`: the activation update (nonce 0, no
+  `summary.purpose`) or a later match (`summary.purpose: "match"`).
+  `FundSafeTransaction.pairId` links the two halves of a paired change.
+- `Fund.celoEnabledAt`: Celo is on for the fund (null = off). `FundSafe.activationBroadcasts`:
+  sends used by an activation, counted on the Gnosis row. `FundPasskeySigner.lostAt`: a passkey
+  marked lost cannot be a founder approval.
+- `FundDisplayToken.chainId` (default 100): an account's tokens are looked up by the Safe's own
+  chain; unique `[fundId, chainId, address]`.
+
+## Activation
+
+An ADMIN, with step-up, chooses "Activate on Celo" on a Gnosis account
+(`startActivationAction`). Celo must be on for the fund, and the Gnosis account ACTIVE, not
+archived, with no configuration warning.
+
+1. The server finds the founding setup (`resolveFounding`: the recorded one, proven again, else a
+   search in the owner rows, else the deployment calldata), checks that it gives the same address
+   on Celo with the pinned proxy code, and reads Celo first (the verdict below).
+2. It refuses while a signer change is open on Gnosis (`owner_change_open`), when too few founders
+   can approve, or at 10 Celo accounts (`celo_limit`). Otherwise it writes the `ACTIVATING` row
+   and the nonce-0 `MATCH_OWNERS` update in one database transaction under an advisory lock.
+3. Founders approve: a passkey (`approveActivationAction`, checked on Celo against the signer
+   contract) or a server key (`approveActivationWithServerKeyAction`, step-up). With one click this
+   is skipped.
+4. With enough valid approvals the relayer sends **one batch** through MultiSendCallOnly:
+   `createProxyWithNonce`, the passkey signers' `createSigner`, and `execTransaction` of the update.
+   Before sending it rebuilds the update from Gnosis (a different hash is `activation_stale`),
+   simulates it (the end state must be today's signers), checks the relayer's balance, claims
+   `ACTIVATING` to `DEPLOYING` and signs and stores the hash before the raw send. It waits up to 90 s
+   for the receipt.
+5. It then proves the result (below), reads owners and threshold from Celo, requires code at each
+   passkey owner, and in one transaction marks the row `ACTIVE`, the update `EXECUTED` and writes
+   the owner rows. Owners are told (`safe_created`).
+
+"Try again" (`retryActivationAction`) runs the same path; "Cancel" (`cancelActivationAction`)
+deletes an `ACTIVATING` row only.
+
+## When a Celo Safe is trusted
+
+Whoever knows the founding setup could create that address on Celo first, so the server never
+decides from owners or nonce alone. A Celo account is `ACTIVE`, or gets an owner update, only if
+one of these holds (`activation.ts`, `storage-root.ts`, `activation-relayer.ts`):
+
+- **Our own broadcast**, mined with success, whose calldata read back by hash is ours: from the
+  relayer to MultiSendCallOnly, creating the proxy with the founding setup and containing our
+  update when signers changed.
+- **The storage-root proof**: `eth_getProof` at the head: the code hash is the pinned proxy code
+  and the storage hash equals the root of a fresh Safe with the founding setup
+  (`freshSafeStorageRoot`). Fresh means nobody executed anything yet.
+- **The full log history**: it shows the setup, and the first execution is nonce 0 with exactly
+  our update's fields. Without an execution the Safe is fresh.
+
+**Taken**: someone else executed first. The row stays `ACTIVATING` with `celo_address_taken`, start,
+approval and deployment refuse, and the panel says not to send money there. "Cancel" deletes the
+row but the next start finds it taken again. **Cannot verify**: the history is incomplete, or storage
+changed without a logged execution, or logs and state disagree (`relayer_failed`). Nothing changes
+and it is tried again later. A node without `eth_getProof` falls back to the log rules alone.
+"Ours" and "taken" are cached for 5 minutes, "fresh" never.
+
+## Limits
+
+- 5 sends per activation (`MAX_ACTIVATION_BROADCASTS`, kept across Cancel and start again; a send
+  that never left the process is refunded).
+- 10 Celo accounts per fund (`MAX_CELO_SAFES_PER_FUND`, all statuses). 10 display tokens on Celo
+  per fund (`CELO_TOKENS_MAX`).
+- Gas cap 3,000,000 per activation send. The relayer must hold gas x price x 1.5 or the send
+  fails with `relayer_no_gas`; the same check guards each Celo execution (`requireRelayerGas`).
+  The low-gas banner on a Celo account shows under 1 CELO.
+
+## Server-key hold
+
+A server-held founding key (legacy `FundSigner`) is **kept** (`key-hold.ts`, `serverKeysHeldForCelo`)
+while Celo is on, it founded an ACTIVE Gnosis account of the fund, and that account is not ACTIVE
+on Celo; without a proven setup every key that was ever an owner is held. `retireServerKeys` does
+not erase a held key. It is released at the next sync after activation or after Celo is switched
+off. So switch Celo on **before** the keys of a Safe founded with server keys are replaced.
+
+## Paired changes
+
+Once an account is active on both chains, a signer change goes on both as a pair
+(`proposeOwnerChange`, `proposePair` in `proposals.ts`, `paired.ts`): both halves are written in one
+transaction with one `pairId`, each is signed and executed on its own chain, and reject or withdraw
+act on both. `chains_differ` refuses a new change when the two chains' signers differ (match them first).
+
+- **Match**: if the signers differ (for example one half of a pair executed), the page shows the
+  difference with "Match Celo to Gnosis" (`matchOwnersAction`, step-up), or "waiting" while a pair
+  is open. It proposes a `MATCH_OWNERS` update bringing Celo to Gnosis.
+- **Stale match**: a match built for an older state is refused at signing (`match_stale`) or, at
+  execution, released back to `PENDING`.
+- **Lone change**: an owner change proposed on the Gnosis account while Celo was still activating
+  is a single transaction. Once the account is active on both chains it is neither signed nor
+  executed (`pair_required`): withdraw or reject it and propose it again, as a pair. While Celo
+  is still activating, the Gnosis account changes alone and the pending activation goes stale
+  (it is started again).
+
+## What stays on Gnosis only
+
+The fund token, cards, mints, payouts and conversions. It is enforced by comparing the Safe's chain
+with `Fund.tokenChainId`, not by a flag: `proposeTokenTransfer`/`resolveTransferToken` refuse the fund
+token off its chain, `convert/engine.ts` and `fund/payment-settings.ts` use the token chain only.
+On Celo an account holds CELO and added display tokens (Settings, token tab,
+`celo-settings-actions.ts`; needs Celo on to add, removing is always allowed).
+
+## Switching Celo off
+
+`setCeloEnabledAction` sets `celoEnabledAt` to null and deletes `ACTIVATING` Celo rows. `ACTIVE`
+and `DEPLOYING` rows and their open paired changes stay; starting or sending refuses with
+`celo_off`, but finishing what the chain already proves does not need the switch.
+
+## Known limits
+
+- **Until activation the founding signers control the address on Celo**, removed ones included:
+  anything sent there before is theirs to move. Send nothing to the address on Celo until the
+  account is ACTIVE there.
+- An older owner update replayed on Celo by a stranger makes the address count as taken (only
+  the current update counts as ours).
+- External founders cannot approve (the app has no wallet connection).
+- Not tested as a whole yet: the end-to-end run on local forks is in progress.

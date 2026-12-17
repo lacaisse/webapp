@@ -5,7 +5,7 @@
 // server and the browser decode the same raw fields with this one module.
 // A mismatch or an unknown call blocks Sign and execution; Reject stays possible.
 //
-// Interface fixed by plan lc2 (stage 0); rules per kind in check.ts.
+// Interface shared with the browser check; rules per kind in check.ts.
 
 import type { JsonCowOrder } from "@/services/convert/cow-order";
 import type { Address, Hex } from "@/services/safe/types";

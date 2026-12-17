@@ -5,7 +5,7 @@ import { prisma } from "@/services/db/prisma";
 import { CELO_CHAIN_ID, GNOSIS_CHAIN_ID } from "@/services/safe/config";
 import { proveSafeAddress } from "@/services/safe/safe-address";
 
-// Server-held founding keys kept for a Celo activation (plan decision d).
+// Server-held founding keys kept for a Celo activation (the founders must still sign the update).
 // retireServerKeys (migration.ts) erases a legacy key once no Safe lists it;
 // a founding key of a Gnosis Safe is still needed to approve that Safe's
 // activation on Celo at the same address, so it is held back while:

@@ -19,7 +19,7 @@ import {
 import { ActivationSafeSchema, ApproveActivationSchema, SetPasskeyLostSchema } from "./activation-schemas";
 
 // Server actions of the Celo activation panel. Each one: translations, role
-// (ADMIN, fund from the host), input, step-up where the plan asks for it,
+// (ADMIN, fund from the host), input, step-up for every change,
 // then the service, which scopes every query by that fund (a foreign safeId
 // or passkeyId is not_found). `safeId` is always the Gnosis Safe's row.
 // A deployment that fails after an approval or a one-click start was stored

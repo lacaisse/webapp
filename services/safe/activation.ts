@@ -76,8 +76,8 @@ import type { SignableTx } from "@/services/safe/signing-core";
 import { checkSafeTx } from "@/services/safe/verify/check";
 import type { RawSafeTx, TxContext } from "@/services/safe/verify/types";
 
-// Activating a fund's Gnosis Safe on Celo at the same address (plan
-// docs/plans/celo-safes.md, "Piece celo-activation").
+// Activating a fund's Gnosis Safe on Celo at the same address (see
+// docs/safe-celo.md).
 //
 // The Celo address is CREATE2 of the founding setup, so only the founding
 // signers can put a Safe there. When today's signers are the founding ones

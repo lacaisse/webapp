@@ -2856,7 +2856,7 @@
           "empty": "Todavía no hay tokens personalizados.",
           "decimals": "{decimals} decimales",
           "errors": {
-            "notErc20": "Esta dirección no es un token ERC-20 en la cadena del fondo.",
+            "notErc20": "Esta dirección no es un token ERC-20 en esta red.",
             "alreadyShown": "Este token ya se ofrece arriba (token del fondo, xDAI o EURe).",
             "duplicate": "Este token ya está en la lista.",
             "addressInvalid": "Introduce una dirección de contrato válida (0x seguido de 40 caracteres hexadecimales).",

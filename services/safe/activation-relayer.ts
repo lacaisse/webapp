@@ -70,11 +70,11 @@ import { SafeError, isSafeError, type SafeTx } from "@/services/safe/types";
 
 /** Highest gas an activation batch may use (measured 674k for 3 owners, 1.28M for 8). */
 export const ACTIVATION_GAS_CAP = BigInt(3_000_000);
-/** Relayer sends one activation may spend in all (plan decision i). */
+/** Relayer sends one activation may spend in all (bounds the gas a failing activation can burn). */
 export const MAX_ACTIVATION_BROADCASTS = 5;
 const GAS_BUFFER_NUM = BigInt(12);
 const GAS_BUFFER_DEN = BigInt(10);
-// Balance must cover gas × price × 1.5 (plan decision h).
+// Balance must cover gas × price × 1.5 (a margin for a price rise).
 const COST_MARGIN_NUM = BigInt(3);
 const COST_MARGIN_DEN = BigInt(2);
 const RECEIPT_WAIT_MS = 90_000;

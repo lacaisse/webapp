@@ -2861,7 +2861,7 @@
           "empty": "Nog geen eigen tokens.",
           "decimals": "{decimals} decimalen",
           "errors": {
-            "notErc20": "Dit adres is geen ERC-20-token op de chain van het fonds.",
+            "notErc20": "Dit adres is geen ERC-20-token op dit netwerk.",
             "alreadyShown": "Deze token wordt hierboven al aangeboden (fondstoken, xDAI of EURe).",
             "duplicate": "Deze token staat al in de lijst.",
             "addressInvalid": "Voer een geldig contractadres in (0x gevolgd door 40 hexadecimale tekens).",

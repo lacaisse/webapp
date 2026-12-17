@@ -122,7 +122,7 @@ registered on one fund subdomain works across all of them. Managed at
 `/account/security`.
 
 Attempt limits, host-bound sessions, step-up and the Safe rules are summarised in
-[AGENTS.md](../AGENTS.md) and [safe-passkeys.md](./safe-passkeys.md).
+[AGENTS.md](../AGENTS.md) and [safe-passkeys.md](./safe-passkeys.md); the same accounts on Celo are in [safe-celo.md](./safe-celo.md).
 
 ---
 
@@ -360,7 +360,8 @@ From [`.env.example`](../.env.example):
 | `APP_CRED_KEY_PREVIOUS` | Retiring key during a rotation (decrypt fallback only); see `.env.example` and `scripts/rotate-app-cred-key.ts`. |
 | `CRON_SECRET` | Authorizes cron requests; required on every deployed instance. |
 | `CSP_REPORT_ONLY` | `1` = the script policy is only reported, not enforced (`lib/csp.ts`). |
-| `LOCAL_CHAIN_RPC_URL` / `LOCAL_CHAIN_ID` | Local node for tests only; never on a deployment. |
+| `LOCAL_CHAIN_RPC_URL` / `LOCAL_CHAIN_ID` | Local node for tests only; never on a deployment. `LOCAL_CHAIN_ID` must be set when the node forks one chain (otherwise every chain goes to it). |
+| `SAFE_TX_SERVICE_URL` / `SAFE_TX_SERVICE_URL_CELO` | Optional Transaction Service bases (Gnosis / Celo). |
 | `RESEND_API_KEY` / `EMAIL_FROM` | Transactional email. |
 | `CITIZENPAY_API_BASE_URL` | Treasury API root (unset ⇒ mock mode). |
 | `CITIZENPAY_BUNDLER_URL` | 4337 bundler/paymaster for token mint/burn. |
