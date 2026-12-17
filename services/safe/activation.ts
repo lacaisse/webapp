@@ -41,6 +41,7 @@ import {
   type SignerKey,
 } from "@/services/safe/activation-relayer";
 import { toRoutableFundHost } from "@/services/fund/host";
+import { notifySafe } from "@/services/safe/alerts";
 import { CELO_CHAIN_ID, GNOSIS_CHAIN_ID } from "@/services/safe/config";
 import { passkeyRowRpId } from "@/services/safe/passkey-rp";
 import { contractSignature, encodeWebAuthnSignature, parseContractSignature } from "@/services/safe/passkey-signature";
@@ -1553,7 +1554,14 @@ async function finish(primary: Primary, row: CeloRow, founding: OwnerSet, tx: Ac
     }
     return true;
   });
-  if (done) console.info("[safe-celo] activated", primary.id, row.id);
+  if (done) {
+    console.info("[safe-celo] activated", primary.id, row.id);
+    // The one notice of an activation: "new Safe" on the Celo row (its mail
+    // names the network, owners and threshold; one per row by its ref). The
+    // owner update is not announced as an executed transaction or an owner
+    // change: it only makes Celo match Gnosis.
+    notifySafe({ fundId: primary.fundId, safeId: row.id, event: "safe_created" });
+  }
   return { outcome: "active" };
 }
 

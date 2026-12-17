@@ -426,6 +426,15 @@ describe("passkey owners", () => {
     ).rejects.toMatchObject({ code: "not_owner" });
   });
 
+  it("refuses a signer change on a Celo companion alone (it goes with its Gnosis Safe)", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    db.fundSafe.find((s) => s.id === safeId)!.primarySafeId = "gnosis-row";
+    await expect(
+      proposeOwnerChange({ fund: FUND, safeId, userId: "u-a", input: { safeId, change: { kind: "CHANGE_THRESHOLD", threshold: 1 } } }),
+    ).rejects.toMatchObject({ code: "unsupported_chain" });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+  });
+
   it("adding a team owner needs their passkey; a server-key → passkey swap is recorded as a migration", async () => {
     seed({ threshold: 2, owners: OWNERS_3, passkeys: [] });
     // u-d has no passkey

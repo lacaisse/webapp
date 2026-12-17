@@ -27,6 +27,11 @@ vi.mock("@/services/db/prisma", async () => ({
   prisma: (await import("./activation-fake-prisma")).activationFake.prisma,
 }));
 
+const alerts = vi.hoisted(() => ({ sent: [] as { event: string; safeId?: string }[] }));
+vi.mock("@/services/safe/alerts", () => ({
+  notifySafe: (a: { event: string; safeId?: string }) => alerts.sent.push(a),
+}));
+
 vi.hoisted(() => {
   // A fresh random relayer key for this run (never a real one).
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(32));
@@ -443,6 +448,7 @@ function seed(a: { founding: string[]; foundingThreshold: number; storeFounding?
     noProof: false,
   });
   clearCeloVerdictCache();
+  alerts.sent.length = 0;
   const founding = asc(a.founding);
   primaryAddress = gnosisRow("g1", SALT, founding, a.foundingThreshold, a.storeFounding !== false);
   chain.gnosis = { owners: [...founding], threshold: a.foundingThreshold };
@@ -660,6 +666,8 @@ describe("collecting approvals", () => {
     expect(asc(chain.celo.owners)).toEqual(today());
     expect(chain.celo.nonce).toBe(1);
     expect(celoRow()!.status).toBe("ACTIVE");
+    // one notice, on the Celo row; no executed or owners_changed alert
+    expect(alerts.sent).toEqual([{ fundId: FUND, safeId: celoRow()!.id, event: "safe_created" }]);
     const hash = [...chain.txs.keys()][0];
     expect(activationTx()).toMatchObject({ status: "EXECUTED", executedBy: "relayer", txHash: hash });
   });

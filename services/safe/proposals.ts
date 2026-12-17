@@ -1308,6 +1308,9 @@ export async function proposeOwnerChange(a: {
   const { fund, input } = a;
   const change = input.change;
   const safe = await loadActiveSafe(fund.id, a.safeId);
+  // A Celo companion's signers change together with its Gnosis Safe (the
+  // paired change, not built yet); alone they would drift apart.
+  if (safe.primarySafeId) throw new SafeError("unsupported_chain", "Signer changes of a Celo Safe go with its Gnosis Safe");
   const safeAddress = getAddress(safe.address);
   // Owner-list calldata (prevOwner) needs the on-chain getOwners() order.
   const state = await readSafeState({ chainId: safe.chainId, safeAddress });
