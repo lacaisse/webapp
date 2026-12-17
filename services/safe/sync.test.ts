@@ -886,6 +886,45 @@ describe("sync and the origin of imported passkey confirmations", () => {
     expect(relayer.verifyContractSignature).toHaveBeenCalledWith({ chainId: 100, owner: X, hash: EXT_HASH, signature: "0xabcdef" });
   });
 
+  describe("a Celo row (lc3)", () => {
+    // The same account on Celo: its own row, chain 42220, the Gnosis Safe's
+    // address and owners; the fund, so the expected origin, is the same.
+    function asCelo(status: "ACTIVE" | "ACTIVATING") {
+      const row = db.fundSafe.find((r) => r.id === SAFE_ID)!;
+      Object.assign(row, { chainId: 42220, primarySafeId: "g-primary", status });
+    }
+
+    it("ACTIVE, host off: imports one made on the fund's own origin, skips the signing host's, checks on Celo", async () => {
+      asCelo("ACTIVE");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(await importOne(PK, webauthnPart("https://acme.lacaisse.eu"))).toHaveLength(1);
+      expect(relayer.verifyContractSignature).toHaveBeenCalledWith(expect.objectContaining({ chainId: 42220, owner: PK }));
+      expect(relayer.readSafeState).toHaveBeenCalledWith(expect.objectContaining({ chainId: 42220 }));
+      resetTxs();
+      expect(await importOne(PK, webauthnPart("https://sign.lacaisse.eu"))).toHaveLength(0);
+    });
+
+    it("ACTIVE, host on: only the signing host's origin", async () => {
+      asCelo("ACTIVE");
+      vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(await importOne(PK, webauthnPart("https://acme.lacaisse.eu"))).toHaveLength(0);
+      resetTxs();
+      expect(await importOne(PK, webauthnPart("https://sign.lacaisse.eu"))).toHaveLength(1);
+    });
+
+    it("ACTIVATING: sync does not run at all, so nothing is imported (approvals come only from the app)", async () => {
+      asCelo("ACTIVATING");
+      for (const host of ["", "sign.lacaisse.eu"]) {
+        vi.stubEnv("SIGNING_HOST", host);
+        resetTxs();
+        expect(await importOne(PK, webauthnPart("https://sign.lacaisse.eu"))).toHaveLength(0);
+      }
+      expect(relayer.readSafeState).not.toHaveBeenCalled();
+      expect(txService.listPendingTransactions).not.toHaveBeenCalled();
+    });
+  });
+
   function resetTxs() {
     db.fundSafeTransaction.length = 0;
     db.fundSafeSignature.length = 0;
