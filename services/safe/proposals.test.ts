@@ -1167,9 +1167,9 @@ describe("proposal queue (S9)", () => {
     // the proposer still may (others use a rejection).
     const second = await transfer("u-a", "2");
     await signTransaction({ fundId: FUND.id, transactionId: second.transactionId, userId: "u-b" });
-    await expect(w(second.transactionId, "u-z", true)).rejects.toMatchObject({ code: "not_owner" });
-    await expect(w(second.transactionId, "u-c", false)).rejects.toMatchObject({ code: "not_owner" });
-    await expect(w(second.transactionId, "u-b", true)).rejects.toMatchObject({ code: "not_owner" });
+    await expect(w(second.transactionId, "u-z", true)).rejects.toMatchObject({ code: "withdraw_signed" });
+    await expect(w(second.transactionId, "u-c", false)).rejects.toMatchObject({ code: "withdraw_signed" });
+    await expect(w(second.transactionId, "u-b", true)).rejects.toMatchObject({ code: "withdraw_signed" });
     await expect(right(second.transactionId, "u-a", false)).resolves.toBe("proposer");
     await expect(w(second.transactionId, "u-a", false)).resolves.toEqual({ mirrored: false });
 

@@ -54,6 +54,7 @@ export type PairSignSide = {
   signatures: number | null; // null: not known (just proposed)
   threshold: number | null;
   signedByMe: boolean;
+  noGas?: boolean; // PENDING with relayer_no_gas: retried once the relayer is funded
 };
 
 export type { PairSigner };
@@ -174,7 +175,7 @@ export function PairSign({
           const state = states[i]!;
           const chain = chainLabel(s.chainId);
           const own = ownSide?.transactionId === s.transactionId ? ownSide : undefined;
-          const action = sideAction({ state, canAct, signer, own: Boolean(own), ownBlocked: Boolean(own?.blocked) });
+          const action = sideAction({ state, canAct, signer, own: Boolean(own), ownBlocked: Boolean(own?.blocked), noGas: s.noGas && !local[s.transactionId]?.executed });
           const error = local[s.transactionId]?.error;
           return (
             <li key={s.transactionId} className="space-y-1.5 px-3 py-2" data-state={state}>
@@ -353,19 +354,13 @@ export function PairDialog({
               const chain = chainLabel(w.chainId);
               return (
                 <li key={w.transactionId} className="flex items-start gap-2 text-sm">
-                  {w.error ? (
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
-                  ) : w.withdrawn ? (
+                  {w.withdrawn ? (
                     <Undo2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                   ) : (
                     <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
                   )}
                   <span className="min-w-0 break-words">
-                    {w.error
-                      ? t("celo.pair.notDoneOn", { chain, error: w.error })
-                      : w.withdrawn
-                        ? t("celo.pair.withdrawnOn", { chain })
-                        : t("celo.pair.doneOn", { chain })}
+                    {w.withdrawn ? t("celo.pair.withdrawnOn", { chain }) : t("celo.pair.doneOn", { chain })}
                   </span>
                 </li>
               );

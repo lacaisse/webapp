@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 
-import { isLoneOwnerChange, refusesApproval, rowErrorKind, sideAction, sideState } from "./pair-rules";
+import { isLoneOwnerChange, refusesApproval, rowErrorKind, sideAction, sideState, wholePairWithdrawRight } from "./pair-rules";
 
 describe("rowErrorKind", () => {
   it("knows the service's prefixes ", () => {
@@ -52,6 +52,13 @@ describe("sideAction", () => {
     expect(sideAction({ ...base, state: "failed" })).toBe("retry");
     expect(sideAction({ ...base, signer: "server_key", state: "failed" })).toBe("retry");
   });
+  it("retries a side the relayer could not pay for, signed or not by the viewer", () => {
+    expect(sideAction({ ...base, state: "approved", noGas: true })).toBe("retry");
+    expect(sideAction({ ...base, state: "open", noGas: true })).toBe("retry");
+    expect(sideAction({ ...base, state: "done", noGas: true })).toBeNull();
+    expect(sideAction({ ...base, canAct: false, state: "approved", noGas: true })).toBeNull();
+    expect(sideAction({ ...base, own: true, ownBlocked: true, state: "approved", noGas: true })).toBeNull();
+  });
   it("a server key approves in its own dialog here and by a link on the other network", () => {
     expect(sideAction({ ...base, signer: "server_key", own: true, state: "open" })).toBe("approve_server_key");
     expect(sideAction({ ...base, signer: "server_key", state: "open" })).toBe("approve_link");
@@ -86,5 +93,18 @@ describe("isLoneOwnerChange (shared with proposals.ts)", () => {
     expect(isLoneOwnerChange({ ...base, summary, onGnosisRow: false })).toBe(true);
     expect(isLoneOwnerChange({ ...base, summary: { kind: "ADD_OWNER", scope: "both" } })).toBe(true);
     expect(isLoneOwnerChange({ ...base, summary: null })).toBe(true);
+  });
+});
+
+describe("wholePairWithdrawRight", () => {
+  it("only when every open side allows it", () => {
+    expect(wholePairWithdrawRight([{ status: "PENDING", right: "safe_owner" }, { status: "PENDING", right: "safe_owner" }])).toBe("safe_owner");
+    expect(wholePairWithdrawRight([{ status: "PENDING", right: null }, { status: "PENDING", right: "safe_owner" }])).toBeNull();
+    expect(wholePairWithdrawRight([{ status: "PENDING", right: "safe_owner" }, { status: "FAILED", right: null }])).toBeNull();
+  });
+  it("sides that ran or were replaced do not count; a side being sent refuses", () => {
+    expect(wholePairWithdrawRight([{ status: "EXECUTED", right: null }, { status: "PENDING", right: "proposer" }])).toBe("proposer");
+    expect(wholePairWithdrawRight([{ status: "SUPERSEDED", right: null }, { status: "SUPERSEDED", right: null }])).toBeNull();
+    expect(wholePairWithdrawRight([{ status: "EXECUTING", right: "proposer" }, { status: "PENDING", right: "proposer" }])).toBeNull();
   });
 });

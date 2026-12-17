@@ -1984,10 +1984,10 @@ export async function withdrawRightFor(a: {
 }
 
 /**
- * Whether withdrawing needs a recent sign-in first. A pair: true when any
- * side still open needs it (asked once, before anything is withdrawn); a
- * side the user has no right on is left to `sides`. A single proposal
- * without any right throws not_owner.
+ * Whether withdrawing needs a recent sign-in first. A pair is withdrawn whole
+ * or not at all: every side still open must allow it (else this throws that
+ * side's refusal, before any sign-in is asked), and the sign-in is asked once
+ * when any of them needs it. A single proposal without any right throws.
  */
 export async function withdrawNeedsStepUpFor(a: {
   fundId: string;
@@ -2000,9 +2000,11 @@ export async function withdrawNeedsStepUpFor(a: {
   if (!tx.pairId) return withdrawNeedsStepUp(await requireWithdrawRight({ ...a, safe, tx }));
   let any = false;
   for (const side of await loadPairSides(a.fundId, tx.pairId)) {
-    if (side.row.status !== "PENDING" && side.row.status !== "FAILED") continue;
-    const right = await sideWithdrawRight({ ...a, safe: side.safe, tx: side.row });
-    if (right && withdrawNeedsStepUp(right)) any = true;
+    if (side.row.status === "EXECUTED" || side.row.status === "SUPERSEDED") continue;
+    if (side.row.status === "EXECUTING") {
+      throw new SafeError("invalid_state", "One side is being sent: it cannot be withdrawn now");
+    }
+    if (withdrawNeedsStepUp(await requireWithdrawRight({ ...a, safe: side.safe, tx: side.row }))) any = true;
   }
   return any;
 }
@@ -2046,16 +2048,14 @@ function ruleOn(
   });
 }
 
-/** withdraw-rule.ts on one row: that Safe's owners, that row's signatures. */
-async function sideWithdrawRight(a: {
+/** One row and its Safe, for withdraw-rule.ts: that Safe's owners, that row's signatures. */
+type WithdrawSide = {
   fundId: string;
   userId: string;
   isFundOwner: boolean;
   safe: WithdrawSafe;
   tx: WithdrawTx;
-}): Promise<WithdrawRight | null> {
-  return ruleOn(a, await actsAsSafeOwner(a.fundId, a.userId, a.safe), a.tx);
-}
+};
 
 function requireOpen(tx: { status: string }) {
   if (tx.status !== "PENDING" && tx.status !== "FAILED") {
@@ -2063,7 +2063,11 @@ function requireOpen(tx: { status: string }) {
   }
 }
 
-function requireRight(right: WithdrawRight | null): WithdrawRight {
+function requireRight(right: WithdrawRight | null, mayBeforeSigned = false): WithdrawRight {
+  if (!right && mayBeforeSigned) {
+    // An owner or fund OWNER refused only because someone else signed.
+    throw new SafeError("withdraw_signed", "Someone besides the proposer signed it: only the proposer can withdraw it");
+  }
   if (!right) {
     throw new SafeError(
       "not_owner",
@@ -2073,9 +2077,10 @@ function requireRight(right: WithdrawRight | null): WithdrawRight {
   return right;
 }
 
-async function requireWithdrawRight(a: Parameters<typeof sideWithdrawRight>[0]): Promise<WithdrawRight> {
+async function requireWithdrawRight(a: WithdrawSide): Promise<WithdrawRight> {
   requireOpen(a.tx);
-  return requireRight(await sideWithdrawRight(a));
+  const isSafeOwner = await actsAsSafeOwner(a.fundId, a.userId, a.safe);
+  return requireRight(ruleOn(a, isSafeOwner, a.tx), isSafeOwner || a.isFundOwner);
 }
 
 async function withdrawOne(a: {
@@ -2103,7 +2108,7 @@ async function withdrawOne(a: {
       });
       if (!tx) throw new SafeError("not_found", "Transaction not found");
       requireOpen(tx);
-      const right = requireRight(ruleOn(a, isSafeOwner, tx));
+      const right = requireRight(ruleOn(a, isSafeOwner, tx), isSafeOwner || a.isFundOwner);
       const res = await db.fundSafeTransaction.deleteMany({
         where: {
           id: tx.id,
@@ -2129,6 +2134,18 @@ async function withdrawOne(a: {
   }
 }
 
+/**
+ * A pair is withdrawn whole or not at all: every side still open (PENDING or
+ * FAILED) must be one the user may withdraw, else nothing changes and the
+ * first refusal is thrown (withdraw_signed, not_owner). Sides that ran or were
+ * replaced do not count and are left alone; a side being sent (EXECUTING)
+ * refuses the whole. Who owns each Safe is read first; then one transaction
+ * locks every row of the pair in id order (the same order for every caller),
+ * reads each side's signatures after its lock, checks every side and deletes
+ * all of them, each delete carrying its condition again. A signature stored
+ * meanwhile either commits before the lock (seen by the check) or waits and
+ * fails once the row is gone, so it cannot leave one side open.
+ */
 async function withdrawPair(a: {
   fundId: string;
   userId: string;
@@ -2136,35 +2153,65 @@ async function withdrawPair(a: {
   pairId: string;
 }): Promise<WithdrawResult> {
   const sides = await loadPairSides(a.fundId, a.pairId);
-  const out: NonNullable<WithdrawResult["sides"]> = [];
-  let mirrored = false;
-  let firstError: unknown = null;
-  for (const { row, safe } of sides) {
-    const entry = { safeId: safe.id, chainId: safe.chainId, transactionId: row.id };
-    if (row.status === "EXECUTED" || row.status === "SUPERSEDED") {
-      out.push({ ...entry, withdrawn: false, code: null });
-      continue;
-    }
-    try {
-      await withdrawOne({ ...a, safe, transactionId: row.id });
-      out.push({ ...entry, withdrawn: true, code: null });
-      mirrored ||= shouldMirror(safe.chainId, safe.owners);
-    } catch (e) {
-      firstError ??= e;
-      out.push({ ...entry, withdrawn: false, code: codeOf(e) });
-    }
-  }
-  if (!out.some((s) => s.withdrawn)) {
-    throw firstError ?? new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
-  }
-  return { mirrored, sides: out };
+  const owns = new Map<string, boolean>();
+  for (const { safe } of sides) owns.set(safe.id, await actsAsSafeOwner(a.fundId, a.userId, safe));
+  const withdrawn = await prisma.$transaction(
+    async (db) => {
+      for (const id of sides.map((s) => s.row.id).sort()) {
+        await db.$queryRaw`SELECT id FROM "FundSafeTransaction" WHERE id = ${id} FOR UPDATE`;
+      }
+      const open: { id: string; right: WithdrawRight; proposedById: string | null }[] = [];
+      for (const { row, safe } of sides) {
+        const now = await db.fundSafeTransaction.findFirst({
+          where: { id: row.id, safeId: safe.id, safe: { fundId: a.fundId } },
+          include: { signatures: { select: { userId: true } } },
+        });
+        if (!now || now.status === "EXECUTED" || now.status === "SUPERSEDED") continue;
+        if (now.status === "EXECUTING") {
+          throw new SafeError("invalid_state", "One side is being sent: it cannot be withdrawn now");
+        }
+        requireOpen(now);
+        const isSafeOwner = owns.get(safe.id) ?? false;
+        open.push({
+          id: now.id,
+          right: requireRight(ruleOn(a, isSafeOwner, now), isSafeOwner || a.isFundOwner),
+          proposedById: now.proposedById,
+        });
+      }
+      if (open.length === 0) {
+        throw new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
+      }
+      for (const side of open) {
+        const res = await db.fundSafeTransaction.deleteMany({
+          where: {
+            id: side.id,
+            safe: { fundId: a.fundId },
+            status: { in: ["PENDING", "FAILED"] },
+            ...(side.right === "proposer" ? {} : onlyProposerSigned(side.proposedById)),
+          },
+        });
+        if (res.count === 0) throw new SafeError("invalid_state", "Transaction already changed");
+      }
+      return new Set(open.map((x) => x.id));
+    },
+    { maxWait: 5_000, timeout: 10_000 },
+  );
+  return {
+    mirrored: sides.some(({ row, safe }) => withdrawn.has(row.id) && shouldMirror(safe.chainId, safe.owners)),
+    sides: sides.map(({ row, safe }) => ({
+      safeId: safe.id,
+      chainId: safe.chainId,
+      transactionId: row.id,
+      withdrawn: withdrawn.has(row.id),
+    })),
+  };
 }
 
 export type WithdrawResult = {
   mirrored: boolean;
-  // A paired change: each side, Gnosis first (code null = withdrawn, or an
-  // executed side left alone: withdrawn false).
-  sides?: { safeId: string; chainId: number; transactionId: string; withdrawn: boolean; code: SafeErrorCode | null }[];
+  // A paired change: each side, Gnosis first (withdrawn false: a side that
+  // ran or was replaced, left alone). Withdrawn whole or not at all.
+  sides?: { safeId: string; chainId: number; transactionId: string; withdrawn: boolean }[];
 };
 
 // errorMessage of a "match Celo to Gnosis" that no longer brings Celo to
@@ -2931,7 +2978,10 @@ export async function retryExecution(a: {
   });
   if (!tx) throw new SafeError("not_found", "Transaction not found");
   if (a.userId) await requireActingOwner(a.fundId, a.userId, tx.safe.owners);
-  if (tx.status !== "FAILED") throw new SafeError("invalid_state", "Transaction has not failed");
+  // A Celo row the relayer could not pay for stays PENDING with its
+  // signatures (requireRelayerGas): once funded, it is tried again here too.
+  const noGas = tx.status === "PENDING" && (tx.errorMessage ?? "").startsWith("relayer_no_gas:");
+  if (tx.status !== "FAILED" && !noGas) throw new SafeError("invalid_state", "Transaction has not failed");
   const safeAddress = getAddress(tx.safe.address);
   const state = await readSafeState({ chainId: tx.safe.chainId, safeAddress });
   if (state.nonce > tx.nonce) {
@@ -2959,11 +3009,13 @@ export async function retryExecution(a: {
   // The previous attempt's hash is kept (review S15): if that tx is still
   // in the mempool and mines after all, sync matches it; a new broadcast
   // overwrites it.
-  const reset = await prisma.fundSafeTransaction.updateMany({
-    where: { id: tx.id, safe: { fundId: a.fundId }, status: "FAILED" },
-    data: { status: "PENDING", errorMessage: null },
-  });
-  if (reset.count === 0) throw new SafeError("invalid_state", "Transaction has not failed");
+  if (!noGas) {
+    const reset = await prisma.fundSafeTransaction.updateMany({
+      where: { id: tx.id, safe: { fundId: a.fundId }, status: "FAILED" },
+      data: { status: "PENDING", errorMessage: null },
+    });
+    if (reset.count === 0) throw new SafeError("invalid_state", "Transaction has not failed");
+  }
 
   const exec = await tryExecute({ fundId: a.fundId, transactionId: tx.id });
   return { executed: exec.executed, txHash: exec.txHash };

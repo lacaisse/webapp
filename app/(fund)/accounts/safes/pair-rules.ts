@@ -6,6 +6,7 @@
 
 import type { FundSafeTxStatus } from "@/services/db/generated/enums";
 import { LONE_CHANGE_ERROR_PREFIX } from "@/services/safe/pair-scope";
+import type { WithdrawRight } from "@/services/safe/withdraw-rule";
 
 export { hasGnosisOnlyScope, isLoneOwnerChange } from "@/services/safe/pair-scope";
 
@@ -54,7 +55,8 @@ export function sideState(a: {
  * The button of one side: approve with the passkey, approve with a server key
  * (the card's own side, in its dialog) or by a link to the other network's
  * card, or retry a failed execution. `ownBlocked`: this card's side may not be
- * signed or retried (mismatch, stale match, lone change).
+ * signed or retried (mismatch, stale match, lone change). `noGas`: the side
+ * has its signatures but the relayer could not pay; it is retried.
  */
 export type SideAction = "approve" | "approve_server_key" | "approve_link" | "retry" | null;
 
@@ -64,11 +66,34 @@ export function sideAction(a: {
   signer: PairSigner;
   own: boolean; // the side of the card this sits on
   ownBlocked: boolean;
+  noGas?: boolean;
 }): SideAction {
   if (!a.canAct || (a.own && a.ownBlocked)) return null;
   if (a.state === "failed") return "retry";
+  if (a.noGas && (a.state === "open" || a.state === "approved")) return "retry";
   if (a.state !== "open") return null;
   if (a.signer === "passkey") return "approve";
   if (a.signer === "server_key") return a.own ? "approve_server_key" : "approve_link";
   return null;
+}
+
+/**
+ * A pair is withdrawn whole or not at all (proposals.ts withdrawPair): the
+ * viewer's right when every side still open (PENDING / FAILED) allows it,
+ * else null. Sides that ran or were replaced do not count; a side being sent
+ * (EXECUTING) refuses the whole. The server decides again.
+ */
+export function wholePairWithdrawRight(
+  sides: { status: FundSafeTxStatus | string; right: WithdrawRight | null }[],
+): WithdrawRight | null {
+  let first: WithdrawRight | null = null;
+  let open = 0;
+  for (const s of sides) {
+    if (s.status === "EXECUTED" || s.status === "SUPERSEDED") continue;
+    if (s.status !== "PENDING" && s.status !== "FAILED") return null;
+    if (!s.right) return null;
+    open++;
+    first ??= s.right;
+  }
+  return open > 0 ? first : null;
 }

@@ -9,6 +9,7 @@ import {
   encodeEventTopics,
   getAddress,
   hexToBigInt,
+  InsufficientFundsError,
   http,
   keccak256,
   parseEventLogs,
@@ -551,9 +552,14 @@ export async function deployPasskeySigner(a: {
       args: [a.x, a.y, a.verifiers],
     });
   } catch (e) {
-    throw new SafeError("relayer_failed", `Signer deployment not sent: ${shortMessage(e)}`, {
-      cause: e,
-    });
+    // On Celo the relayer pays in CELO: say so (relayer_no_gas), as the
+    // execution path does, instead of "try again in a moment".
+    const noFunds = e instanceof BaseError && Boolean(e.walk((x) => x instanceof InsufficientFundsError));
+    throw new SafeError(
+      noFunds && a.chainId === CELO_CHAIN_ID ? "relayer_no_gas" : "relayer_failed",
+      `Signer deployment not sent: ${shortMessage(e)}`,
+      { cause: e },
+    );
   }
   const receipt = await waitForReceipt(client, txHash, "Signer deployment");
   if (receipt.status !== "success") {

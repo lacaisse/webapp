@@ -116,8 +116,8 @@ export type WithdrawActionResult =
   | {
       ok: true;
       mirrored: boolean;
-      // A paired change: what happened to each side, Gnosis first. An
-      // executed side is never touched (withdrawn false, error null).
+      // A paired change: what happened to each side, Gnosis first, withdrawn
+      // whole or not at all. A side that ran is never touched (withdrawn false).
       sides?: WithdrawSide[];
     };
 export type WithdrawSide = {
@@ -125,7 +125,6 @@ export type WithdrawSide = {
   chainId: number;
   transactionId: string;
   withdrawn: boolean;
-  error: string | null;
 };
 export type SafeTransfersActionResult =
   | { error: string }

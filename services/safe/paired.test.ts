@@ -587,31 +587,30 @@ describe("reject, withdraw and retry on a pair", () => {
   it("withdraws every open side", async () => {
     const { g } = await openPair();
     const res = await withdrawProposal({ fundId: FUND.id, safeId: G, transactionId: String(g.id), userId: "u-a", isFundOwner: false });
-    expect(res.sides!.map((s) => [s.safeId, s.withdrawn, s.code])).toEqual([
-      [G, true, null],
-      [C, true, null],
+    expect(res.sides!.map((s) => [s.safeId, s.withdrawn])).toEqual([
+      [G, true],
+      [C, true],
     ]);
     expect(db.fundSafeTransaction).toHaveLength(0);
   });
 
-  it("withdraw never touches an executed side and reports one that cannot go", async () => {
+  it("withdraw never touches an executed side; a side being sent refuses the whole", async () => {
     const { g, c } = await openPair();
     g.status = "EXECUTED";
-    let res = await withdrawProposal({ fundId: FUND.id, safeId: C, transactionId: String(c.id), userId: "u-a", isFundOwner: false });
-    expect(res.sides!.map((s) => [s.safeId, s.withdrawn, s.code])).toEqual([
-      [G, false, null],
-      [C, true, null],
+    const res = await withdrawProposal({ fundId: FUND.id, safeId: C, transactionId: String(c.id), userId: "u-a", isFundOwner: false });
+    expect(res.sides!.map((s) => [s.safeId, s.withdrawn])).toEqual([
+      [G, false],
+      [C, true],
     ]);
     expect(rowsOf(G)).toHaveLength(1);
 
     resetFake();
     const again = await openPair();
     again.c.status = "EXECUTING";
-    res = await withdrawProposal({ fundId: FUND.id, safeId: G, transactionId: String(again.g.id), userId: "u-a", isFundOwner: false });
-    expect(res.sides!.map((s) => [s.safeId, s.withdrawn, s.code])).toEqual([
-      [G, true, null],
-      [C, false, "invalid_state"],
-    ]);
+    const who = { fundId: FUND.id, safeId: G, transactionId: String(again.g.id), userId: "u-a", isFundOwner: false };
+    await expect(withdrawNeedsStepUpFor(who)).rejects.toMatchObject({ code: "invalid_state" });
+    await expect(withdrawProposal(who)).rejects.toMatchObject({ code: "invalid_state" });
+    expect(rowsOf(G)).toHaveLength(1);
     expect(rowsOf(C)).toHaveLength(1);
   });
 
@@ -634,12 +633,13 @@ describe("reject, withdraw and retry on a pair", () => {
     expect(db.fundSafeTransaction).toHaveLength(2);
   });
 
-  it("a Safe owner after someone else signed one side: only the side nobody else signed goes, each row locked first", async () => {
+  it("a Safe owner after someone else signed one side: nothing goes, every row locked first in a fixed order", async () => {
     const { g, c } = await openPair();
-    // u-c signed the Celo side: from then on only the proposer withdraws it.
+    // u-c signed the Celo side: from then on only the proposer withdraws the pair.
     db.fundSafeSignature.push({ id: "sig-c-c", transactionId: c.id, ownerAddress: Cc, signature: sigFor("c1"), source: "LACAISSE", userId: "u-c" });
     const who = { fundId: FUND.id, safeId: G, transactionId: String(g.id), userId: "u-b", isFundOwner: false };
-    expect(await withdrawNeedsStepUpFor(who)).toBe(true);
+    // Refused before any sign-in is asked.
+    await expect(withdrawNeedsStepUpFor(who)).rejects.toMatchObject({ code: "withdraw_signed" });
     const locks: unknown[][] = [];
     const raw = fake.prisma.$queryRaw;
     const q = vi.spyOn(fake.prisma, "$queryRaw").mockImplementation(async (sql: TemplateStringsArray, ...v: unknown[]) => {
@@ -647,23 +647,20 @@ describe("reject, withdraw and retry on a pair", () => {
       locks.push(v);
       return raw(sql, ...v);
     });
-    const res = await withdrawProposal(who);
+    await expect(withdrawProposal(who)).rejects.toMatchObject({ code: "withdraw_signed" });
     q.mockRestore();
-    expect(res.sides!.map((s) => [s.safeId, s.withdrawn, s.code])).toEqual([
-      [G, true, null],
-      [C, false, "not_owner"],
-    ]);
+    expect(rowsOf(G)).toHaveLength(1);
     expect(rowsOf(C)).toHaveLength(1);
-    // Each side: its own row lock before its signatures are read.
-    expect(locks).toEqual([[g.id], [c.id]]);
-    // The proposer still withdraws the side others signed, without step-up.
+    // Both rows locked, in id order, before any side is checked.
+    expect(locks).toEqual([String(g.id), String(c.id)].sort().map((id) => [id]));
+    // The proposer withdraws the whole pair, without step-up.
     const proposer = { ...who, safeId: C, transactionId: String(c.id), userId: "u-a" };
     expect(await withdrawNeedsStepUpFor(proposer)).toBe(false);
     await withdrawProposal(proposer);
     expect(db.fundSafeTransaction).toHaveLength(0);
   });
 
-  it("a signature arriving on one side between the check and the delete keeps that side", async () => {
+  it("a signature arriving on one side between the check and the delete keeps both sides", async () => {
     const { g, c } = await openPair();
     const del = fake.prisma.fundSafeTransaction.deleteMany;
     const spy = vi.spyOn(fake.prisma.fundSafeTransaction, "deleteMany").mockImplementation(async (args) => {
@@ -673,31 +670,33 @@ describe("reject, withdraw and retry on a pair", () => {
       }
       return del(args);
     });
-    const res = await withdrawProposal({ fundId: FUND.id, safeId: G, transactionId: String(g.id), userId: "u-b", isFundOwner: false });
-    expect(res.sides!.map((s) => [s.safeId, s.withdrawn, s.code])).toEqual([
-      [G, true, null],
-      [C, false, "invalid_state"],
-    ]);
-    expect(rowsOf(C)).toHaveLength(1);
+    await expect(
+      withdrawProposal({ fundId: FUND.id, safeId: G, transactionId: String(g.id), userId: "u-b", isFundOwner: false }),
+    ).rejects.toMatchObject({ code: "invalid_state" });
     spy.mockRestore();
+    // The transaction is rolled back: the Gnosis side deleted first is back.
+    expect(rowsOf(G)).toHaveLength(1);
+    expect(rowsOf(C)).toHaveLength(1);
   });
 
-  it("a fund owner who owns no Safe: step-up, and only the side nobody else signed", async () => {
+  it("a fund owner who owns no Safe: refused whole once someone else signed a side", async () => {
     const { g, c } = await openPair();
     db.user.push({ id: "u-o", name: "User u-o", email: "o@x.test" });
     db.fundMember.push({ fundId: FUND.id, userId: "u-o", role: "OWNER" });
-    // u-b signed the Gnosis side only.
-    db.fundSafeSignature.push({ id: "sig-b-g", transactionId: g.id, ownerAddress: B, signature: sigFor("b1"), source: "LACAISSE", userId: "u-b" });
     const who = { fundId: FUND.id, safeId: G, transactionId: String(g.id), userId: "u-o", isFundOwner: true };
-    // Asked before anything goes: the Celo side needs it.
+    // Nobody else signed yet: step-up, then both go.
     expect(await withdrawNeedsStepUpFor(who)).toBe(true);
-    const res = await withdrawProposal(who);
-    expect(res.sides!.map((s) => [s.safeId, s.withdrawn, s.code])).toEqual([
-      [G, false, "not_owner"],
-      [C, true, null],
-    ]);
+    resetFake();
+    const again = await openPair();
+    db.user.push({ id: "u-o", name: "User u-o", email: "o@x.test" });
+    db.fundMember.push({ fundId: FUND.id, userId: "u-o", role: "OWNER" });
+    // u-b signed the Gnosis side only.
+    db.fundSafeSignature.push({ id: "sig-b-g", transactionId: again.g.id, ownerAddress: B, signature: sigFor("b1"), source: "LACAISSE", userId: "u-b" });
+    const who2 = { ...who, transactionId: String(again.g.id) };
+    await expect(withdrawNeedsStepUpFor(who2)).rejects.toMatchObject({ code: "withdraw_signed" });
+    await expect(withdrawProposal(who2)).rejects.toMatchObject({ code: "withdraw_signed" });
     expect(rowsOf(G)).toHaveLength(1);
-    expect(rowsOf(C)).toHaveLength(0);
+    expect(rowsOf(C)).toHaveLength(1);
     void c;
   });
 
@@ -1086,6 +1085,35 @@ describe("Celo sends", () => {
     // Funded: retry through a fresh attempt.
     gas.balance = BigInt(10) ** BigInt(18);
     expect(await tryExecute({ fundId: FUND.id, transactionId: String(row.id) })).toMatchObject({ executed: true });
+  });
+
+  it("relayer_no_gas: the row is retried by an owner once the relayer is funded", async () => {
+    seedPair({ threshold: 1 });
+    gas.balance = BigInt(1000);
+    gas.price = BigInt(25_000_000_000);
+    await expect(send("native")).rejects.toMatchObject({ code: "relayer_no_gas" });
+    const [row] = rowsOf(C);
+    await expect(retryExecution({ fundId: FUND.id, transactionId: String(row.id), userId: "u-a" })).rejects.toMatchObject({
+      code: "relayer_no_gas",
+    });
+    expect(row.status).toBe("PENDING");
+    gas.balance = BigInt(10) ** BigInt(18);
+    expect(await retryExecution({ fundId: FUND.id, transactionId: String(row.id), userId: "u-a" })).toMatchObject({
+      executed: true,
+    });
+    expect(row.status).toBe("EXECUTED");
+  });
+
+  it("retry still refuses a PENDING row with another error", async () => {
+    seedPair({ threshold: 1 });
+    gas.balance = BigInt(1000);
+    gas.price = BigInt(25_000_000_000);
+    await expect(send("native")).rejects.toMatchObject({ code: "relayer_no_gas" });
+    const [row] = rowsOf(C);
+    row.errorMessage = "check_unavailable: rpc down";
+    await expect(retryExecution({ fundId: FUND.id, transactionId: String(row.id), userId: "u-a" })).rejects.toMatchObject({
+      code: "invalid_state",
+    });
   });
 
   it("Gnosis executions read no relayer balance (unchanged)", async () => {

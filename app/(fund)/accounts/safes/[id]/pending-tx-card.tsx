@@ -56,7 +56,15 @@ import {
 } from "../format";
 import { useStepUp } from "@/components/reauth-dialog";
 import { signTxActions, usePairReport, useProposeAndSign } from "../passkey-hooks";
-import { hasGnosisOnlyScope, isLoneOwnerChange, refusesApproval, rowErrorKind, type PairSigner, type RowErrorKind } from "../pair-rules";
+import {
+  hasGnosisOnlyScope,
+  isLoneOwnerChange,
+  refusesApproval,
+  rowErrorKind,
+  wholePairWithdrawRight,
+  type PairSigner,
+  type RowErrorKind,
+} from "../pair-rules";
 import type { OwnerRow } from "./owners-card";
 
 // How the viewer owns Safes in this fund: the addresses that are theirs
@@ -156,10 +164,10 @@ export function PendingTxCard({
   // Withdraw deletes a proposal nobody ran (services/safe/withdraw-rule.ts):
   // the proposer always; an owner of the Safe or a fund OWNER only while
   // nobody but the proposer signed. The server decides again. A paired
-  // change: the button withdraws every open side the viewer has a right on
-  // (each side's own signatures; paired changes start from equal signer
-  // sets, so owning this Safe means owning the other), so it shows when
-  // any side allows it; a side that does not is reported.
+  // change is withdrawn whole or not at all: the button shows only when every
+  // side still open allows it (each side's own signatures; paired changes
+  // start from equal signer sets, so owning this Safe means owning the
+  // other). Sides that ran or were replaced do not count; Reject stays.
   const withdrawOn = (status: string, signerUserIds: (string | null)[]) =>
     canAct && (status === "PENDING" || status === "FAILED")
       ? withdrawRight({
@@ -172,13 +180,13 @@ export function PendingTxCard({
       : null;
   const withdrawAs =
     pair && pair.length > 1
-      ? (pair
-          .map((s) =>
+      ? wholePairWithdrawRight(
+          pair.map((s) =>
             s.transactionId === tx.id
-              ? withdrawOn(tx.status, tx.signatures.map((x) => x.userId))
-              : withdrawOn(s.status, s.signerUserIds),
-          )
-          .find((r) => r !== null) ?? null)
+              ? { status: tx.status, right: withdrawOn(tx.status, tx.signatures.map((x) => x.userId)) }
+              : { status: s.status, right: withdrawOn(s.status, s.signerUserIds) },
+          ),
+        )
       : withdrawOn(tx.status, tx.signatures.map((s) => s.userId));
   const canWithdraw = withdrawAs !== null;
   const canReject =
@@ -216,7 +224,8 @@ export function PendingTxCard({
       ? pair.map((s) =>
           s.transactionId === tx.id
             ? { ...s, status: tx.status, signatures: signedCount, threshold,
-                signedByMe: Boolean(me && signatureFor(me.address)) }
+                signedByMe: Boolean(me && signatureFor(me.address)),
+                noGas: tx.status === "PENDING" && rowError === "relayer_no_gas" }
             : { ...s, signedByMe: s.iSigned },
         )
       : null;
@@ -436,7 +445,8 @@ export function PendingTxCard({
               hasPasskey={hasPasskey}
             />
           )}
-          {!sides && canAct && !blocked && !noApprove && tx.status === "FAILED" && (
+          {!sides && canAct && !blocked && !noApprove &&
+            (tx.status === "FAILED" || (tx.status === "PENDING" && rowError === "relayer_no_gas")) && (
             <Button
               type="button"
               size="sm"
@@ -895,9 +905,9 @@ function WithdrawDialog({
         setError(res.error);
         return;
       }
-      // Both networks: anything but a clean withdrawal is told per network,
-      // by the host (this card goes away with the refresh).
-      if (showPair && res.sides && (res.mirrored || res.sides.some((s) => s.error))) {
+      // Both networks, mirrored to Safe{Wallet}: told per network by the host
+      // (this card goes away with the refresh).
+      if (showPair && res.sides && res.mirrored) {
         setOpen(false);
         showPair({ withdrawn: res.sides, mirrored: res.mirrored, signer: null });
         router.refresh();

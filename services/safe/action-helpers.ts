@@ -26,6 +26,7 @@ export function errorFor(t: T, e: unknown, context: string): string {
   if (isSafeError(e)) {
     if (
       e.code !== "not_owner" &&
+      e.code !== "withdraw_signed" &&
       e.code !== "already_signed" &&
       e.code !== "threshold" &&
       e.code !== "queue_full" &&

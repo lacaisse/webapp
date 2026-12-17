@@ -49,6 +49,7 @@ export type PairSideView = {
   signatures: number; // signatures stored (not all may count on chain)
   threshold: number; // the Safe's cached threshold
   iSigned: boolean; // the viewer (viewerUserId) signed this side
+  noGas: boolean; // left PENDING because the relayer could not pay (relayer_no_gas:)
   signerUserIds: (string | null)[]; // who signed this side (withdraw-rule.ts on each side)
 };
 
@@ -95,6 +96,7 @@ export async function getPairs(
       threshold: row.safe.threshold,
       iSigned: Boolean(viewerUserId) && row.signatures.some((s) => s.userId === viewerUserId),
       signerUserIds: row.signatures.map((s) => s.userId ?? null),
+      noGas: row.status === "PENDING" && (row.errorMessage ?? "").startsWith("relayer_no_gas:"),
     });
     out.set(row.pairId, list);
   }

@@ -296,12 +296,12 @@ describe("step-up before writes", () => {
     proposals.withdrawProposal.mockResolvedValue({
       mirrored: false,
       sides: [
-        { safeId: "safe1", chainId: 100, transactionId: "tx1", withdrawn: true, code: null },
-        { safeId: "safe2", chainId: 42220, transactionId: "tx2", withdrawn: false, code: "not_owner" },
+        { safeId: "safe1", chainId: 100, transactionId: "tx1", withdrawn: true },
+        { safeId: "safe2", chainId: 42220, transactionId: "tx2", withdrawn: true },
       ],
     });
     const res = await withdrawProposalAction({ safeId: "safe1", transactionId: "tx1" });
-    expect(res).toMatchObject({ ok: true, sides: [{ withdrawn: true, error: null }, { withdrawn: false, error: expect.any(String) }] });
+    expect(res).toMatchObject({ ok: true, sides: [{ withdrawn: true }, { withdrawn: true }] });
   });
 
   it("replacing below quorum returns the Safes to show", async () => {
@@ -437,21 +437,17 @@ describe("Celo pairs in the actions (lc3)", () => {
     expect(await proposeOwnerChangeAction(input)).toEqual({ error: "fund.safes.errors.rules_spare_owner" });
   });
 
-  it("withdraw reports each side with its message", async () => {
-    proposals.withdrawProposal.mockResolvedValue({
-      mirrored: false,
-      sides: [
-        { safeId: "g", chainId: 100, transactionId: "t1", withdrawn: true, code: null },
-        { safeId: "c", chainId: 42220, transactionId: "t2", withdrawn: false, code: "invalid_state" },
-      ],
-    });
+  it("withdraw reports each side; a pair refused whole is one error", async () => {
+    const sides = [
+      { safeId: "g", chainId: 100, transactionId: "t1", withdrawn: false },
+      { safeId: "c", chainId: 42220, transactionId: "t2", withdrawn: true },
+    ];
+    proposals.withdrawProposal.mockResolvedValue({ mirrored: false, sides });
+    expect(await withdrawProposalAction({ safeId: "g", transactionId: "t1" })).toEqual({ ok: true, mirrored: false, sides });
+    const { SafeError } = await import("./types");
+    proposals.withdrawProposal.mockRejectedValue(new SafeError("withdraw_signed", "x"));
     expect(await withdrawProposalAction({ safeId: "g", transactionId: "t1" })).toEqual({
-      ok: true,
-      mirrored: false,
-      sides: [
-        { safeId: "g", chainId: 100, transactionId: "t1", withdrawn: true, error: null },
-        { safeId: "c", chainId: 42220, transactionId: "t2", withdrawn: false, error: "fund.safes.errors.invalid_state" },
-      ],
+      error: "fund.safes.errors.withdraw_signed",
     });
   });
 

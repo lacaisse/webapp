@@ -259,7 +259,7 @@ export async function withdrawProposalAction(input: {
       isFundOwner: membership.role === "OWNER",
     };
     // Asked once, before anything is withdrawn: for a pair, when any side
-    // still open needs it.
+    // still open needs it (a pair any side refuses is refused here already).
     if (await withdrawNeedsStepUpFor(who)) {
       const stepUp = await requireStepUp(t);
       if (stepUp) return stepUp;
@@ -269,14 +269,7 @@ export async function withdrawProposalAction(input: {
     return {
       ok: true,
       mirrored: res.mirrored,
-      ...(res.sides
-        ? {
-            sides: res.sides.map(({ code, ...side }) => ({
-              ...side,
-              error: code ? t(`fund.safes.errors.${code}` as never) : null,
-            })),
-          }
-        : {}),
+      ...(res.sides ? { sides: res.sides } : {}),
     };
   } catch (e) {
     return { error: errorFor(t, e, "withdraw") };

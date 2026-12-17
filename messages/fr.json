@@ -912,6 +912,7 @@
         "tx_reverted": "La transaction a été rejetée sur la blockchain.",
         "tx_service": "Safe'{Wallet}' est injoignable.",
         "not_owner": "Vous n'êtes pas signataire de ce Safe.",
+        "withdraw_signed": "Une autre personne que l'auteur de la proposition l'a déjà signée : seul l'auteur peut encore la retirer. Proposez plutôt un rejet.",
         "already_signed": "Vous avez déjà signé cette transaction.",
         "threshold": "Pas encore assez de signatures.",
         "nonce": "L'emplacement de cette transaction a déjà été utilisé par une autre transaction.",
