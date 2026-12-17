@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 
-import { withdrawNeedsStepUp, withdrawRight } from "./withdraw-rule";
+import { onlyProposerSigned, withdrawNeedsStepUp, withdrawRight } from "./withdraw-rule";
 
 const base = { userId: "me", proposerId: "p", isSafeOwner: false, isFundOwner: false, signerUserIds: [] as (string | null)[] };
 
@@ -12,10 +12,12 @@ describe("withdrawRight", () => {
     expect(withdrawNeedsStepUp(r!)).toBe(false);
   });
 
-  it("an owner of the Safe always, with step-up", () => {
-    const r = withdrawRight({ ...base, isSafeOwner: true, signerUserIds: ["p", "x"] });
+  it("an owner of the Safe only while nobody but the proposer signed, with step-up", () => {
+    const r = withdrawRight({ ...base, isSafeOwner: true, signerUserIds: ["p"] });
     expect(r).toBe("safe_owner");
     expect(withdrawNeedsStepUp(r!)).toBe(true);
+    expect(withdrawRight({ ...base, isSafeOwner: true, signerUserIds: ["p", "x"] })).toBeNull();
+    expect(withdrawRight({ ...base, isSafeOwner: true, isFundOwner: true, signerUserIds: [null] })).toBeNull();
   });
 
   it("a fund OWNER only while nobody but the proposer signed", () => {
@@ -31,5 +33,12 @@ describe("withdrawRight", () => {
 
   it("anyone else: no", () => {
     expect(withdrawRight(base)).toBeNull();
+  });
+
+  it("the delete carries the same condition", () => {
+    expect(onlyProposerSigned("p")).toEqual({
+      signatures: { none: { OR: [{ userId: null }, { userId: { not: "p" } }] } },
+    });
+    expect(onlyProposerSigned(null)).toEqual({ signatures: { none: {} } });
   });
 });

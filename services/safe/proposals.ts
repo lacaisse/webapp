@@ -43,7 +43,7 @@ import {
 } from "./passkey-signers";
 import { requireSafeAddressNotDiffering, safeAddressProof, sealSafeAddress } from "./address-seal";
 import { txContextFor } from "./verify/context";
-import { withdrawRight, type WithdrawRight } from "./withdraw-rule";
+import { onlyProposerSigned, withdrawRight, type WithdrawRight } from "./withdraw-rule";
 import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "./verify/context-rule";
 import { checkSafeTx, type RawSafeTx, type TxCheck, type TxContext, type TxMismatch } from "./verify/types";
 import { onConversionProposalGone, onConversionTxExecuted } from "@/services/convert/progress";
@@ -1592,12 +1592,15 @@ export async function withdrawProposal(a: {
   userId: string;
   isFundOwner: boolean;
 }): Promise<{ mirrored: boolean }> {
-  const { safe, tx } = await loadWithdrawable(a);
+  const { safe, tx, right } = await loadWithdrawable(a);
   const res = await prisma.fundSafeTransaction.deleteMany({
     where: {
       id: tx.id,
       safe: { fundId: a.fundId },
       status: { in: ["PENDING", "FAILED"] },
+      // Not the proposer: only while nobody else has signed, checked in the
+      // delete itself so a signature arriving meanwhile wins.
+      ...(right === "proposer" ? {} : onlyProposerSigned(tx.proposedById)),
     },
   });
   if (res.count === 0) throw new SafeError("invalid_state", "Transaction already changed");

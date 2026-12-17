@@ -77,6 +77,15 @@ export function createFakePrisma() {
         if (!safe || !matches(safe, cond as Where)) return false;
         continue;
       }
+      if (k === "signatures" && typeof cond === "object" && cond !== null) {
+        // Relation filters on a transaction's signatures: some / none / every.
+        const sigs = db.fundSafeSignature.filter((sg) => sg.transactionId === row.id);
+        const c = cond as { some?: Where; none?: Where; every?: Where };
+        if (c.some && !sigs.some((sg) => matches(sg, c.some))) return false;
+        if (c.none && sigs.some((sg) => matches(sg, c.none))) return false;
+        if (c.every && !sigs.every((sg) => matches(sg, c.every))) return false;
+        continue;
+      }
       if ((k === "signer" || k === "passkey") && typeof cond === "object" && cond !== null) {
         const table = k === "signer" ? db.fundSigner : db.fundPasskeySigner;
         const fk = k === "signer" ? row.signerId : row.passkeyId;

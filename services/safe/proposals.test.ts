@@ -1134,37 +1134,59 @@ describe("proposal queue (S9)", () => {
     expect(db.fundSafeTransaction.find((t) => t.id === third.transactionId)!.nonce).toBe(4);
   });
 
-  it("withdraw: the proposer, a Safe owner, or a fund OWNER while nobody else signed; only open rows", async () => {
+  it("withdraw: the proposer always; a Safe owner or a fund OWNER only while nobody else signed; only open rows", async () => {
     seed({ threshold: 3, owners: OWNERS_3 });
     // u-z is an admin of the fund but no owner of the Safe.
     db.user.push({ id: "u-z", name: "Z", email: "z@x.test" });
     db.fundMember.push({ fundId: FUND.id, userId: "u-z", role: "ADMIN" });
     const w = (transactionId: string, userId: string, isFundOwner: boolean) =>
       withdrawProposal({ fundId: FUND.id, safeId, transactionId, userId, isFundOwner });
+    const right = (transactionId: string, userId: string, isFundOwner: boolean) =>
+      withdrawRightFor({ fundId: FUND.id, safeId, transactionId, userId, isFundOwner });
 
     const first = await transfer("u-a");
     await expect(w(first.transactionId, "u-z", false)).rejects.toMatchObject({ code: "not_owner" });
-    // Only the proposer's own signature so far: a fund OWNER may.
-    await expect(
-      withdrawRightFor({ fundId: FUND.id, safeId, transactionId: first.transactionId, userId: "u-z", isFundOwner: true }),
-    ).resolves.toBe("fund_owner");
+    // Only the proposer's own signature so far: a fund OWNER or a Safe owner may.
+    await expect(right(first.transactionId, "u-z", true)).resolves.toBe("fund_owner");
+    await expect(right(first.transactionId, "u-c", false)).resolves.toBe("safe_owner");
     await expect(w(first.transactionId, "u-z", true)).resolves.toEqual({ mirrored: false });
 
-    // Once another owner signed, a fund OWNER who owns no key may not; a Safe owner may.
+    // Once another owner signed, neither a fund OWNER nor a Safe owner may;
+    // the proposer still may (others use a rejection).
     const second = await transfer("u-a", "2");
     await signTransaction({ fundId: FUND.id, transactionId: second.transactionId, userId: "u-b" });
     await expect(w(second.transactionId, "u-z", true)).rejects.toMatchObject({ code: "not_owner" });
-    await expect(
-      withdrawRightFor({ fundId: FUND.id, safeId, transactionId: second.transactionId, userId: "u-c", isFundOwner: false }),
-    ).resolves.toBe("safe_owner");
-    await expect(
-      withdrawRightFor({ fundId: FUND.id, safeId, transactionId: second.transactionId, userId: "u-a", isFundOwner: false }),
-    ).resolves.toBe("proposer");
-    await expect(w(second.transactionId, "u-c", false)).resolves.toEqual({ mirrored: false });
+    await expect(w(second.transactionId, "u-c", false)).rejects.toMatchObject({ code: "not_owner" });
+    await expect(w(second.transactionId, "u-b", true)).rejects.toMatchObject({ code: "not_owner" });
+    await expect(right(second.transactionId, "u-a", false)).resolves.toBe("proposer");
+    await expect(w(second.transactionId, "u-a", false)).resolves.toEqual({ mirrored: false });
 
     const gone = await transfer("u-a", "3");
     db.fundSafeTransaction.find((t) => t.id === gone.transactionId)!.status = "EXECUTED";
     await expect(w(gone.transactionId, "u-a", false)).rejects.toMatchObject({ code: "invalid_state" });
+  });
+
+  it("withdraw: a signature arriving between the check and the delete wins", async () => {
+    seed({ threshold: 3, owners: OWNERS_3 });
+    const res = await transfer("u-a");
+    const del = fake.prisma.fundSafeTransaction.deleteMany;
+    const spy = vi.spyOn(fake.prisma.fundSafeTransaction, "deleteMany").mockImplementationOnce(async (args) => {
+      // u-b signs right after the rule was checked.
+      db.fundSafeSignature.push({
+        id: "sig-late", transactionId: res.transactionId, ownerAddress: B, signature: sigFor("1b"),
+        source: "LACAISSE", userId: "u-b",
+      });
+      return del(args);
+    });
+    await expect(
+      withdrawProposal({ fundId: FUND.id, safeId, transactionId: res.transactionId, userId: "u-c", isFundOwner: false }),
+    ).rejects.toMatchObject({ code: "invalid_state" });
+    expect(db.fundSafeTransaction.some((t) => t.id === res.transactionId)).toBe(true);
+    spy.mockRestore();
+    // The proposer is not held by others' signatures.
+    await expect(
+      withdrawProposal({ fundId: FUND.id, safeId, transactionId: res.transactionId, userId: "u-a", isFundOwner: false }),
+    ).resolves.toEqual({ mirrored: false });
   });
 
   it("caps open proposals per proposer and per Safe; rejections are exempt", async () => {
