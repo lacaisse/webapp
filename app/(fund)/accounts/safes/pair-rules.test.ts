@@ -4,12 +4,10 @@ import { describe, expect, it } from "vitest";
 import { refusesApproval, rowErrorKind, sideAction, sideState } from "./pair-rules";
 
 describe("rowErrorKind", () => {
-  it("knows the service's prefixes and the relayer's refusal", () => {
+  it("knows the service's prefixes ", () => {
     expect(rowErrorKind("match_stale: Gnosis's signers changed since")).toBe("match_stale");
     expect(rowErrorKind("chains_differ: signer changes now go on Gnosis and Celo together")).toBe("chains_differ");
     expect(rowErrorKind("relayer_no_gas: low")).toBe("relayer_no_gas");
-    expect(rowErrorKind("Relayer holds 5 wei, needs 9")).toBe("relayer_no_gas");
-    expect(rowErrorKind("SafeError relayer_no_gas")).toBe("relayer_no_gas");
   });
   it("leaves everything else to the existing mechanisms", () => {
     expect(rowErrorKind(null)).toBeNull();

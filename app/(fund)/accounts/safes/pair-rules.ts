@@ -10,18 +10,15 @@ import type { FundSafeTxStatus } from "@/services/db/generated/enums";
 export type RowErrorKind = "match_stale" | "chains_differ" | "relayer_no_gas";
 
 /**
- * Which of those a row's errorMessage is. The service writes `match_stale: …`
- * and `chains_differ: …` as prefixes; the relayer's refusal is stored as its
- * message ("Relayer holds … wei, needs …"), or may carry the code.
+ * Which of those a row's errorMessage is: the service writes the code as a
+ * prefix (`match_stale: …`, proposals.ts).
  */
 export function rowErrorKind(message: string | null | undefined): RowErrorKind | null {
   const m = message?.trim();
   if (!m) return null;
   if (m.startsWith("match_stale:")) return "match_stale";
   if (m.startsWith("chains_differ:")) return "chains_differ";
-  if (m.startsWith("relayer_no_gas") || m.includes("relayer_no_gas") || m.startsWith("Relayer holds ")) {
-    return "relayer_no_gas";
-  }
+  if (m.startsWith("relayer_no_gas:")) return "relayer_no_gas";
   return null;
 }
 
