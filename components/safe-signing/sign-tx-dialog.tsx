@@ -140,27 +140,25 @@ function SignTxBody({
   }, []);
 
   // Kept synchronous up to the WebAuthn call: Safari only allows the
-  // ceremony inside the click's user gesture.
+  // ceremony inside the click's user gesture (signPrepared calls it first).
   const onSign = () => {
     if (state.step !== "ready" || state.signing) return;
     const { prepared, decision } = state;
     setState({ ...state, signing: true, error: null });
-    assertSigningChallenge(prepared.key, decision.challenge)
-      .then(
-        async (response) => {
-          const res = await submit({ transactionId: prepared.transactionId, response });
-          if ("error" in res) finish({ kind: "error", error: res.error });
-          else finish({ kind: "signed", executed: res.executed, txHash: res.txHash });
-        },
-        (e: unknown) => {
-          setState({
-            ...state,
-            signing: false,
-            error: isCeremonyCancelled(e) ? null : ceremonyErrorMessage(e, t("dialog.ceremonyFailed")),
-          });
-        },
-      )
-      .catch(() => finish({ kind: "error", error: t("dialog.submitFailed") }));
+    signPrepared({ prepared, decision, assert: assertSigningChallenge, submit }).then(
+      (r) => {
+        if (r.kind === "outcome") {
+          finish(r.outcome);
+          return;
+        }
+        setState({
+          ...state,
+          signing: false,
+          error: isCeremonyCancelled(r.error) ? null : ceremonyErrorMessage(r.error, t("dialog.ceremonyFailed")),
+        });
+      },
+      () => finish({ kind: "error", error: t("dialog.submitFailed") }),
+    );
   };
 
   const nonce = state.step === "ready" || state.step === "blocked" ? state.prepared.raw.nonce : null;
@@ -177,6 +175,67 @@ function SignTxBody({
         <DialogDescription>{t("dialog.description")}</DialogDescription>
       </DialogHeader>
 
+      <SignTxView
+        state={state}
+        labels={labels}
+        threshold={threshold}
+        onClose={() => finish({ kind: "closed" })}
+        onSign={onSign}
+      />
+    </DialogContent>
+  );
+}
+
+/**
+ * Sign with the challenge the dialog computed (decision.challenge, from the
+ * hash recomputed in this browser), never with a hash the server sent. The
+ * ceremony is started before the first await, inside the click's gesture.
+ */
+export async function signPrepared(a: {
+  prepared: SignTxPrepared;
+  decision: SigningDecision & { ok: true };
+  assert: (key: SigningPasskeyHandle, challenge: string) => Promise<AuthenticationResponseJSON>;
+  submit: SignTxDialogProps["submit"];
+}): Promise<{ kind: "outcome"; outcome: SignTxOutcome } | { kind: "ceremonyFailed"; error: unknown }> {
+  const ceremony = a.assert(a.prepared.key, a.decision.challenge);
+  let response: AuthenticationResponseJSON;
+  try {
+    response = await ceremony;
+  } catch (error) {
+    return { kind: "ceremonyFailed", error };
+  }
+  const res = await a.submit({ transactionId: a.prepared.transactionId, response });
+  return {
+    kind: "outcome",
+    outcome: "error" in res ? { kind: "error", error: res.error } : { kind: "signed", executed: res.executed, txHash: res.txHash },
+  };
+}
+
+export type SignTxViewState = State;
+
+/**
+ * What the dialog shows in each state, with its buttons. A blocked
+ * transaction has no Sign button; only "ready" offers it.
+ */
+export function SignTxView({
+  state,
+  labels,
+  threshold,
+  onClose,
+  onSign,
+}: {
+  state: State;
+  labels?: Record<string, string>;
+  threshold?: number | null;
+  onClose: () => void;
+  onSign: () => void;
+}) {
+  const t = useTranslations("fund.safes.verify");
+  const signing = state.step === "ready" && state.signing;
+  const currentThreshold =
+    state.step === "ready" || state.step === "blocked" ? (state.prepared.currentThreshold ?? threshold ?? null) : null;
+  return (
+    <>
       {state.step === "loading" && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
           <Loader2 className="size-4 animate-spin" />
@@ -208,6 +267,7 @@ function SignTxBody({
             decoded={state.decision.decoded}
             ctx={state.prepared.ctx}
             labels={labels}
+            currentThreshold={currentThreshold}
             failed
           />
         </>
@@ -221,6 +281,7 @@ function SignTxBody({
             decoded={state.decision.decoded}
             ctx={state.prepared.ctx}
             labels={labels}
+            currentThreshold={currentThreshold}
             technicalOpen
           />
           <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
@@ -231,7 +292,7 @@ function SignTxBody({
             <p className="text-xs text-muted-foreground">{t("labelHint")}</p>
           )}
           <p className="text-sm text-muted-foreground">
-            {threshold ? t("dialog.finalThreshold", { threshold }) : t("dialog.final")}
+            {currentThreshold ? t("dialog.finalThreshold", { threshold: currentThreshold }) : t("dialog.final")}
           </p>
           {state.error && (
             <Alert variant="destructive">
@@ -242,7 +303,7 @@ function SignTxBody({
       )}
 
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={() => finish({ kind: "closed" })} disabled={signing}>
+        <Button type="button" variant="ghost" onClick={onClose} disabled={signing}>
           {state.step === "ready" ? t("dialog.cancel") : t("dialog.close")}
         </Button>
         {state.step === "ready" && (
@@ -252,6 +313,6 @@ function SignTxBody({
           </Button>
         )}
       </DialogFooter>
-    </DialogContent>
+    </>
   );
 }

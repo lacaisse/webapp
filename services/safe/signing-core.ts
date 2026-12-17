@@ -43,6 +43,7 @@ export type SignableTx = {
   kind: FundSafeTxKind;
   summary: SafeTxSummary; // what the proposal says, for the browser's own check
   ctx: TxContext;
+  currentThreshold: number; // the Safe's threshold now (cached from chain by sync)
   key: SigningPasskeyHandle; // the handle's rpId comes from the row
   fundDomain: string;
 };
@@ -103,6 +104,7 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
           address: true,
           status: true,
           archivedAt: true,
+          threshold: true,
           saltNonce: true,
           setupOwners: true,
           setupThreshold: true,
@@ -176,6 +178,7 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
     kind: tx.kind,
     summary: tx.summary as unknown as SafeTxSummary,
     ctx,
+    currentThreshold: tx.safe.threshold,
     key: {
       credentialId: row.credentialId,
       transports: row.transports ? row.transports.split(",").filter(Boolean) : [],
@@ -202,6 +205,7 @@ export async function prepareSigning(a: {
     kind: t.kind,
     summary: t.summary,
     ctx: t.ctx,
+    currentThreshold: t.currentThreshold,
     key: t.key,
     fundDomain: t.fundDomain,
   };
