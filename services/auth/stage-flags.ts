@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Switches for behaviour that needs a page of the auth host which ships in a
-// later change (plan lc2, worker auth-pages). Each stays false until that
-// page exists, so no link or redirect leads to a missing page; the change
-// that adds the page sets it to true in the same commit.
+// Switches for behaviour that depends on a page of the auth host. Both pages
+// exist; the flags stay so the behaviour can be turned off in one place.
 
 /**
  * `/verify-account?token=…&callbackURL=…` on the auth host exists and its
@@ -11,7 +9,7 @@
  * there, and a browser GET of `/api/auth/verify-email` is redirected there
  * instead of verifying (so a link scanner opening the mail verifies nothing).
  */
-export const VERIFY_ACCOUNT_PAGE = false;
+export const VERIFY_ACCOUNT_PAGE = true;
 
 /**
  * The login page asks a signed-in visitor to confirm a hand-over to a fund's
@@ -19,4 +17,4 @@ export const VERIFY_ACCOUNT_PAGE = false;
  * `customDomainConfirmed: true`. When true, `buildPostAuthRedirect` without
  * that confirmation sends a custom-domain target to the apex instead.
  */
-export const CUSTOM_DOMAIN_CONFIRM_PAGE = false;
+export const CUSTOM_DOMAIN_CONFIRM_PAGE = true;

@@ -7,6 +7,7 @@ import { publicClientFor } from "@/services/safe/relayer";
 
 import { COW_CONTRACTS_BY_CHAIN } from "./assets";
 import { ERC20_APPROVE_ABI, GPV2_SETTLEMENT_ABI } from "./cow-order";
+import type { FeedRound } from "./price";
 import { ConvertError, type Address, type Hex } from "./types";
 
 // The chain reads the converters need, through the relayer's RPC client
@@ -109,4 +110,33 @@ export async function findSettledTrade(a: {
     }
   }
   return null;
+}
+
+const FEED_ABI = [
+  {
+    type: "function",
+    name: "latestRoundData",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [
+      { name: "roundId", type: "uint80" },
+      { name: "answer", type: "int256" },
+      { name: "startedAt", type: "uint256" },
+      { name: "updatedAt", type: "uint256" },
+      { name: "answeredInRound", type: "uint80" },
+    ],
+  },
+  { type: "function", name: "decimals", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "uint8" }] },
+] as const;
+
+/** A Chainlink feed's latest round and its decimals (price.ts checks both). Throws on an RPC error. */
+export async function readFeedRound(a: { chainId: number; feed: Address }): Promise<FeedRound> {
+  const client = publicClientFor(a.chainId);
+  const address = getAddress(a.feed);
+  const [round, decimals] = await Promise.all([
+    client.readContract({ address, abi: FEED_ABI, functionName: "latestRoundData" }),
+    client.readContract({ address, abi: FEED_ABI, functionName: "decimals" }),
+  ]);
+  const [roundId, answer, startedAt, updatedAt, answeredInRound] = round;
+  return { roundId, answer, startedAt, updatedAt, answeredInRound, decimals: Number(decimals) };
 }

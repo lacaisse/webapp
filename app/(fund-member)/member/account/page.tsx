@@ -141,6 +141,7 @@ async function PasskeysCard({ userId }: { userId: string }) {
       </CardHeader>
       <CardContent>
         <PasskeysManager
+          member
           passkeys={passkeys.map((p) => ({ ...p, createdAt: p.createdAt.toISOString() }))}
         />
       </CardContent>

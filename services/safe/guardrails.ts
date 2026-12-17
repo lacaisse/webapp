@@ -36,7 +36,7 @@ export async function safesBlockedByLosingMember(
         select: {
           kind: true,
           signer: { select: { userId: true } },
-          passkey: { select: { userId: true } },
+          passkey: { select: { userId: true, replacedAt: true } },
         },
       },
     },
@@ -53,6 +53,7 @@ export async function safesBlockedByLosingMember(
     owners: s.owners.map((o) => ({
       kind: o.kind,
       userId: o.signer?.userId ?? o.passkey?.userId ?? null,
+      replaced: o.kind === "PASSKEY" && Boolean(o.passkey?.replacedAt),
     })),
   }));
   return blockingSafes(shaped, userId, new Set(admins.map((m) => m.userId)));

@@ -32,6 +32,8 @@ export type SafeTx = {
 // a transaction from this, never by decoding calldata. `*Label` fields are
 // resolved at proposal time (member name, account name, external owner
 // label) so history stays readable after renames.
+export type OwnerHolder = { holderUserId: string | null; holderName: string | null };
+
 export type SafeTxSummary =
   | {
       kind: "TOKEN_TRANSFER";
@@ -56,6 +58,9 @@ export type SafeTxSummary =
       // On-chain threshold when the change was proposed (so the UI can show
       // "2 → 1"). Missing on rows written before it existed.
       previousThreshold?: number;
+      // Who holds an external wallet (a team member or a typed name), for the
+      // rules on one person's keys. Display data like the label.
+      holder?: OwnerHolder;
     }
   | {
       kind: "REMOVE_OWNER";
@@ -75,6 +80,7 @@ export type SafeTxSummary =
       // replaced passkey to the new one (`replaced_passkey`). Recorded so
       // the Safe's history says what the swap was for.
       migration?: OwnerMigrationReason;
+      holder?: OwnerHolder;
     }
   | {
       kind: "CHANGE_THRESHOLD";

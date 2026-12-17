@@ -4,6 +4,7 @@
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 
+import { useStepUp } from "@/components/reauth-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +32,7 @@ export function MemberRowActions({
   grantableRoles,
   canModify,
   canRemove,
+  hasPasskey,
 }: {
   membershipId: string;
   memberName: string;
@@ -38,12 +40,20 @@ export function MemberRowActions({
   grantableRoles: InvitableRole[];
   canModify: boolean;
   canRemove: boolean;
+  hasPasskey: boolean; // login passkey → step-up dialog offers it
 }) {
   const t = useTranslations("team.actions");
   const roleLabel = useTranslations("team.roles");
   const [error, setError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pending, startTransition] = useTransition();
+  // The role picked in the list, shown while its change is in flight.
+  const [chosenRole, setChosenRole] = useState<InvitableRole | null>(null);
+  // Two hooks: the removal's re-authentication opens on top of its own dialog.
+  const roleStepUp = useStepUp(hasPasskey);
+  const removeStepUp = useStepUp(hasPasskey);
+  const roleBusy = pending || roleStepUp.pending;
+  const removeBusy = pending || removeStepUp.pending;
 
   // Show the current role in the dropdown even if it isn't grantable (e.g. a
   // legacy VIEWER, or an OWNER an ADMIN can't reassign).
@@ -54,8 +64,10 @@ export function MemberRowActions({
   const onRoleChange = (role: InvitableRole) => {
     if (role === currentRole) return;
     setError(null);
+    setChosenRole(role);
     startTransition(async () => {
       const result = await changeFundMemberRoleAction({ membershipId, role });
+      if (roleStepUp.check(result, () => onRoleChange(role))) return;
       if ("error" in result) setError(result.error);
     });
   };
@@ -64,6 +76,7 @@ export function MemberRowActions({
     setError(null);
     startTransition(async () => {
       const result = await removeFundMemberAction({ membershipId });
+      if (removeStepUp.check(result, onRemove)) return;
       if ("error" in result) {
         setError(result.error);
         return;
@@ -82,8 +95,8 @@ export function MemberRowActions({
       {canModify ? (
         <select
           aria-label={t("roleLabel")}
-          value={currentRole}
-          disabled={pending}
+          value={(roleBusy && chosenRole) || currentRole}
+          disabled={roleBusy}
           onChange={(e) => onRoleChange(e.target.value as InvitableRole)}
           className="h-8 rounded-md bg-background px-2 text-sm ring-1 ring-foreground/15 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -124,21 +137,23 @@ export function MemberRowActions({
               <Button
                 variant="outline"
                 onClick={() => setConfirmOpen(false)}
-                disabled={pending}
+                disabled={removeBusy}
               >
                 {t("cancel")}
               </Button>
               <Button
                 variant="destructive"
                 onClick={onRemove}
-                disabled={pending}
+                disabled={removeBusy}
               >
                 {pending ? t("removing") : t("confirmRemove")}
               </Button>
             </DialogFooter>
+            {removeStepUp.dialog}
           </DialogContent>
         </Dialog>
       )}
+      {roleStepUp.dialog}
     </div>
   );
 }

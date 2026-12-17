@@ -10,6 +10,8 @@ import {
   stripInvisible,
 } from "./schemas";
 
+const confirmed = { holder: { name: "Ann" }, acknowledged: true } as const;
+
 const base = {
   safeId: "safe-1",
   recipient: "0x9999999999999999999999999999999999999999",
@@ -64,11 +66,11 @@ describe("invisible / bidi characters in proposer text", () => {
     expect(transfer.recipientLabel).toBe("yrekaB");
     expect(transfer.note).toBe("rent");
     expect(
-      ExternalOwnerSchema.parse({ address: base.recipient, label: `Audi${ZWSP}tor${RLO}` }).label,
+      ExternalOwnerSchema.parse({ ...confirmed, address: base.recipient, label: `Audi${ZWSP}tor${RLO}` }).label,
     ).toBe("Auditor");
     const owner = ProposeOwnerChangeSchema.parse({
       safeId: "safe-1",
-      change: { kind: "ADD_OWNER", address: base.recipient, label: `${RLO}Ext`, threshold: 1 },
+      change: { kind: "ADD_OWNER", ...confirmed, address: base.recipient, label: `${RLO}Ext`, threshold: 1 },
       note: `${ZWSP}why`,
     });
     expect(owner.note).toBe("why");
@@ -79,7 +81,7 @@ describe("invisible / bidi characters in proposer text", () => {
     // 60 visible characters padded with invisibles: accepted (and cleaned).
     const padded = `${RLO.repeat(10)}${"a".repeat(60)}${ZWSP.repeat(10)}`;
     expect(RenameSafeSchema.parse({ safeId: "s", name: padded }).name).toBe("a".repeat(60));
-    expect(ExternalOwnerSchema.parse({ address: base.recipient, label: padded }).label).toHaveLength(60);
+    expect(ExternalOwnerSchema.parse({ ...confirmed, address: base.recipient, label: padded }).label).toHaveLength(60);
     // 61 visible characters: refused with the usual key.
     const long = RenameSafeSchema.safeParse({ safeId: "s", name: `${"a".repeat(61)}${ZWSP}` });
     expect(long.error?.issues[0]?.message).toBe("fund.safes.errors.nameTooLong");
@@ -109,36 +111,53 @@ describe("ADDRESS checksum (EIP-55)", () => {
 });
 
 describe("external owner holder", () => {
-  const owner = { address: "0x9999999999999999999999999999999999999999", label: "Treasurer" };
+  const address = "0x9999999999999999999999999999999999999999";
+  const owner = { address, label: "Treasurer" };
+  const ok = { ...owner, holder: { name: "Ann" }, acknowledged: true };
+  const firstMessage = (r: { error?: { issues: { message: string }[] } }) => r.error?.issues[0]?.message;
 
-  it("stays optional", () => {
-    expect(ExternalOwnerSchema.parse(owner)).toEqual(owner);
+  it("takes a team member or a cleaned name", () => {
+    expect(ExternalOwnerSchema.parse({ ...ok, holder: { userId: "u1" } }).holder).toEqual({ userId: "u1" });
+    expect(ExternalOwnerSchema.parse({ ...ok, holder: { name: " Ann\u202E " } }).holder).toEqual({ name: "Ann" });
   });
 
-  it("takes a team member or a cleaned, bounded name", () => {
-    expect(ExternalOwnerSchema.parse({ ...owner, holder: { userId: "u1" }, acknowledged: true }).holder).toEqual({
-      userId: "u1",
-    });
-    expect(ExternalOwnerSchema.parse({ ...owner, holder: { name: " Ann‮ " } }).holder).toEqual({ name: "Ann" });
-    expect(ExternalOwnerSchema.safeParse({ ...owner, holder: { name: "​" } }).success).toBe(false);
-    expect(ExternalOwnerSchema.safeParse({ ...owner, holder: { name: "x".repeat(81) } }).success).toBe(false);
+  it("requires a holder", () => {
+    for (const holder of [undefined, { name: "\u200B" }, {}, { userId: "u1", name: "Ann" }]) {
+      const res = ExternalOwnerSchema.safeParse({ ...ok, holder });
+      expect(res.success).toBe(false);
+      expect(firstMessage(res)).toBe("fund.safes.errors.holderRequired");
+    }
   });
 
-  it("refuses both kinds at once, and an acknowledgement that is not true", () => {
-    expect(ExternalOwnerSchema.safeParse({ ...owner, holder: { userId: "u1", name: "Ann" } }).success).toBe(false);
-    expect(ExternalOwnerSchema.safeParse({ ...owner, acknowledged: false }).success).toBe(false);
+  it("bounds the holder name", () => {
+    expect(ExternalOwnerSchema.safeParse({ ...ok, holder: { name: "x".repeat(80) } }).success).toBe(true);
+    const long = ExternalOwnerSchema.safeParse({ ...ok, holder: { name: "x".repeat(81) } });
+    expect(firstMessage(long)).toBe("fund.safes.errors.holderNameTooLong");
   });
 
-  it("is accepted on external ADD and SWAP owner changes", () => {
-    const add = ProposeOwnerChangeSchema.parse({
+  it("requires the acknowledgement", () => {
+    for (const acknowledged of [undefined, false]) {
+      const res = ExternalOwnerSchema.safeParse({ ...ok, acknowledged });
+      expect(firstMessage(res)).toBe("fund.safes.errors.acknowledgeRequired");
+    }
+  });
+
+  it("applies the same rules to external ADD and SWAP owner changes", () => {
+    for (const kind of ["ADD_OWNER", "SWAP_OWNER"] as const) {
+      const change = { kind, oldOwner: address, threshold: 2, address };
+      const parse = (extra: object) =>
+        ProposeOwnerChangeSchema.safeParse({ safeId: "s", change: { ...change, ...extra } });
+      expect(firstMessage(parse({ acknowledged: true }))).toBe("fund.safes.errors.holderRequired");
+      expect(firstMessage(parse({ holder: { userId: "u2" } }))).toBe("fund.safes.errors.acknowledgeRequired");
+      expect(parse({ holder: { userId: "u2" }, acknowledged: true }).success).toBe(true);
+    }
+  });
+
+  it("asks nothing of a team member owner", () => {
+    const res = ProposeOwnerChangeSchema.safeParse({
       safeId: "s",
-      change: { kind: "ADD_OWNER", threshold: 2, address: owner.address, holder: { name: "Ann" }, acknowledged: true },
+      change: { kind: "ADD_OWNER", threshold: 2, memberUserId: "u1" },
     });
-    expect(add.change).toMatchObject({ holder: { name: "Ann" }, acknowledged: true });
-    const swap = ProposeOwnerChangeSchema.parse({
-      safeId: "s",
-      change: { kind: "SWAP_OWNER", oldOwner: owner.address, address: owner.address, holder: { userId: "u2" } },
-    });
-    expect(swap.change).toMatchObject({ holder: { userId: "u2" } });
+    expect(res.success).toBe(true);
   });
 });

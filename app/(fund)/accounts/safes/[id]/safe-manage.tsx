@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 
+import { useStepUp } from "@/components/reauth-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,15 +30,17 @@ export function SafeManage({
   safeId,
   name,
   openCount,
+  hasPasskey = true, // offer the passkey in the re-auth dialog
 }: {
   safeId: string;
   name: string;
   openCount: number;
+  hasPasskey?: boolean;
 }) {
   return (
     <div className="flex items-center gap-2">
       <RenameDialog safeId={safeId} name={name} />
-      <ArchiveDialog safeId={safeId} openCount={openCount} />
+      <ArchiveDialog safeId={safeId} openCount={openCount} hasPasskey={hasPasskey} />
     </div>
   );
 }
@@ -139,9 +142,11 @@ function RenameDialog({ safeId, name }: { safeId: string; name: string }) {
 function ArchiveDialog({
   safeId,
   openCount,
+  hasPasskey,
 }: {
   safeId: string;
   openCount: number;
+  hasPasskey: boolean;
 }) {
   const t = useTranslations("fund.safes.archive");
   const tRoot = useTranslations();
@@ -150,11 +155,13 @@ function ArchiveDialog({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const blocked = openCount > 0;
+  const stepUp = useStepUp(hasPasskey);
 
   const onConfirm = () => {
     setError(null);
     startTransition(async () => {
       const result = await archiveSafeAction({ safeId });
+      if (stepUp.check(result, onConfirm)) return;
       if ("error" in result) {
         setError(result.error);
         return;
@@ -169,7 +176,7 @@ function ArchiveDialog({
     <Dialog
       open={open}
       onOpenChange={(n) => {
-        if (pending) return;
+        if (pending || stepUp.pending) return;
         setOpen(n);
         if (!n) setError(null);
       }}
@@ -216,7 +223,7 @@ function ArchiveDialog({
             type="button"
             variant="destructive"
             onClick={onConfirm}
-            disabled={pending || blocked}
+            disabled={pending || stepUp.pending || blocked}
           >
             {pending ? (
               <Loader2 className="size-4 animate-spin" />
@@ -226,6 +233,7 @@ function ArchiveDialog({
             {t("confirm")}
           </Button>
         </DialogFooter>
+        {stepUp.dialog}
       </DialogContent>
     </Dialog>
   );

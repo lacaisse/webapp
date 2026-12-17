@@ -23,10 +23,19 @@ import {
   type SafeTransfersFund,
   type SafeTransfersPage,
 } from "@/services/safe/transfers";
-import type { SafeTxSummary } from "@/services/safe/types";
+import type { Address, Hex, SafeTxSummary } from "@/services/safe/types";
+import { txContextFor } from "@/services/safe/verify/context";
+import {
+  checkSafeTx,
+  decodeSafeTx,
+  type DecodedSafeTx,
+  type RawSafeTx,
+  type TxContext,
+  type TxMismatch,
+} from "@/services/safe/verify/types";
 
 import { getAccountOptions } from "../data";
-import { isDeployedAddress, parseSummary, shortAddress } from "./format";
+import { isDeployedAddress, parseSummary, shortAddress, TX_MISMATCH_PREFIX } from "./format";
 
 // Loaders for the Safes views. cache()-wrapped so repeat reads in one render
 // share a round-trip. Every query is scoped by the fund id the page got from
@@ -199,7 +208,100 @@ export type SafeTxView = {
   createdAt: string;
   proposedBy: { id: string; name: string } | null;
   signatures: SafeSignatureView[];
+  // The fields the safeTxHash commits to (null when the stored operation is
+  // not 0 or 1), the context the check used and its result. Open rows are
+  // checked; settled rows are only decoded.
+  raw: RawSafeTx | null;
+  ctx: TxContext | null;
+  check: SafeTxCheckView;
 };
+
+// The check of one row as the page shows it. `mismatch` with `stored` = the
+// server already refused the row (errorMessage `tx_mismatch:`); `unavailable`
+// = the context could not be loaded now, which is not a verdict.
+export type SafeTxCheckView =
+  | { state: "ok"; decoded: DecodedSafeTx }
+  | { state: "mismatch"; reason: TxMismatch; decoded: DecodedSafeTx | null; stored: boolean }
+  | { state: "unavailable"; decoded: DecodedSafeTx | null }
+  | { state: "settled"; decoded: DecodedSafeTx | null };
+
+
+const MISMATCH_REASONS: readonly TxMismatch[] = [
+  "hash", "operation", "unknown_call", "kind", "recipient", "amount", "token", "owner", "threshold", "order",
+];
+
+// Kinds whose check reads nothing from the context (same list as the server's
+// services/safe/proposals.ts): they never wait for a context load.
+const NO_CONTEXT_KINDS: readonly string[] = [
+  "REJECTION", "ADD_OWNER", "REMOVE_OWNER", "SWAP_OWNER", "CHANGE_THRESHOLD",
+];
+const EMPTY_CONTEXT: TxContext = { tokens: [], orders: [] };
+
+export function rawFromRow(
+  chainId: number,
+  safeAddress: string,
+  row: { to: string; value: string; data: string; operation: number; nonce: number },
+): RawSafeTx | null {
+  if (row.operation !== 0 && row.operation !== 1) return null;
+  return {
+    chainId,
+    safeAddress: safeAddress as Address,
+    to: row.to as Address,
+    value: row.value,
+    data: row.data as Hex,
+    operation: row.operation,
+    nonce: row.nonce,
+  };
+}
+
+function decodeOrNull(raw: RawSafeTx | null): DecodedSafeTx | null {
+  if (!raw) return null;
+  try {
+    return decodeSafeTx(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The check view of one row. `ctx` is the loaded context, or "unavailable"
+ * when loading it failed; `open` rows are checked, settled ones only decoded.
+ */
+export function txCheckView(a: {
+  raw: RawSafeTx | null;
+  row: { safeTxHash: string; kind: string; summary: unknown; errorMessage: string | null };
+  open: boolean;
+  ctx: TxContext | "unavailable";
+}): SafeTxCheckView {
+  const { raw, row } = a;
+  if (!a.open) return { state: "settled", decoded: decodeOrNull(raw) };
+  const stored = row.errorMessage?.startsWith(TX_MISMATCH_PREFIX)
+    ? storedReason(row.errorMessage.slice(TX_MISMATCH_PREFIX.length))
+    : null;
+  if (!raw) return { state: "mismatch", reason: "operation", decoded: null, stored: stored !== null };
+  if (a.ctx === "unavailable") {
+    const decoded = decodeOrNull(raw);
+    return stored
+      ? { state: "mismatch", reason: stored, decoded, stored: true }
+      : { state: "unavailable", decoded };
+  }
+  const check = checkSafeTx({
+    raw,
+    safeTxHash: row.safeTxHash as Hex,
+    kind: row.kind,
+    summary: row.summary as SafeTxSummary,
+    ctx: a.ctx,
+  });
+  if (!check.ok) return { state: "mismatch", reason: check.reason, decoded: check.decoded, stored: stored !== null };
+  // A refusal the server recorded stands even if this read passes.
+  if (stored) return { state: "mismatch", reason: stored, decoded: check.decoded, stored: true };
+  return { state: "ok", decoded: check.decoded };
+}
+
+function storedReason(text: string): TxMismatch {
+  const word = text.trim().split(/[\s:,.]/)[0] as TxMismatch;
+  return MISMATCH_REASONS.includes(word) ? word : "kind";
+}
 
 export type SafeDetail = {
   id: string;
@@ -300,7 +402,47 @@ export const getSafe = cache(
       };
     });
 
-    const transactions: SafeTxView[] = safe.transactions.map((tx) => ({
+    // A FAILED tx stays "open" (retryable) until something executed at its
+    // nonce or later — then it's stale and belongs to history.
+    const highestExecuted = safe.transactions.reduce(
+      (max, tx) => (tx.status === "EXECUTED" ? Math.max(max, tx.nonce) : max),
+      -1,
+    );
+    const isOpenRow = (tx: { status: FundSafeTxStatus; nonce: number }) =>
+      tx.status === "PENDING" ||
+      tx.status === "EXECUTING" ||
+      (tx.status === "FAILED" && tx.nonce > highestExecuted);
+
+    // One context per conversion (tokens + that conversion's orders); a load
+    // that fails makes those rows "unavailable", never ok.
+    const contexts = new Map<string, Promise<TxContext | "unavailable">>();
+    const contextFor = (kind: string, conversionId: string | null) => {
+      if (NO_CONTEXT_KINDS.includes(kind)) return Promise.resolve(EMPTY_CONTEXT);
+      const key = conversionId ?? "";
+      let p = contexts.get(key);
+      if (!p) {
+        p = txContextFor({ fundId, chainId: safe.chainId, conversionId }).catch((e: unknown) => {
+          console.warn("[safes] transaction context unavailable", safe.id, e instanceof Error ? e.message : e);
+          return "unavailable" as const;
+        });
+        contexts.set(key, p);
+      }
+      return p;
+    };
+    const checked = await Promise.all(
+      safe.transactions.map(async (tx) => {
+        const raw = rawFromRow(safe.chainId, safe.address, tx);
+        const open = isOpenRow(tx);
+        const ctx = open ? await contextFor(tx.kind, tx.conversionId) : null;
+        return {
+          raw,
+          ctx: ctx === "unavailable" ? null : ctx,
+          check: txCheckView({ raw, row: tx, open, ctx: ctx ?? EMPTY_CONTEXT }),
+        };
+      }),
+    );
+
+    const transactions: SafeTxView[] = safe.transactions.map((tx, i) => ({
       id: tx.id,
       nonce: tx.nonce,
       kind: tx.kind,
@@ -322,18 +464,9 @@ export const getSafe = cache(
         signedAt: s.signedAt.toISOString(),
         userName: s.user ? userDisplayName(s.user) : null,
       })),
+      ...checked[i]!,
     }));
-
-    // A FAILED tx stays "open" (retryable) until something executed at its
-    // nonce or later — then it's stale and belongs to history.
-    const highestExecuted = transactions.reduce(
-      (max, tx) => (tx.status === "EXECUTED" ? Math.max(max, tx.nonce) : max),
-      -1,
-    );
-    const isOpen = (tx: SafeTxView) =>
-      tx.status === "PENDING" ||
-      tx.status === "EXECUTING" ||
-      (tx.status === "FAILED" && tx.nonce > highestExecuted);
+    const isOpen = isOpenRow;
 
     const pending = transactions
       .filter(isOpen)

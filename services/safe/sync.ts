@@ -6,9 +6,12 @@ import { getAddress } from "viem";
 
 import { prisma } from "@/services/db/prisma";
 
+import { notifySafe } from "./alerts";
 import { retireServerKeys } from "./migration";
 import { parseContractSignature } from "./passkey-signature";
 import {
+  MISMATCH_ERROR_PREFIX,
+  checkStoredTransaction,
   clearMirrorFailure,
   isOwnerChangeKind,
   noteMirrorFailure,
@@ -38,6 +41,14 @@ import { isSafeError, type Address, type Hex, type SafeTxSummary } from "./types
 // executed outside La Caisse, nonces consumed by another transaction. Then
 // execute whatever now meets its threshold. Scoped like proposals.ts: the
 // safe is loaded by (id, fundId) and every transaction through it.
+//
+// Transactions proposed in Safe{Wallet} by external owners are NOT imported:
+// La Caisse stores, shows and executes only the rows it proposed itself. Such
+// a transaction can only run from Safe{Wallet} (never by our relayer); when
+// it does, the rows it displaced at its nonce turn SUPERSEDED with "nonce
+// consumed by a transaction La Caisse did not record". What sync does import
+// are Safe{Wallet} confirmations of OUR rows, and only for rows that pass
+// their check (services/safe/verify); execution checks again regardless.
 
 const MIN_SYNC_INTERVAL_MS = 30 * 1000;
 // A Safe has at most a handful of owners; a hostile or buggy tx-service answer
@@ -58,6 +69,9 @@ export async function syncSafe(a: {
   fundId: string;
   safeId: string;
   force?: boolean;
+  // Who changed the owners when this pass finds them changed: "app" when the
+  // caller just executed an owner change, else whatever happened on chain.
+  source?: "app" | "sync";
 }): Promise<SyncResult> {
   const idle: SyncResult = { synced: false, executed: 0, errors: 0 };
   const safe = await prisma.fundSafe.findFirst({
@@ -96,7 +110,13 @@ export async function syncSafe(a: {
   }
 
   // (1) owners + threshold
-  await refreshOwners({ fundId: a.fundId, safeId: safe.id, owners: state.owners, threshold: state.threshold });
+  await refreshOwners({
+    fundId: a.fundId,
+    safeId: safe.id,
+    owners: state.owners,
+    threshold: state.threshold,
+    source: a.source ?? "sync",
+  });
 
   // (1b) wiring: modules / guard / singleton / fallback handler (review S6).
   // Anything non-canonical is recorded on the Safe and stops the relayer
@@ -112,6 +132,9 @@ export async function syncSafe(a: {
         where: { id: safe.id, fundId: a.fundId },
         data: { configWarning },
       });
+      if (configWarning) {
+        notifySafe({ fundId: a.fundId, safeId: safe.id, event: "config_drift", warning: configWarning });
+      }
     }
   } catch (e) {
     console.warn("[safe-sync] config read failed", safe.id, messageOf(e));
@@ -200,7 +223,7 @@ export async function syncSafe(a: {
         } catch (e) {
           errors++;
           problems.push(`record execution failed (${tx.id}): ${messageOf(e)}`);
-          console.error("[safe-sync] record execution failed", tx.id, e);
+          console.error("[safe-sync] record execution failed", tx.id, messageOf(e));
         }
         continue;
       }
@@ -257,10 +280,32 @@ export async function syncSafe(a: {
       continue;
     }
 
+    // A row that does not decode to its proposal is neither published nor
+    // fed with Safe{Wallet} confirmations (tryExecute refuses it anyway); a
+    // check that cannot run now is retried next pass.
+    let checked = true;
     if (serviceOn) {
+      try {
+        const check = await checkStoredTransaction(a.fundId, safe, tx);
+        if (!check.ok) {
+          checked = false;
+          await prisma.fundSafeTransaction.updateMany({
+            where: { id: tx.id, safe: { fundId: a.fundId }, status: "PENDING" },
+            data: { errorMessage: `${MISMATCH_ERROR_PREFIX} ${check.reason}` },
+          });
+        }
+      } catch (e) {
+        checked = false;
+        errors++;
+        problems.push(`check unavailable (${tx.id}): ${messageOf(e)}`);
+      }
+    }
+
+    if (serviceOn && checked) {
       const remote = remoteByHash.get(lc(tx.safeTxHash));
       const safeTx = safeTxFromRow(tx);
-      const local = tx.signatures.filter((s) => s.source === "LACAISSE");
+      // Signatures made in La Caisse: server keys and passkeys.
+      const local = tx.signatures.filter((s) => s.source === "LACAISSE" || s.source === "PASSKEY");
       if (!remote) {
         // (2c) Never reached the service (proposed before the Safe was
         // indexed, or an outage): mirror it now with the signatures we hold,
@@ -289,6 +334,25 @@ export async function syncSafe(a: {
           }
         }
       } else {
+        // (2b) Our signatures the service does not have yet (a confirmation
+        // that failed earlier): send them again.
+        const remoteOwners = new Set((remote.confirmations ?? []).map((c) => lc(c.owner)));
+        const missing = local.filter((s) => !remoteOwners.has(lc(s.ownerAddress)));
+        if (missing.length > 0) {
+          try {
+            for (const s of missing) {
+              await confirmTransaction({
+                chainId: safe.chainId,
+                safeTxHash: tx.safeTxHash as Hex,
+                signature: s.signature as Hex,
+              });
+            }
+            await clearMirrorFailure(a.fundId, tx.id);
+          } catch (e) {
+            await noteMirrorFailure(a.fundId, tx.id, e);
+          }
+        }
+
         // (2a) import Safe{Wallet} confirmations we don't have yet.
         const have = new Set(tx.signatures.map((s) => lc(s.ownerAddress)));
         for (const c of (remote.confirmations ?? []).slice(0, MAX_CONFIRMATIONS_PER_TX)) {
@@ -359,7 +423,7 @@ export async function syncSafe(a: {
             if ((e as { code?: string }).code !== "P2002") {
               errors++;
               problems.push(`confirmation import failed (${tx.id}): ${messageOf(e)}`);
-              console.error("[safe-sync] confirmation import failed", tx.id, e);
+              console.error("[safe-sync] confirmation import failed", tx.id, messageOf(e));
             }
           }
         }
@@ -387,7 +451,13 @@ export async function syncSafe(a: {
   if (ownersChanged) {
     try {
       const after = await readSafeState({ chainId: safe.chainId, safeAddress });
-      await refreshOwners({ fundId: a.fundId, safeId: safe.id, owners: after.owners, threshold: after.threshold });
+      await refreshOwners({
+        fundId: a.fundId,
+        safeId: safe.id,
+        owners: after.owners,
+        threshold: after.threshold,
+        source: "app",
+      });
     } catch (e) {
       console.warn("[safe-sync] post-execution owner refresh failed", safe.id, messageOf(e));
     }
@@ -420,22 +490,29 @@ function syncErrorMessage(problems: string[]): string | null {
 
 // Upsert the owner cache from getOwners(): new chain owners become PASSKEY
 // rows when a member's passkey signer of this fund holds the address, MEMBER
-// rows when a legacy FundSigner does (else EXTERNAL, label taken from the
-// executed ADD/SWAP proposal when there is one); owners gone from chain get
-// removedAt, returning ones have it cleared.
+// rows when a legacy FundSigner does (else EXTERNAL, label and holder taken
+// from the executed ADD/SWAP proposal when there is one); owners gone from
+// chain get removedAt, returning ones have it cleared. Any change of the
+// owner set or threshold is announced (owners_changed) once written.
 async function refreshOwners(a: {
   fundId: string;
   safeId: string;
   owners: Address[];
   threshold: number;
+  source: "app" | "sync";
 }): Promise<void> {
   const chainOwners = a.owners.map((o) => getAddress(o));
   const chainSet = new Set(chainOwners.map(lc));
 
+  const before = await prisma.fundSafe.findFirst({
+    where: { id: a.safeId, fundId: a.fundId },
+    select: { threshold: true },
+  });
   await prisma.fundSafe.updateMany({
     where: { id: a.safeId, fundId: a.fundId },
     data: { threshold: a.threshold },
   });
+  let changed = before !== null && before.threshold !== a.threshold;
 
   const rows = await prisma.fundSafeOwner.findMany({
     where: { safeId: a.safeId, safe: { fundId: a.fundId } },
@@ -443,10 +520,20 @@ async function refreshOwners(a: {
   });
   const byAddress = new Map(rows.map((r) => [lc(r.address), r]));
 
+  type Holder = { holderUserId: string | null; holderName: string | null };
   let labels: Map<string, string> | null = null;
+  let holders: Map<string, Holder> | null = null;
+  const holderOf = (v: unknown): Holder | null => {
+    const h = (v as { holder?: Partial<Holder> } | null)?.holder;
+    if (!h || typeof h !== "object") return null;
+    const holderUserId = typeof h.holderUserId === "string" ? h.holderUserId : null;
+    const holderName = typeof h.holderName === "string" ? h.holderName : null;
+    return holderUserId || holderName ? { holderUserId, holderName } : null;
+  };
   const labelFor = async (address: Address): Promise<string | null> => {
     if (!labels) {
       labels = new Map();
+      holders = new Map();
       const recent = await prisma.fundSafeTransaction.findMany({
         where: {
           safeId: a.safeId,
@@ -462,9 +549,16 @@ async function refreshOwners(a: {
         const s = r.summary as SafeTxSummary | null;
         if (s?.kind === "ADD_OWNER" && s.ownerLabel) labels.set(lc(s.owner), s.ownerLabel);
         if (s?.kind === "SWAP_OWNER" && s.newOwnerLabel) labels.set(lc(s.newOwner), s.newOwnerLabel);
+        const holder = holderOf(s);
+        if (holder && s?.kind === "ADD_OWNER") holders.set(lc(s.owner), holder);
+        if (holder && s?.kind === "SWAP_OWNER") holders.set(lc(s.newOwner), holder);
       }
     }
     return labels.get(lc(address)) ?? null;
+  };
+  const holderFor = async (address: Address): Promise<Holder> => {
+    await labelFor(address);
+    return holders?.get(lc(address)) ?? { holderUserId: null, holderName: null };
   };
 
   for (const owner of chainOwners) {
@@ -472,9 +566,11 @@ async function refreshOwners(a: {
     if (row) {
       if (row.removedAt) {
         await prisma.fundSafeOwner.update({ where: { id: row.id }, data: { removedAt: null } });
+        changed = true;
       }
       continue;
     }
+    changed = true;
     const passkey = await prisma.fundPasskeySigner.findUnique({
       where: { fundId_address: { fundId: a.fundId, address: owner } },
       select: { id: true },
@@ -491,7 +587,13 @@ async function refreshOwners(a: {
         ? { safeId: a.safeId, address: owner, kind: "PASSKEY", passkeyId: passkey.id }
         : signer
           ? { safeId: a.safeId, address: owner, kind: "MEMBER", signerId: signer.id }
-          : { safeId: a.safeId, address: owner, kind: "EXTERNAL", label: await labelFor(owner) },
+          : {
+              safeId: a.safeId,
+              address: owner,
+              kind: "EXTERNAL",
+              label: await labelFor(owner),
+              ...(await holderFor(owner)),
+            },
       update: { removedAt: null },
     });
   }
@@ -501,6 +603,18 @@ async function refreshOwners(a: {
     await prisma.fundSafeOwner.updateMany({
       where: { id: { in: gone }, safeId: a.safeId },
       data: { removedAt: new Date() },
+    });
+    changed = true;
+  }
+  if (changed) {
+    notifySafe({
+      fundId: a.fundId,
+      safeId: a.safeId,
+      event: "owners_changed",
+      owners: chainOwners,
+      threshold: a.threshold,
+      source: a.source,
+      ref: a.source,
     });
   }
 }
@@ -538,7 +652,7 @@ export async function syncAllPendingSafes(): Promise<{
       errors += res.errors;
     } catch (e) {
       errors++;
-      console.error("[safe-sync] safe sync failed", s.id, e);
+      console.error("[safe-sync] safe sync failed", s.id, messageOf(e));
     }
   }
   return { safes: synced, executed, errors };

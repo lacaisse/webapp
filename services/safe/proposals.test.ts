@@ -22,8 +22,22 @@ const relayer = vi.hoisted(() => ({
   deployPasskeySigner: vi.fn(),
   predictPasskeySignerAddress: vi.fn(),
   passkeySignerCodeState: vi.fn(),
+  publicClientFor: vi.fn(),
+  readSafeConfig: vi.fn(),
+  describeSafeConfigDrift: vi.fn(),
+  relayerAddress: vi.fn(),
 }));
 vi.mock("@/services/safe/relayer", () => relayer);
+// Code at an address (external owner checks): none unless a test sets it.
+const chainCode = vi.hoisted(() => new Map<string, string>());
+
+const alerts = vi.hoisted(() => ({ notifySafe: vi.fn() }));
+vi.mock("@/services/safe/alerts", () => alerts);
+
+// The check's context: the chain-100 built-ins, the fund token (6 decimals
+// on chain) and the fund's registered custom tokens (decimals as stored).
+const context = vi.hoisted(() => ({ txContextFor: vi.fn() }));
+vi.mock("@/services/safe/verify/context", () => context);
 
 const txService = vi.hoisted(() => ({
   isTxServiceEnabled: vi.fn(),
@@ -51,18 +65,20 @@ vi.mock("@/services/transaction-annotation/annotate", () => annotate);
 
 import { MULTISEND_CALL_ONLY_BY_CHAIN, passkeyVerifiersFor } from "./config";
 import { parseContractSignature } from "./passkey-signature";
-import { safeTxFromRow, safeTxHash } from "./safe-tx";
+import { erc20TransferData, safeTxFromRow, safeTxHash, swapOwnerData } from "./safe-tx";
 import { derivePasskeySignerAddress } from "./signer-address";
 import { fake, resetFake } from "./test-fake-prisma";
 import {
   MAX_OPEN_PROPOSALS_PER_PROPOSER,
   MAX_OPEN_PROPOSALS_PER_SAFE,
+  MAX_SAFE_CREATIONS_PER_DAY,
   createSafe,
   lowestFreeNonce,
   proposeOwnerChange,
   proposeRejection,
   proposeTokenTransfer,
   retryExecution,
+  retrySafeDeployment,
   signTransaction,
   signTransactionWithPasskey,
   tryExecute,
@@ -241,8 +257,33 @@ beforeEach(() => {
   relayer.hasContractCode.mockResolvedValue(true);
   relayer.passkeySignerCodeState.mockResolvedValue("match");
   relayer.verifyContractSignature.mockResolvedValue(true);
-  relayer.deploySafe.mockImplementation(async () => ({ address: SAFE, txHash: EXEC_HASH }));
+  relayer.deploySafe.mockImplementation(async (d: { owners: string[]; threshold: number }) => {
+    // The deployed Safe reads back exactly what was deployed (seed() overrides).
+    relayer.readSafeState.mockResolvedValue({ deployed: true, owners: d.owners, threshold: d.threshold, nonce: 0 });
+    return { address: SAFE, txHash: EXEC_HASH };
+  });
   sync.syncSafe.mockResolvedValue({ synced: true });
+  chainCode.clear();
+  relayer.publicClientFor.mockImplementation(() => ({
+    getCode: async ({ address }: { address: string }) => chainCode.get(address.toLowerCase()) ?? "0x",
+  }));
+  relayer.readSafeConfig.mockResolvedValue({});
+  relayer.describeSafeConfigDrift.mockReturnValue(null);
+  relayer.relayerAddress.mockReturnValue(getAddress("0x7e1a7e1a7e1a7e1a7e1a7e1a7e1a7e1a7e1a7e1a"));
+  context.txContextFor.mockImplementation(async () => ({
+    tokens: [
+      { key: "native", address: null, symbol: "xDAI", decimals: 18 },
+      { key: "eure", address: EURE, symbol: "EURe", decimals: 18 },
+      { key: "fund", address: TOKEN, symbol: "CAISSE", decimals: 6 },
+      ...db.fundDisplayToken.map((t) => ({
+        key: `custom:${String(t.address).toLowerCase()}`,
+        address: getAddress(String(t.address)),
+        symbol: String(t.symbol),
+        decimals: Number(t.decimals),
+      })),
+    ],
+    orders: [],
+  }));
 });
 
 // Passkey owners: PA / PB / PC are the members' signer contracts.
@@ -252,6 +293,9 @@ const PB = signerAddressFor(PK_X.b);
 const PC = signerAddressFor(PK_X.c);
 const DYN = "0xabcdef" as const; // a stand-in for the module's WebAuthn signature bytes
 
+const external = (address: string, label: string) =>
+  ({ address, label, holder: { name: `Holder of ${label}` }, acknowledged: true }) as const;
+
 describe("passkey owners", () => {
   it("createSafe refuses a member without a signing passkey and never creates a server key", async () => {
     db.user.push({ id: "u-a", name: "A", email: "a@x.test" });
@@ -260,7 +304,7 @@ describe("passkey owners", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "Reserve", memberUserIds: ["u-a"], externalOwners: [{ address: D, label: "HW" }, { address: C, label: "HW2" }], threshold: 2 },
+        input: { name: "Reserve", memberUserIds: ["u-a"], externalOwners: [external(D, "HW"), external(C, "HW2")], threshold: 2 },
       }),
     ).rejects.toMatchObject({ code: "passkey_missing" });
     expect(db.fundSigner).toHaveLength(0);
@@ -306,7 +350,7 @@ describe("passkey owners", () => {
       db.fundMember.push({ fundId: FUND.id, userId, role: "ADMIN" });
       db.fundPasskeySigner.push(passkeyRow(userId, address));
     }
-    const input = (threshold: number, externalOwners: { address: string; label: string }[] = []) => ({
+    const input = (threshold: number, externalOwners: ReturnType<typeof external>[] = []) => ({
       fund: FUND,
       userId: "u-a",
       input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners, threshold },
@@ -314,7 +358,7 @@ describe("passkey owners", () => {
     await expect(createSafe(input(2))).rejects.toMatchObject({ code: "rules_spare_owner" });
     await expect(createSafe(input(1))).rejects.toMatchObject({ code: "rules_one_person" });
     // 2-of-3 with an external spare passes.
-    await expect(createSafe(input(2, [{ address: D, label: "HW" }]))).resolves.toMatchObject({ safeId: expect.any(String) });
+    await expect(createSafe(input(2, [external(D, "HW")]))).resolves.toMatchObject({ safeId: expect.any(String) });
     expect(db.fundSafe).toHaveLength(1);
   });
 
@@ -416,24 +460,32 @@ describe("passkey owners", () => {
     // 2-of-2 member + external may swap its member key too…
     resetFake();
     relayer.isRelayerConfigured.mockReturnValue(true);
-    seed({ threshold: 2, owners: [OWNERS_3[0]], external: [{ address: D, label: "HW" }] });
+    seed({ threshold: 2, owners: [OWNERS_3[0]], external: [external(D, "HW")] });
     db.fundPasskeySigner.push(passkeyRow("u-a", PA));
     await expect(change({ kind: "SWAP_OWNER", oldOwner: A, memberUserId: "u-a" })).resolves.toBeTruthy();
     // …but not drop to 1-of-2, which lets one person act alone.
     await expect(change({ kind: "CHANGE_THRESHOLD", threshold: 1 })).rejects.toMatchObject({ code: "rules_one_person" });
   });
 
-  it("a replaced passkey cannot sign until its swap executed (passkey_replaced)", async () => {
+  it("a replaced passkey keeps signing while the Safe still lists it; the new one once the swap executed", async () => {
     seed({ threshold: 2, owners: [OWNERS_3[0]], passkeys: [{ userId: "u-p", address: PA }, { userId: "u-q", address: PB }] });
     const res = await transfer("u-a");
-    // u-p replaced their passkey (lost device): the owner row still points at the old one.
+    // u-p replaced their passkey: the owner row still points at the old one.
     db.fundPasskeySigner.find((p) => p.id === "pk-u-p")!.replacedAt = new Date();
     db.fundPasskeySigner.push(passkeyRow("u-p", PC, { id: "pk-u-p-2", credentialId: "cred-u-p-2" }));
-    await expect(
-      signTransactionWithPasskey({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-p", dynamicPart: DYN }),
-    ).rejects.toMatchObject({ code: "passkey_replaced" });
-    expect(relayer.verifyContractSignature).not.toHaveBeenCalled();
+    const old = await signTransactionWithPasskey({
+      fundId: FUND.id,
+      transactionId: res.transactionId,
+      userId: "u-p",
+      dynamicPart: DYN,
+    });
+    expect(old.ownerAddress).toBe(PA);
+    expect(db.fundSafeSignature.at(-1)).toMatchObject({ ownerAddress: PA, passkeyId: "pk-u-p", source: "PASSKEY" });
+    // …and may propose with it too.
+    await expect(transfer("u-p", "1")).resolves.toMatchObject({ awaitingSignature: true });
     // Once the swap put the new signer on the Safe, the new row is the one that signs.
+    db.fundSafeSignature.length = 0;
+    db.fundSafeTransaction.forEach((t) => (t.status = "PENDING"));
     db.fundSafeOwner.push({ id: "owner-pk-u-p-2", safeId, address: PC, kind: "PASSKEY", signerId: null, passkeyId: "pk-u-p-2", label: null, removedAt: null });
     relayer.readSafeState.mockResolvedValue({ deployed: true, owners: [A, PA, PB, PC], threshold: 2, nonce: 0 });
     const signed = await signTransactionWithPasskey({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-p", dynamicPart: DYN });
@@ -441,7 +493,7 @@ describe("passkey owners", () => {
   });
 
   it("keeps a Transaction Service failure on the row and clears it once mirrored", async () => {
-    seed({ threshold: 2, owners: OWNERS_3, external: [{ address: D, label: "HW" }] });
+    seed({ threshold: 2, owners: OWNERS_3, external: [external(D, "HW")] });
     txService.isTxServiceEnabled.mockReturnValue(true);
     txService.proposeTransaction.mockRejectedValueOnce(new SafeError("tx_service", "HTTP 503"));
     const res = await transfer("u-a");
@@ -968,12 +1020,12 @@ describe("rejections and owner changes", () => {
       threshold: 2,
       previousThreshold: 2,
     });
-    expect(sync.syncSafe).toHaveBeenCalledWith({ fundId: FUND.id, safeId, force: true });
+    expect(sync.syncSafe).toHaveBeenCalledWith({ fundId: FUND.id, safeId, force: true, source: "app" });
   });
 
   it("owner / threshold summaries carry the on-chain threshold at proposal time", async () => {
     // 2-of-4: three team keys + a hardware wallet, so a removal stays within the rules.
-    seed({ threshold: 2, owners: OWNERS_3, external: [{ address: D, label: "HW" }] });
+    seed({ threshold: 2, owners: OWNERS_3, external: [external(D, "HW")] });
     const E = getAddress("0x5555555555555555555555555555555555555555");
 
     const add = await proposeOwnerChange({
@@ -1161,18 +1213,417 @@ describe("operation rule (DelegateCall)", () => {
     expect(row.status).toBe("PENDING");
   });
 
-  it("a DelegateCall to MultiSendCallOnly is signed and executed like any transaction", async () => {
+  it("a DelegateCall to MultiSendCallOnly passes the operation rule but not a check against another summary", async () => {
     seed({ threshold: 2, owners: OWNERS_3 });
     const res = await transfer("u-a");
     tamper(MULTISEND_CALL_ONLY_BY_CHAIN[100], 1);
-    const signed = await signTransaction({
-      fundId: FUND.id,
-      transactionId: res.transactionId,
-      userId: "u-b",
-    });
+    await expect(
+      signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-b" }),
+    ).rejects.toMatchObject({ code: "tx_mismatch" });
+    expect(db.fundSafeSignature).toHaveLength(1); // the proposer's only
+    expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Checks against the proposal, signer keys, owners and recipients (plan lc2)
+// ---------------------------------------------------------------------------
+
+const E = getAddress("0xe0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0");
+const RELAYER = getAddress("0x7e1a7e1a7e1a7e1a7e1a7e1a7e1a7e1a7e1a7e1a");
+const alertEvents = (event: string) => alerts.notifySafe.mock.calls.filter(([a]) => a.event === event).map(([a]) => a);
+
+// Rewrite a stored row's fields and recompute a consistent hash (the summary stays).
+function rewrite(row: Record<string, unknown>, fields: Record<string, unknown>) {
+  Object.assign(row, fields);
+  row.safeTxHash = safeTxHash({
+    chainId: 100,
+    safeAddress: SAFE,
+    tx: safeTxFromRow(row as Parameters<typeof safeTxFromRow>[0]),
+  });
+  return row;
+}
+
+// The chain's nonce follows the relayer's executions.
+function liveChain(owners: string[], threshold: number) {
+  let nonce = 0;
+  relayer.readSafeState.mockImplementation(async () => ({ deployed: true, owners, threshold, nonce }));
+  relayer.execSafeTransaction.mockImplementation(async () => {
+    nonce++;
+    return { txHash: EXEC_HASH };
+  });
+}
+
+function addMemberPasskey(userId: string, address: string, over: Record<string, unknown> = {}) {
+  db.user.push({ id: userId, name: userId, email: `${userId}@x.test` });
+  db.fundMember.push({ fundId: FUND.id, userId, role: "ADMIN" });
+  db.fundPasskeySigner.push(passkeyRow(userId, address, over));
+}
+
+describe("a row that does not match its proposal (H1)", () => {
+  it("rewritten to swapOwner with a matching hash and the old summary: no signature, no execution, a visible reason", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    liveChain([A, B, C], 2);
+    const res = await transfer("u-a");
+    const row = db.fundSafeTransaction.find((t) => t.id === res.transactionId)!;
+    rewrite(row, { to: SAFE, value: "0", data: swapOwnerData([A, B, C], A, E), operation: 0 });
+
+    await expect(
+      signTransaction({ fundId: FUND.id, transactionId: row.id as string, userId: "u-b" }),
+    ).rejects.toMatchObject({ code: "tx_mismatch" });
+    expect(db.fundSafeSignature.filter((x) => x.transactionId === row.id)).toHaveLength(1); // the proposer's only
+    expect(signer.signSafeTxWithSigner).toHaveBeenCalledTimes(1);
+
+    // Even with a full set of signatures, it is never sent.
+    db.fundSafeSignature.push({ id: "sig-forged", transactionId: row.id, ownerAddress: B, signature: sigFor("1b"), source: "LACAISSE" });
+    const exec = await tryExecute({ fundId: FUND.id, transactionId: row.id as string });
+    expect(exec).toMatchObject({ executed: false, reason: "mismatch" });
+    expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
+    expect(row.status).toBe("PENDING");
+    expect(row.errorMessage).toMatch(/^tx_mismatch: /);
+    expect(alertEvents("executed")).toHaveLength(0);
+  });
+
+  it("a passkey owner cannot sign it either", async () => {
+    seed({ threshold: 2, owners: [OWNERS_3[0]], passkeys: [{ userId: "u-p", address: PA }, { userId: "u-q", address: PB }] });
+    const res = await transfer("u-a");
+    const row = db.fundSafeTransaction[0];
+    rewrite(row, { to: SAFE, data: swapOwnerData([A, PA, PB], A, E) });
+    await expect(
+      signTransactionWithPasskey({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-p", dynamicPart: DYN }),
+    ).rejects.toMatchObject({ code: "tx_mismatch" });
+    expect(relayer.verifyContractSignature).not.toHaveBeenCalled();
+    expect(db.fundSafeSignature).toHaveLength(1);
+  });
+
+  it("does not brick the Safe: it can be rejected, the queue behind it continues, or it can be withdrawn", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    liveChain([A, B, C], 2);
+    const blocked = await transfer("u-a");
+    const row = db.fundSafeTransaction.find((t) => t.id === blocked.transactionId)!;
+    rewrite(row, { data: erc20TransferData(E, BigInt(12_500_000)) }); // another recipient
+    const behind = await transfer("u-b", "3");
+    expect(db.fundSafeTransaction.find((t) => t.id === behind.transactionId)!.nonce).toBe(1);
+
+    const rejection = await proposeRejection({ fund: FUND, safeId, userId: "u-a", transactionId: blocked.transactionId });
+    expect(db.fundSafeTransaction.find((t) => t.id === rejection.transactionId)!.nonce).toBe(0);
+    const signed = await signTransaction({ fundId: FUND.id, transactionId: rejection.transactionId, userId: "u-c" });
     expect(signed.executed).toBe(true);
-    const exec = relayer.execSafeTransaction.mock.calls[0][0];
-    expect(exec.tx.operation).toBe(1);
-    expect(exec.tx.to).toBe(MULTISEND_CALL_ONLY_BY_CHAIN[100]);
+    expect(row.status).toBe("SUPERSEDED");
+    // The transfer at nonce 1 now runs on its second signature.
+    const next = await signTransaction({ fundId: FUND.id, transactionId: behind.transactionId, userId: "u-c" });
+    expect(next.executed).toBe(true);
+    expect(relayer.execSafeTransaction).toHaveBeenCalledTimes(2);
+    expect(relayer.execSafeTransaction.mock.calls[1][0].tx.to).toBe(TOKEN);
+
+    // Withdrawing a blocked row works too.
+    const other = await transfer("u-a", "4");
+    rewrite(db.fundSafeTransaction.find((t) => t.id === other.transactionId)!, { data: erc20TransferData(E, BigInt(1)) });
+    await expect(
+      withdrawProposal({ fundId: FUND.id, safeId, transactionId: other.transactionId, userId: "u-a", isFundOwner: false }),
+    ).resolves.toBeTruthy();
+    expect(db.fundSafeTransaction.some((t) => t.id === other.transactionId)).toBe(false);
+  });
+
+  it("is checked again after the EXECUTING claim, on the fields then sent", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    const res = await transfer("u-a");
+    const row = db.fundSafeTransaction[0];
+    db.fundSafeSignature.push({ id: "sig-b", transactionId: row.id, ownerAddress: B, signature: sigFor("1b"), source: "LACAISSE" });
+    // The row changes between the readiness read and the send.
+    relayer.readSafeState.mockImplementation(async () => {
+      rewrite(row, { data: erc20TransferData(E, BigInt(12_500_000)) });
+      return { deployed: true, owners: [A, B, C], threshold: 2, nonce: 0 };
+    });
+    const exec = await tryExecute({ fundId: FUND.id, transactionId: res.transactionId });
+    expect(exec.reason).toBe("mismatch");
+    expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
+    expect(row.status).toBe("PENDING");
+  });
+
+  it("refuses to create a proposal whose fields do not decode to its summary", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    // On chain the fund token has 18 decimals, not the 6 the fund row caches.
+    context.txContextFor.mockResolvedValue({ tokens: [{ key: "fund", address: TOKEN, symbol: "CAISSE", decimals: 18 }], orders: [] });
+    await expect(transfer("u-a")).rejects.toMatchObject({ code: "tx_mismatch" });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+    expect(signer.signSafeTxWithSigner).not.toHaveBeenCalled();
+    expect(alertEvents("proposed")).toHaveLength(0);
+  });
+
+  it("never executes when the check cannot run (RPC down): stays PENDING, no key in the stored text", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    const res = await transfer("u-a");
+    const row = db.fundSafeTransaction[0];
+    context.txContextFor.mockRejectedValue(
+      new SafeError("relayer_failed", "Decimals read failed: https://gnosis-mainnet.g.alchemy.com/v2/SECRETKEY123 timed out"),
+    );
+    await expect(
+      signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-b" }),
+    ).rejects.toMatchObject({ code: "relayer_failed" });
+    expect(db.fundSafeSignature).toHaveLength(1);
+    db.fundSafeSignature.push({ id: "sig-b", transactionId: row.id, ownerAddress: B, signature: sigFor("1b"), source: "LACAISSE" });
+    const exec = await tryExecute({ fundId: FUND.id, transactionId: res.transactionId });
+    expect(exec.reason).toBe("unavailable");
+    expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
+    expect(row.status).toBe("PENDING");
+    expect(row.errorMessage).toMatch(/^check_unavailable: /);
+    expect(row.errorMessage).not.toContain("SECRETKEY123");
+  });
+
+  it("reads the Safe's wiring live before sending and stops on drift", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    const res = await transfer("u-a");
+    relayer.describeSafeConfigDrift.mockReturnValue("guard set");
+    const exec = await signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-b" });
+    expect(exec.executed).toBe(false);
+    expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
+    expect(db.fundSafe[0].configWarning).toBe("guard set");
+    expect(db.fundSafeTransaction[0].status).toBe("PENDING");
+    expect(alertEvents("config_drift")).toEqual([expect.objectContaining({ warning: "guard set" })]);
+  });
+});
+
+describe("signer keys (H2)", () => {
+  const FOREIGN = { publicKeyX: PK_X.b }; // a key whose derived address is PB, on a row that says PA
+
+  it("createSafe refuses a member whose key row names a foreign address: nothing created or deployed", async () => {
+    addMemberPasskey("u-a", PA, FOREIGN);
+    addMemberPasskey("u-c", PC);
+    await expect(
+      createSafe({
+        fund: FUND,
+        userId: "u-a",
+        input: { name: "R", memberUserIds: ["u-a", "u-c"], externalOwners: [external(D, "HW")], threshold: 2 },
+      }),
+    ).rejects.toMatchObject({ code: "signer_mismatch" });
+    expect(db.fundSafe).toHaveLength(0);
+    expect(relayer.deploySafe).not.toHaveBeenCalled();
+    expect(relayer.deployPasskeySigner).not.toHaveBeenCalled();
+  });
+
+  it("an owner change refuses it: no proposal", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    addMemberPasskey("u-d", PA, FOREIGN);
+    await expect(
+      proposeOwnerChange({
+        fund: FUND,
+        safeId,
+        userId: "u-a",
+        input: { safeId, change: { kind: "ADD_OWNER", memberUserId: "u-d", threshold: 2 } },
+      }),
+    ).rejects.toMatchObject({ code: "signer_mismatch" });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+  });
+
+  it("signing refuses a listed key whose row does not match its address", async () => {
+    seed({ threshold: 2, owners: [OWNERS_3[0]], passkeys: [{ userId: "u-p", address: PA }, { userId: "u-q", address: PB }] });
+    const res = await transfer("u-a");
+    db.fundPasskeySigner.find((p) => p.id === "pk-u-p")!.publicKeyX = PK_X.c;
+    await expect(
+      signTransactionWithPasskey({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-p", dynamicPart: DYN }),
+    ).rejects.toMatchObject({ code: "signer_mismatch" });
+    expect(db.fundSafeSignature).toHaveLength(1);
+  });
+
+  async function failedSafe() {
+    addMemberPasskey("u-a", PA);
+    addMemberPasskey("u-b", PB);
+    relayer.deploySafe.mockRejectedValueOnce(new SafeError("relayer_failed", "boom"));
+    await expect(
+      createSafe({
+        fund: FUND,
+        userId: "u-a",
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(D, "HW")], threshold: 2 },
+      }),
+    ).rejects.toMatchObject({ code: "relayer_failed" });
+    const safe = db.fundSafe[0];
+    expect(safe.status).toBe("FAILED");
+    return safe;
+  }
+
+  it("a retry refuses a key row that no longer matches: no deployment, still FAILED", async () => {
+    const safe = await failedSafe();
+    db.fundPasskeySigner.find((p) => p.id === "pk-u-b")!.publicKeyX = PK_X.c;
+    await expect(retrySafeDeployment({ fundId: FUND.id, safeId: safe.id as string })).rejects.toMatchObject({
+      code: "signer_mismatch",
+    });
+    expect(relayer.deploySafe).toHaveBeenCalledTimes(1);
+    expect(safe.status).toBe("FAILED");
+  });
+
+  it("a retry refuses when an owner's key was replaced since setup: create a new Safe", async () => {
+    const safe = await failedSafe();
+    db.fundPasskeySigner.find((p) => p.id === "pk-u-b")!.replacedAt = new Date();
+    db.fundPasskeySigner.push(passkeyRow("u-b", PC, { id: "pk-u-b-2" }));
+    await expect(retrySafeDeployment({ fundId: FUND.id, safeId: safe.id as string })).rejects.toMatchObject({
+      code: "passkey_replaced",
+    });
+    expect(relayer.deploySafe).toHaveBeenCalledTimes(1);
+  });
+
+  it("a retry with unchanged keys deploys the stored owners and activates once they read back", async () => {
+    const safe = await failedSafe();
+    await expect(
+      retrySafeDeployment({ fundId: FUND.id, safeId: safe.id as string, userId: "u-z" }),
+    ).rejects.toMatchObject({ code: "not_owner" });
+    await retrySafeDeployment({ fundId: FUND.id, safeId: safe.id as string, userId: "u-b" });
+    expect(safe.status).toBe("ACTIVE");
+    expect(relayer.deploySafe.mock.calls[1][0].owners).toEqual(relayer.deploySafe.mock.calls[0][0].owners);
+    expect(alertEvents("safe_created")).toHaveLength(1);
+  });
+});
+
+describe("deployment read-back", () => {
+  it("activates only when the chain has the chosen owners and threshold", async () => {
+    addMemberPasskey("u-a", PA);
+    addMemberPasskey("u-b", PB);
+    relayer.deploySafe.mockImplementation(async (d: { owners: string[] }) => {
+      relayer.readSafeState.mockResolvedValue({ deployed: true, owners: d.owners, threshold: 1, nonce: 0 });
+      return { address: SAFE, txHash: EXEC_HASH };
+    });
+    await expect(
+      createSafe({
+        fund: FUND,
+        userId: "u-a",
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(D, "HW")], threshold: 2 },
+      }),
+    ).rejects.toMatchObject({ code: "invalid_state" });
+    expect(db.fundSafe[0].status).toBe("FAILED");
+    expect(db.fundSafe[0].errorMessage).toContain("threshold 1 instead of 2");
+    expect(alertEvents("safe_created")).toHaveLength(0);
+  });
+
+  it("limits Safe creations per fund per day", async () => {
+    addMemberPasskey("u-a", PA);
+    addMemberPasskey("u-b", PB);
+    for (let i = 0; i < MAX_SAFE_CREATIONS_PER_DAY; i++) {
+      db.fundSafe.push({ id: `old-${i}`, fundId: FUND.id, address: `pending:${i}`, status: "FAILED", createdAt: new Date() });
+    }
+    await expect(
+      createSafe({
+        fund: FUND,
+        userId: "u-a",
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(D, "HW")], threshold: 2 },
+      }),
+    ).rejects.toMatchObject({ code: "rate_limited" });
+    expect(relayer.deploySafe).not.toHaveBeenCalled();
+  });
+});
+
+describe("owners and recipients that are refused", () => {
+  const addExternal = (address: string) =>
+    proposeOwnerChange({
+      fund: FUND,
+      safeId,
+      userId: "u-a",
+      input: { safeId, change: { kind: "ADD_OWNER", address, label: "W", threshold: 2 } },
+    });
+
+  it("refuses zero, the Safe, the relayer, a La Caisse Safe and contracts; allows EIP-7702 accounts", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    db.fundSafe.push({ id: "safe-other", fundId: "fund-2", address: E, status: "ACTIVE", chainId: 100 });
+    for (const address of ["0x0000000000000000000000000000000000000000", SAFE, RELAYER, E]) {
+      await expect(addExternal(getAddress(address))).rejects.toMatchObject({ code: "owner_refused" });
+    }
+    chainCode.set(D.toLowerCase(), "0x608060405234801561001057600080fd5b50");
+    await expect(addExternal(D)).rejects.toMatchObject({ code: "owner_refused" });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+    // A delegated EOA (EIP-7702) is a wallet.
+    chainCode.set(D.toLowerCase(), `0xef0100${"ab".repeat(20)}`);
+    await expect(addExternal(D)).resolves.toMatchObject({ transactionId: expect.any(String) });
+  });
+
+  it("does not re-judge existing owners (a contract owner already on the Safe stays usable)", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    chainCode.set(C.toLowerCase(), "0x6080");
+    await expect(
+      proposeOwnerChange({
+        fund: FUND,
+        safeId,
+        userId: "u-a",
+        input: { safeId, change: { kind: "REMOVE_OWNER", address: C, threshold: 1 } },
+      }),
+    ).rejects.toMatchObject({ code: expect.stringMatching(/^rules_/) });
+    await expect(transfer("u-a")).resolves.toBeTruthy();
+  });
+
+  it("createSafe refuses a contract or the relayer as external owner", async () => {
+    addMemberPasskey("u-a", PA);
+    addMemberPasskey("u-b", PB);
+    const create = (address: string) =>
+      createSafe({
+        fund: FUND,
+        userId: "u-a",
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(address, "HW")], threshold: 2 },
+      });
+    await expect(create(RELAYER)).rejects.toMatchObject({ code: "owner_refused" });
+    chainCode.set(D.toLowerCase(), "0x6080");
+    await expect(create(D)).rejects.toMatchObject({ code: "owner_refused" });
+    expect(db.fundSafe).toHaveLength(0);
+  });
+
+  it("refuses the zero address, the Safe and the token as transfer recipient", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    for (const recipient of ["0x0000000000000000000000000000000000000000", SAFE, TOKEN]) {
+      await expect(
+        proposeTokenTransfer({ fund: FUND, safeId, userId: "u-a", input: { safeId, recipient, amount: "1" } }),
+      ).rejects.toMatchObject({ code: "recipient_refused" });
+    }
+    expect(db.fundSafeTransaction).toHaveLength(0);
+  });
+});
+
+describe("holders of external wallets", () => {
+  it("are stored, and a wallet held by a team owner counts as that person", async () => {
+    addMemberPasskey("u-a", PA);
+    addMemberPasskey("u-b", PB);
+    const create = (holder: { userId: string } | { name: string }) =>
+      createSafe({
+        fund: FUND,
+        userId: "u-a",
+        input: {
+          name: "R",
+          memberUserIds: ["u-a", "u-b"],
+          externalOwners: [{ address: D, label: "HW", holder, acknowledged: true }],
+          threshold: 2,
+        },
+      });
+    // u-a's passkey plus a hardware wallet u-a holds: u-a alone meets 2 of 3.
+    await expect(create({ userId: "u-a" })).rejects.toMatchObject({ code: "rules_one_person" });
+    await expect(create({ userId: "u-nobody" })).rejects.toMatchObject({ code: "invalid_state" });
+    await create({ name: "Notary Dupont" });
+    expect(db.fundSafeOwner.find((o) => o.address === D)).toMatchObject({ holderName: "Notary Dupont", holderUserId: null });
+  });
+});
+
+describe("FAILED rows and retries", () => {
+  it("a FAILED row with signatures keeps its nonce; only an owner may retry it", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    const res = await transfer("u-a");
+    db.fundSafeTransaction[0].status = "FAILED";
+    const next = await transfer("u-b", "2");
+    expect(db.fundSafeTransaction.find((t) => t.id === next.transactionId)!.nonce).toBe(1);
+    await expect(
+      retryExecution({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-z" }),
+    ).rejects.toMatchObject({ code: "not_owner" });
+    // It can be rejected.
+    await expect(
+      proposeRejection({ fund: FUND, safeId, userId: "u-c", transactionId: res.transactionId }),
+    ).resolves.toMatchObject({ transactionId: expect.any(String) });
+  });
+});
+
+describe("alerts", () => {
+  it("one per event, after the write: proposed, signed, executed", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    const res = await transfer("u-a");
+    expect(alertEvents("proposed")).toEqual([expect.objectContaining({ transactionId: res.transactionId })]);
+    await signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-b" });
+    expect(alertEvents("signed")).toEqual([expect.objectContaining({ transactionId: res.transactionId, actorUserId: "u-b" })]);
+    expect(alertEvents("executed")).toEqual([expect.objectContaining({ transactionId: res.transactionId })]);
+    await expect(signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-c" })).rejects.toBeTruthy();
+    expect(alertEvents("signed")).toHaveLength(1);
+    expect(alertEvents("executed")).toHaveLength(1);
   });
 });
