@@ -49,6 +49,7 @@ import {
 } from "@/services/safe/activation-actions";
 import type { ActivationPhase, ActivationView } from "@/services/safe/activation-rule";
 
+import { followSigningMoved, SigningHostNote, transactionUrlOf, useSigningLinks } from "../signing-host";
 import { FounderList, TodayList } from "./celo-activation-signers";
 
 // The panel that activates a Gnosis Safe on Celo at the same address. The
@@ -153,6 +154,9 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
   const [failedPasskeyId, setFailedPasskeyId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<"cancel" | "startAgain" | null>(null);
   const [signing, setSigning] = useState<PasskeySign | null>(null); // the dialog is open
+  // While the signing host is on, a passkey approval is signed there
+  // (/t/<activation transaction>), never here.
+  const links = useSigningLinks();
 
   const { phase, safeId, oneClick, sign } = view;
   const busy = pending || stepUp.pending;
@@ -264,6 +268,7 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
   const open = phase === "collecting" || phase === "failed" || phase === "no_gas" || phase === "ready";
   const needsApprovals = !oneClick && view.celoSafeId !== null && view.approvals < view.foundingThreshold;
   const canApprove = open && needsApprovals && sign !== null && me?.state !== "lost";
+  const hostUrl = sign?.mode === "passkey" ? transactionUrlOf(links, sign.transactionId) : null;
 
   const actionButton = (
     name: ActionName,
@@ -293,7 +298,20 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
       () => withStepUp("start", start, oneClick),
     );
   } else if (open && needsApprovals) {
-    if (canApprove) {
+    if (canApprove && hostUrl && sign?.mode === "passkey") {
+      main = (
+        <Button
+          nativeButton={false}
+          size="lg"
+          className={BUTTON_CLASS}
+          render={<a href={hostUrl} />}
+          data-testid="celo-approve-on-host"
+        >
+          <Fingerprint aria-hidden />
+          {sign.replaced ? t("action.tryOldPasskey") : t("action.approve")}
+        </Button>
+      );
+    } else if (canApprove) {
       const passkey = sign?.mode === "passkey";
       main = actionButton(
         "approve",
@@ -311,7 +329,14 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
   let lostButton: ReactNode = null;
   if (me?.state === "lost" && phase !== "active" && phase !== "deploying") {
     lostButton = actionButton("found", t("action.foundPasskey"), RotateCcw, () => setLost(false), "outline");
-  } else if (canApprove && me?.state === "check" && sign?.mode === "passkey" && failedPasskeyId === sign.passkeyId) {
+  } else if (
+    canApprove &&
+    me?.state === "check" &&
+    sign?.mode === "passkey" &&
+    // After a ceremony that failed here; with the signing host on the ceremony
+    // runs there, so an old key gets the offer next to the link.
+    (failedPasskeyId === sign.passkeyId || (hostUrl !== null && sign.replaced))
+  ) {
     lostButton = actionButton("lost", t("action.lostPasskey"), Ban, () => setLost(true), "outline");
   }
 
@@ -409,6 +434,7 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
             {cancelButton}
           </div>
         )}
+        {main && hostUrl && links && <SigningHostNote links={links} kind="sign" />}
 
         <div className="grid gap-4 border-t pt-4 md:grid-cols-2 md:gap-6">
           {/* With unchanged signers nobody has to approve. */}
@@ -456,9 +482,15 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
           shown={shownOf(signing)}
           threshold={view.foundingThreshold}
           labels={labels}
-          prepare={() => prepareActivationSigningAction({ safeId, passkeyId: signing.passkeyId })}
+          prepare={async () => {
+            const res = await prepareActivationSigningAction({ safeId, passkeyId: signing.passkeyId });
+            // A page opened before the signing host was switched on: go there.
+            followSigningMoved(res, links);
+            return res;
+          }}
           submit={async ({ response }) => {
             const res = await approveActivationAction({ safeId, passkeyId: signing.passkeyId, response });
+            followSigningMoved(res, links);
             // The deployment, if any, shows in the next view.
             return "error" in res ? res : { ok: true, executed: false, txHash: null };
           }}

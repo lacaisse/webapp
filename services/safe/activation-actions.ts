@@ -4,10 +4,12 @@
 import { getTranslations } from "next-intl/server";
 
 import { requireFundRole } from "@/services/auth/dal";
+import { signingHost, signingUrl, transactionSigningUrl } from "@/services/host/signing";
 
 import { errorFor, fundExpectedOrigin, requireStepUp, revalidateSafe } from "./action-helpers";
-import type { ActionError, PrepareSigningActionResult } from "./action-types";
+import type { ActionError, PrepareSigningActionResult, SigningMovedError } from "./action-types";
 import {
+  activationTransactionId,
   approveActivationWithPasskey,
   approveActivationWithServerKey,
   cancelActivation,
@@ -27,6 +29,23 @@ import { ActivationSafeSchema, ApproveActivationSchema, SetPasskeyLostSchema } f
 
 type Result = { ok: true } | ActionError;
 
+type T = Awaited<ReturnType<typeof getTranslations>>;
+
+/**
+ * While the signing host is on, a passkey approval happens only there
+ * (`/t/<activation transaction id>`): the two passkey actions answer this
+ * before any other work. The activation core refuses a fund origin too.
+ */
+async function activationSigningMoved(t: T, fundId: string, safeId: unknown): Promise<SigningMovedError | null> {
+  if (!signingHost()) return null;
+  const txId = typeof safeId === "string" && safeId ? await activationTransactionId(fundId, safeId).catch(() => null) : null;
+  return {
+    error: t("fund.safes.errors.signing_moved" as never),
+    code: "signing_moved",
+    signingUrl: (txId ? transactionSigningUrl(txId) : null) ?? signingUrl("/") ?? "",
+  };
+}
+
 // The passkey ceremony goes through the shared signing dialog
 // (components/safe-signing): prepare returns what it decodes and checks, the
 // approval verifies the assertion with the key's own rpId and the fund's own
@@ -40,11 +59,19 @@ export async function prepareActivationSigningAction(input: {
 }): Promise<PrepareSigningActionResult> {
   const t = await getTranslations();
   const { fund, user } = await requireFundRole("ADMIN");
+  const moved = await activationSigningMoved(t, fund.id, input?.safeId);
+  if (moved) return moved;
   const parsed = ActivationSafeSchema.safeParse({ safeId: input?.safeId });
   const passkeyId = typeof input?.passkeyId === "string" ? input.passkeyId : "";
   if (!parsed.success || !passkeyId) return { error: t("fund.safes.errors.not_found" as never) };
   try {
-    const prepared = await prepareActivationSigning({ fundId: fund.id, safeId: parsed.data.safeId, userId: user.id, passkeyId });
+    const prepared = await prepareActivationSigning({
+      fundId: fund.id,
+      safeId: parsed.data.safeId,
+      userId: user.id,
+      passkeyId,
+      expectedOrigin: await fundExpectedOrigin(fund.domain),
+    });
     return { ok: true, ...prepared };
   } catch (e) {
     return { error: errorFor(t, e, "prepare Celo activation signing") };
@@ -73,9 +100,11 @@ export async function approveActivationAction(input: {
   safeId: string;
   passkeyId: string;
   response: unknown;
-}): Promise<Result> {
+}): Promise<Result | SigningMovedError> {
   const t = await getTranslations();
   const { fund, user } = await requireFundRole("ADMIN");
+  const moved = await activationSigningMoved(t, fund.id, input?.safeId);
+  if (moved) return moved;
   const parsed = ApproveActivationSchema.safeParse(input);
   if (!parsed.success) return { error: t("fund.safes.errors.invalid_signature" as never) };
   try {

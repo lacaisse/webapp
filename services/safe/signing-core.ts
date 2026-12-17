@@ -19,9 +19,16 @@ import "server-only";
 // not fit the place is refused with `signing_key_elsewhere`
 // (passkey-rp.ts::signingKeyPlace).
 //
+// A Celo activation approval (the nonce-0 MATCH_OWNERS of an ACTIVATING Celo
+// row, which load() refuses as not active) is signed on the signing host
+// through activation.ts (prepareActivationSigningOnHost /
+// approveActivationOnHost): membership, founder passkey, key place and the
+// activation's own checks, with the same expected origin.
+//
 // The signing host's key page uses the registration functions at the end:
 // they take the fund explicitly and check the membership themselves.
 
+import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { getAddress } from "viem";
 
 import { hasMinFundRole } from "@/services/auth/roles";
@@ -50,7 +57,13 @@ import {
   signTransactionWithPasskey,
 } from "@/services/safe/proposals";
 import { requireSafeAddressNotDiffering } from "@/services/safe/address-seal";
+import { appDomain, onSigningHost, requireKeyPlace } from "@/services/safe/key-place";
 import { getPairs } from "@/services/safe/paired";
+import {
+  activationOfTransaction,
+  approveActivationOnHost,
+  prepareActivationSigningOnHost,
+} from "@/services/safe/activation";
 import { FinishPasskeyRegistrationSchema, PasskeyAssertionResponseSchema } from "@/services/safe/schemas";
 import { SafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
 import { checkSafeTx } from "@/services/safe/verify/check";
@@ -87,31 +100,6 @@ export function signingHostOrigin(): string | null {
 /** The Safe's page on the fund's own host (the way back from the signing host). */
 export function fundSafeUrl(fundDomain: string, safeId: string): string {
   return `${getFundUrl(fundDomain)}/accounts/safes/${encodeURIComponent(safeId)}`;
-}
-
-/** Where the caller serves, as passkey-rp.ts::signingKeyPlace needs it. */
-function onSigningHost(expectedOrigin: string): boolean {
-  const origin = signingOrigin();
-  return !!origin && expectedOrigin === origin;
-}
-
-/** Refuse a key that may not be used at the caller's place (see the header). */
-function requireKeyPlace(rowRpId: string | null, fundHost: string, expectedOrigin: string): void {
-  const place = signingKeyPlace({
-    rowRpId,
-    appDomain: appDomain(),
-    fundHost,
-    signingHost: signingHost(),
-    onSigningHost: onSigningHost(expectedOrigin),
-  });
-  if (place === "signing_moved") throw new SafeError("signing_moved", "Signing happens on the signing host");
-  if (place === "elsewhere") {
-    throw new SafeError("signing_key_elsewhere", "This signing key cannot be used at this address");
-  }
-}
-
-function appDomain(): string {
-  return process.env.APP_DOMAIN ?? "localhost";
 }
 
 /** The row's fields as a RawSafeTx; null when a field cannot be one. */
@@ -312,6 +300,10 @@ export async function prepareSigning(a: {
   expectedOrigin: string;
   fundId?: string;
 }): Promise<SignableTx> {
+  // A Celo activation approval (signing host only): its own checks, same rules.
+  if (onSigningHost(a.expectedOrigin) && (await activationOfTransaction(a.transactionId))) {
+    return prepareActivationSigningOnHost(a);
+  }
   const t = await load(a);
   return {
     transactionId: t.transactionId,
@@ -344,6 +336,18 @@ export async function submitSignature(a: {
 }): Promise<{ executed: boolean; txHash: Hex | null; backUrl: string; next: NextPairSide | null }> {
   const parsed = PasskeyAssertionResponseSchema.safeParse(a.response);
   if (!parsed.success) throw new SafeError("invalid_signature", "Malformed passkey assertion");
+
+  if (onSigningHost(a.expectedOrigin) && (await activationOfTransaction(a.transactionId))) {
+    const res = await approveActivationOnHost({
+      userId: a.userId,
+      transactionId: a.transactionId,
+      response: parsed.data as unknown as AuthenticationResponseJSON,
+      expectedOrigin: a.expectedOrigin,
+    });
+    // Enough approvals deployed it (or it is being sent): as from the panel.
+    const executed = res.deploy?.outcome === "active" || res.deploy?.outcome === "deploying";
+    return { executed, txHash: null, backUrl: res.backUrl, next: null };
+  }
 
   const tx = await load(a);
   if (parsed.data.id !== tx.row.credentialId || parsed.data.rawId !== tx.row.credentialId) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The actions take the fund from the session (never from input), ask for a
 // step-up where it is due, and validate input before anything runs.
@@ -22,6 +22,7 @@ vi.mock("@/services/auth/dal", () => ({
 vi.mock("./proposals", () => ({ actingOwnerKind: vi.fn() }));
 const service = vi.hoisted(() => ({
   startActivation: vi.fn(async () => ({})),
+  activationTransactionId: vi.fn(async () => "act1"),
   approveActivationWithPasskey: vi.fn(async () => ({})),
   prepareActivationSigning: vi.fn(async () => ({ transactionId: "t1" })),
   approveActivationWithServerKey: vi.fn(async () => ({})),
@@ -68,7 +69,7 @@ describe("activation actions", () => {
 
   it("prepare for the signing dialog: fund and user from the session, no step-up", async () => {
     expect(await prepareActivationSigningAction({ safeId: "g1", passkeyId: "pk1" })).toEqual({ ok: true, transactionId: "t1" });
-    expect(service.prepareActivationSigning).toHaveBeenCalledWith({ fundId: "fund-1", safeId: "g1", userId: "u1", passkeyId: "pk1" });
+    expect(service.prepareActivationSigning).toHaveBeenCalledWith({ fundId: "fund-1", safeId: "g1", userId: "u1", passkeyId: "pk1", expectedOrigin: "http://acme.example.test" });
     expect(await prepareActivationSigningAction({ safeId: "g1", passkeyId: "" })).toEqual({ error: "fund.safes.errors.not_found" });
   });
 
@@ -108,5 +109,37 @@ describe("activation actions", () => {
     expect(await cancelActivationAction({ safeId: "elsewhere" })).toEqual({ error: "fund.safes.errors.not_found" });
     expect(await setPasskeyLostAction({ passkeyId: "pk1", lost: true })).toEqual({ ok: true });
     expect(service.setPasskeyLost).toHaveBeenCalledWith({ fundId: "fund-1", userId: "u1", passkeyId: "pk1", lost: true });
+  });
+
+  describe("signing host on (SIGNING_HOST)", () => {
+    beforeEach(() => {
+      vi.stubEnv("APP_DOMAIN", "example.test");
+      vi.stubEnv("SIGNING_HOST", "sign.example.test");
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("the two passkey actions answer signing_moved to /t/<activation tx> before any other work", async () => {
+      const moved = { error: "fund.safes.errors.signing_moved", code: "signing_moved", signingUrl: "http://sign.example.test:3000/t/act1" };
+      expect(await prepareActivationSigningAction({ safeId: "g1", passkeyId: "pk1" })).toEqual(moved);
+      expect(await approveActivationAction({ safeId: "g1", passkeyId: "pk1", response })).toEqual(moved);
+      expect(service.activationTransactionId).toHaveBeenCalledWith("fund-1", "g1");
+      expect(service.prepareActivationSigning).not.toHaveBeenCalled();
+      expect(service.approveActivationWithPasskey).not.toHaveBeenCalled();
+    });
+
+    it("without an activation transaction the answer still moves (to the host's root)", async () => {
+      service.activationTransactionId.mockResolvedValueOnce(null as never);
+      expect(await approveActivationAction({ safeId: "g1", passkeyId: "pk1", response })).toMatchObject({
+        code: "signing_moved",
+        signingUrl: "http://sign.example.test:3000/",
+      });
+      expect(service.approveActivationWithPasskey).not.toHaveBeenCalled();
+    });
+
+    it("the server-key approval, start and the lost mark stay on the fund page", async () => {
+      recent.ok = true;
+      expect(await approveActivationWithServerKeyAction({ safeId: "g1" })).toEqual({ ok: true });
+      expect(await setPasskeyLostAction({ passkeyId: "pk1", lost: true })).toEqual({ ok: true });
+    });
   });
 });

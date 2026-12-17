@@ -21,7 +21,11 @@ vi.mock("@/components/safe-signing/lazy", () => ({
 }));
 vi.mock("@/services/safe/admin-actions", () => ({}));
 vi.mock("@/services/safe/passkey-actions", () => ({}));
+vi.mock("@/services/safe/activation-actions", () => ({}));
 
+import type { ActivationView } from "@/services/safe/activation-rule";
+
+import { CeloActivation } from "./[id]/celo-activation";
 import { PairSign, type PairSignSide } from "./[id]/pair-sign";
 import { SignTxHost, useProposeAndSign, type ProposalOutcome } from "./passkey-hooks";
 import { SigningLinksProvider, type SigningLinks } from "./signing-host";
@@ -137,5 +141,63 @@ describe("proposing a pair", () => {
     vi.stubGlobal("window", { location: { assign } });
     expect((await finishWith(false, pairRes)).paired).toBe(true);
     expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe("Celo activation approval", () => {
+  const P1 = "0x1111111111111111111111111111111111111111";
+  const view = (replaced = false): ActivationView =>
+    ({
+      phase: "collecting",
+      safeId: "g1",
+      celoSafeId: "c1",
+      oneClick: false,
+      founders: [
+        { address: P1, label: "Ann", state: replaced ? "check" : "ready", isMe: true },
+        { address: "0x2222222222222222222222222222222222222222", label: "Bob", state: "ready", isMe: false },
+      ],
+      foundingThreshold: 2,
+      approvals: 0,
+      today: [],
+      threshold: 2,
+      blockReason: null,
+      sign: {
+        mode: "passkey",
+        transactionId: "act1",
+        raw: { chainId: 42220, safeAddress: P1, to: P1, value: "0", data: "0x", operation: 1, nonce: 0 },
+        safeTxHash: "0x1",
+        summary: null,
+        passkeyId: "pk1",
+        handle: { credentialId: "c", transports: [], address: P1, rpId: "example.org" },
+        replaced,
+      },
+      error: null,
+    }) as unknown as ActivationView;
+
+  it("host on: Approve is a link to the activation's signing page, with the note", () => {
+    const html = page(<CeloActivation view={view()} hasPasskey />, true);
+    expect(html).toContain('href="https://sign.example.org/t/act1"');
+    expect(html).toContain('data-testid="celo-approve-on-host"');
+    expect(html).toContain("You sign on sign.example.org");
+    expect(html).not.toContain("local-sign-dialog");
+    // a key that answered nothing yet is not offered as lost
+    expect(html).not.toContain(en.fund.safes.celo.action.lostPasskey);
+  });
+
+  it("host on: an old (replaced) key gets the link and the lost-key offer next to it", () => {
+    const html = page(<CeloActivation view={view(true)} hasPasskey />, true);
+    expect(html).toContain('href="https://sign.example.org/t/act1"');
+    expect(html).toContain(en.fund.safes.celo.action.tryOldPasskey);
+    expect(html).toContain(en.fund.safes.celo.action.lostPasskey);
+  });
+
+  it("host off: the panel's own button, no link, no early lost offer", () => {
+    for (const replaced of [false, true]) {
+      const html = page(<CeloActivation view={view(replaced)} hasPasskey />, false);
+      expect(html).not.toContain("sign.example.org");
+      expect(html).not.toContain("celo-approve-on-host");
+      expect(html).not.toContain(en.fund.safes.celo.action.lostPasskey);
+      expect(html).toContain(replaced ? en.fund.safes.celo.action.tryOldPasskey : en.fund.safes.celo.action.approve);
+    }
   });
 });

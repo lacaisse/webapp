@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   decodeFunctionData,
   encodeAbiParameters,
@@ -839,7 +839,7 @@ describe("collecting approvals", () => {
 
   it("signed = shown: prepare hands the dialog what it decodes and checks, as the server does", async () => {
     await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
-    const prepared = await prepareActivationSigning({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1" });
+    const prepared = await prepareActivationSigning({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1", expectedOrigin: "https://x" });
     expect(prepared).toMatchObject({
       transactionId: activationTx()!.id,
       kind: "MATCH_OWNERS",
@@ -855,9 +855,14 @@ describe("collecting approvals", () => {
     // a tampered copy (another added owner) is blocked in the browser
     const evil = { ...prepared.summary, added: [...(prepared.summary as { added: unknown[] }).added, { address: P4, label: null }] };
     expect(decideSigning({ prepared, shown: { ...shown, summary: evil as never } })).toMatchObject({ ok: false, reason: "check" });
-    // a key's own rpId wins
+    // a key's own rpId is the one used, where it fits the place (signing-core's rule)
+    db.fundPasskeySigner.find((p) => p.id === "pk1")!.rpId = "acme.example.test";
+    expect((await prepareActivationSigning({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1", expectedOrigin: "https://x" })).key.rpId).toBe("acme.example.test");
+    // a key of another rpID cannot be used at this place
     db.fundPasskeySigner.find((p) => p.id === "pk1")!.rpId = "keys.example.test";
-    expect((await prepareActivationSigning({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1" })).key.rpId).toBe("keys.example.test");
+    await expect(
+      prepareActivationSigning({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1", expectedOrigin: "https://x" }),
+    ).rejects.toMatchObject({ code: "signing_key_elsewhere" });
   });
 
   it("signed = shown: a stored summary that does not match the transaction is refused on the server", async () => {
@@ -873,7 +878,7 @@ describe("collecting approvals", () => {
     ]) {
       tx.summary = summary;
       await expect(approve("u1", "pk1")).rejects.toMatchObject({ code: "tx_mismatch" });
-      await expect(prepareActivationSigning({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1" })).rejects.toMatchObject({ code: "tx_mismatch" });
+      await expect(prepareActivationSigning({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1", expectedOrigin: "https://x" })).rejects.toMatchObject({ code: "tx_mismatch" });
     }
     expect(db.fundSafeSignature).toHaveLength(0);
     tx.summary = good;
@@ -1649,5 +1654,132 @@ describe("approvals again after a failed send", () => {
     expect((await approve("u2", "pk2")).deploy).toEqual({ outcome: "active" });
     expect(chain.sends).toHaveLength(2);
     expect(activationTx()).toMatchObject({ status: "EXECUTED" });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The signing host (SIGNING_HOST): `/t/<activation tx>` goes through the
+// signing core, which hands the activation to activation.ts with the signing
+// origin. Same founder key as the panel, same checks, deploys the same way.
+describe("approval on the signing host", () => {
+  const SIGN = "http://sign.example.test:3000"; // signingOrigin() outside production
+  const FUND_ORIGIN = "http://acme.example.test:3000";
+  const hostResponse = (passkeyId: string) => ({
+    id: `cred-${passkeyId}`, rawId: `cred-${passkeyId}`, type: "public-key",
+    response: { clientDataJSON: "abc", authenticatorData: "abc", signature: "abc" },
+  });
+  let core: typeof import("./signing-core");
+  let verify: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    process.env.APP_DOMAIN = "example.test";
+    process.env.SIGNING_HOST = "sign.example.test";
+    seedChanged();
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    core = await import("./signing-core");
+    verify = (await import("./passkey-signers")).verifyPasskeySignerAssertion as unknown as ReturnType<typeof vi.fn>;
+    verify.mockClear();
+  });
+  // Set and restored by hand: vi.unstubAllEnvs would also drop the file's APP_CRED_KEY.
+  const saved = { APP_DOMAIN: process.env.APP_DOMAIN, SIGNING_HOST: process.env.SIGNING_HOST };
+  afterEach(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  it("prepare: the activation as the panel would sign it, the founder's key, the way back to the Celo view", async () => {
+    const txId = String(activationTx()!.id);
+    const s = await core.prepareSigning({ userId: "u1", transactionId: txId, expectedOrigin: SIGN });
+    expect(s).toMatchObject({
+      transactionId: txId,
+      kind: "MATCH_OWNERS",
+      raw: { chainId: 42220, nonce: 0 },
+      key: { credentialId: "cred-pk1", address: P1, rpId: "example.test" }, // an old key (no rpId): the apex
+      fundId: FUND,
+      safeId: celoRow()!.id,
+      backUrl: "http://acme.example.test:3000/accounts/safes/g1?chain=celo",
+    });
+    expect((await view("u1")).sign).toMatchObject({ mode: "passkey", passkeyId: "pk1", transactionId: txId });
+  });
+
+  it("two founders approve there: stored with the signing origin, deployed at the threshold", async () => {
+    const txId = String(activationTx()!.id);
+    const first = await core.submitSignature({ userId: "u1", transactionId: txId, response: hostResponse("pk1"), expectedOrigin: SIGN });
+    expect(first).toEqual({ executed: false, txHash: null, backUrl: "http://acme.example.test:3000/accounts/safes/g1?chain=celo", next: null });
+    expect(verify.mock.calls[0][0]).toMatchObject({ expectedOrigin: SIGN, rpID: "example.test", chainId: 42220 });
+    expect(db.fundSafeSignature).toMatchObject([{ ownerAddress: P1, passkeyId: "pk1", userId: "u1" }]);
+    // the same founder again: nothing left to sign
+    await expect(core.prepareSigning({ userId: "u1", transactionId: txId, expectedOrigin: SIGN })).rejects.toMatchObject({ code: "already_signed" });
+    const second = await core.submitSignature({ userId: "u2", transactionId: txId, response: hostResponse("pk2"), expectedOrigin: SIGN });
+    expect(second.executed).toBe(true);
+    expect(celoRow()!.status).toBe("ACTIVE");
+    expect(chain.sends).toHaveLength(1);
+  });
+
+  it("refused: a fund origin while the host is on, from the panel's own functions too", async () => {
+    await expect(approve("u1", "pk1")).rejects.toMatchObject({ code: "signing_moved" });
+    await expect(
+      approveActivationWithPasskey({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1", response: hostResponse("pk1") as never, expectedOrigin: FUND_ORIGIN }),
+    ).rejects.toMatchObject({ code: "signing_moved" });
+    await expect(
+      prepareActivationSigning({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1", expectedOrigin: FUND_ORIGIN }),
+    ).rejects.toMatchObject({ code: "signing_moved" });
+    expect(db.fundSafeSignature).toHaveLength(0);
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it("refused: a key whose rpID the signing host cannot use", async () => {
+    db.fundPasskeySigner.find((p) => p.id === "pk1")!.rpId = "other.example.test";
+    const txId = String(activationTx()!.id);
+    await expect(core.prepareSigning({ userId: "u1", transactionId: txId, expectedOrigin: SIGN })).rejects.toMatchObject({ code: "signing_key_elsewhere" });
+    await expect(
+      core.submitSignature({ userId: "u1", transactionId: txId, response: hostResponse("pk1"), expectedOrigin: SIGN }),
+    ).rejects.toMatchObject({ code: "signing_key_elsewhere" });
+    expect(db.fundSafeSignature).toHaveLength(0);
+    // a key registered on the signing host itself is fine
+    db.fundPasskeySigner.find((p) => p.id === "pk1")!.rpId = "sign.example.test";
+    expect((await core.prepareSigning({ userId: "u1", transactionId: txId, expectedOrigin: SIGN })).key.rpId).toBe("sign.example.test");
+  });
+
+  it("refused: not staff of the fund (same answer as a missing transaction), or no founder passkey", async () => {
+    const txId = String(activationTx()!.id);
+    db.fundMember.find((m) => m.userId === "u2")!.role = "VIEWER";
+    for (const userId of ["u2", "nobody"]) {
+      await expect(core.prepareSigning({ userId, transactionId: txId, expectedOrigin: SIGN })).rejects.toMatchObject({ code: "not_found" });
+      await expect(
+        core.submitSignature({ userId, transactionId: txId, response: hostResponse("pk2"), expectedOrigin: SIGN }),
+      ).rejects.toMatchObject({ code: "not_found" });
+    }
+    // u3's key (P3) is not a founder; u4 founds with a server key, which cannot sign here
+    for (const userId of ["u3", "u4"]) {
+      await expect(core.prepareSigning({ userId, transactionId: txId, expectedOrigin: SIGN })).rejects.toMatchObject({ code: "passkey_missing" });
+    }
+    // another user's credential is not theirs to send
+    await expect(
+      core.submitSignature({ userId: "u1", transactionId: txId, response: hostResponse("pk2"), expectedOrigin: SIGN }),
+    ).rejects.toMatchObject({ code: "invalid_signature" });
+    expect(db.fundSafeSignature).toHaveLength(0);
+  });
+
+  it("a replaced founder key is still offered and still approves", async () => {
+    db.fundPasskeySigner.find((p) => p.id === "pk1")!.replacedAt = new Date();
+    const txId = String(activationTx()!.id);
+    expect((await view("u1")).sign).toMatchObject({ passkeyId: "pk1", replaced: true });
+    expect((await core.prepareSigning({ userId: "u1", transactionId: txId, expectedOrigin: SIGN })).key.credentialId).toBe("cred-pk1");
+    await core.submitSignature({ userId: "u1", transactionId: txId, response: hostResponse("pk1"), expectedOrigin: SIGN });
+    expect(db.fundSafeSignature).toHaveLength(1);
+  });
+
+  it("host off: the activation is not a signing-core transaction (the panel signs it)", async () => {
+    delete process.env.SIGNING_HOST;
+    const txId = String(activationTx()!.id);
+    // load() is reached and refuses the ACTIVATING Safe
+    await expect(core.prepareSigning({ userId: "u1", transactionId: txId, expectedOrigin: FUND_ORIGIN })).rejects.toBeTruthy();
+    expect(db.fundSafeSignature).toHaveLength(0);
+    // and the panel's own approval works as before
+    await approveActivationWithPasskey({ fundId: FUND, safeId: "g1", userId: "u1", passkeyId: "pk1", response: hostResponse("pk1") as never, expectedOrigin: FUND_ORIGIN });
+    expect(db.fundSafeSignature).toHaveLength(1);
   });
 });

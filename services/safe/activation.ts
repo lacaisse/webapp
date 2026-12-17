@@ -38,9 +38,11 @@ import {
   type HistoryVerdict,
   type SignerKey,
 } from "@/services/safe/activation-relayer";
+import { hasMinFundRole } from "@/services/auth/roles";
 import { getFundUrl, toRoutableFundHost } from "@/services/fund/host";
 import { notifySafe } from "@/services/safe/alerts";
 import { CELO_CHAIN_ID, GNOSIS_CHAIN_ID } from "@/services/safe/config";
+import { appDomain, requireKeyPlace } from "@/services/safe/key-place";
 import { passkeyRowRpId } from "@/services/safe/passkey-rp";
 import { contractSignature, encodeWebAuthnSignature, parseContractSignature } from "@/services/safe/passkey-signature";
 import {
@@ -582,6 +584,19 @@ function founderInfos(dir: OwnerDirectory, founding: OwnerSet, approved: Set<str
 
 const ABLE: FounderState[] = ["approved", "ready", "check"];
 
+/**
+ * The founder entry this user approves with, by the one rule the panel and
+ * the signing host share: their own founders that may still approve (ready,
+ * to check, or marked lost), a ready passkey first, else any of their
+ * passkeys (a replaced one included); else their server-held key.
+ */
+function approvingFounderOf(founders: FounderInfo[], userId: string): { passkey: FounderInfo | null; server: FounderInfo | null } {
+  const mine = founders.filter((f) => f.userId === userId && (f.state === "ready" || f.state === "check" || f.state === "lost"));
+  const passkey = mine.find((f) => f.passkey && f.state === "ready") ?? mine.find((f) => f.passkey) ?? null;
+  const server = mine.find((f) => f.kind === "MEMBER") ?? null;
+  return { passkey, server };
+}
+
 /** Today's owners: their passkey keys (to create on Celo) and those that would be missing there. */
 async function todayOwners(dir: OwnerDirectory, today: OwnerSet) {
   const keys: SignerKey[] = [];
@@ -915,11 +930,18 @@ export async function approveActivationWithPasskey(a: {
   userId: string;
   passkeyId: string;
   response: AuthenticationResponseJSON;
-  /** From the fund host the proxy validated (fundExpectedOrigin), never the Origin header. */
+  /**
+   * The origin the caller serves, from configuration: the fund host the proxy
+   * validated (fundExpectedOrigin) or the signing origin; never the Origin header.
+   */
   expectedOrigin: string;
 }): Promise<{ deploy: DeployOutcome | null }> {
   const { primary, row, tx, founding } = await loadCollecting(a.fundId, a.safeId);
   const passkey = await findApprovingPasskey({ fundId: a.fundId, userId: a.userId, passkeyId: a.passkeyId, founding });
+  const fundDomain = await fundDomainOf(a.fundId);
+  // The signing host's rule (key-place.ts): a fund page while it is on is
+  // refused, and a key whose rpID does not fit the place.
+  requireKeyPlace(passkey.rpId, toRoutableFundHost(fundDomain, appDomain()), a.expectedOrigin);
   if (a.response.id !== passkey.credentialId || a.response.rawId !== passkey.credentialId) {
     throw new SafeError("invalid_signature", "The assertion was made with another key");
   }
@@ -936,7 +958,7 @@ export async function approveActivationWithPasskey(a: {
       safeTxHash: tx.safeTxHash as Hex,
       response: a.response,
       expectedOrigin: a.expectedOrigin,
-      rpID: keyRpId(passkey, await fundDomainOf(a.fundId)),
+      rpID: keyRpId(passkey, fundDomain),
     });
     const valid = await verifyPasskeySignatureForSigner({
       chainId: CELO_CHAIN_ID,
@@ -976,9 +998,13 @@ export async function prepareActivationSigning(a: {
   safeId: string;
   userId: string;
   passkeyId: string;
+  /** As for approveActivationWithPasskey: where the ceremony will run. */
+  expectedOrigin: string;
 }): Promise<SignableTx> {
   const { primary, row, tx, founding } = await loadCollecting(a.fundId, a.safeId);
   const passkey = await findApprovingPasskey({ fundId: a.fundId, userId: a.userId, passkeyId: a.passkeyId, founding });
+  const fundDomain = await fundDomainOf(a.fundId);
+  requireKeyPlace(passkey.rpId, toRoutableFundHost(fundDomain, appDomain()), a.expectedOrigin);
   if ((await approvedOwners(tx.id)).some((s) => sameAddress(s.ownerAddress, passkey.address))) {
     throw new SafeError("already_signed", "Already approved");
   }
@@ -988,7 +1014,6 @@ export async function prepareActivationSigning(a: {
     await noteStale(row.id, e);
     throw e;
   }
-  const fundDomain = await fundDomainOf(a.fundId);
   return {
     transactionId: tx.id,
     raw: activationRaw(primary, tx),
@@ -1007,8 +1032,7 @@ export async function prepareActivationSigning(a: {
     fundDomain,
     fundId: a.fundId,
     safeId: row.id,
-    // An ACTIVATING row has no page of its own: the Gnosis page's Celo view.
-    backUrl: `${getFundUrl(fundDomain)}/accounts/safes/${encodeURIComponent(primary.id)}?chain=celo`,
+    backUrl: activationBackUrl(fundDomain, primary.id),
   };
 }
 
@@ -1966,9 +1990,7 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
 
   let sign: ActivationView["sign"] = null;
   if (row?.status === "ACTIVATING" && tx?.status === "PENDING" && !stale && !unconfirmed && !differs) {
-    const mine = founders.filter((f) => f.userId === a.userId && (f.state === "ready" || f.state === "check" || f.state === "lost"));
-    const passkey = mine.find((f) => f.passkey && f.state === "ready") ?? mine.find((f) => f.passkey);
-    const server = mine.find((f) => f.kind === "MEMBER");
+    const { passkey, server } = approvingFounderOf(founders, a.userId);
     if (passkey?.passkey) {
       sign = {
         mode: "passkey",
@@ -2008,4 +2030,94 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
 
 function messageOf(e: unknown): string {
   return redactRpcKey(isSafeError(e) ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e));
+}
+
+// ---------------------------------------------------------------------------
+// The signing host (SIGNING_HOST, services/host/signing.ts): `/t/<id>` of an
+// activation approval. signing-core.ts sends a transaction here when it is
+// the activation transaction of an ACTIVATING Celo row; the same functions as
+// the panel then run with the signing origin as `expectedOrigin`.
+
+/** The id of a Gnosis Safe's activation transaction on Celo (the fund pages' way to `/t/<id>`); null when none. */
+export async function activationTransactionId(fundId: string, safeId: string): Promise<string | null> {
+  const row = await loadCelo(fundId, safeId);
+  if (!row) return null;
+  return (await loadActivationTx(row.id))?.id ?? null;
+}
+
+/** The activation this transaction approves: an ACTIVATING Celo row's nonce-0 MATCH_OWNERS; else null. */
+export async function activationOfTransaction(transactionId: string): Promise<{ fundId: string; primaryId: string } | null> {
+  const tx = await prisma.fundSafeTransaction.findUnique({
+    where: { id: transactionId },
+    select: { id: true, kind: true, nonce: true, safeId: true },
+  });
+  if (!tx || tx.kind !== "MATCH_OWNERS" || tx.nonce !== 0) return null;
+  const safe = await prisma.fundSafe.findUnique({
+    where: { id: tx.safeId },
+    select: { id: true, fundId: true, chainId: true, status: true, primarySafeId: true },
+  });
+  if (!safe || safe.chainId !== CELO_CHAIN_ID || safe.status !== "ACTIVATING" || !safe.primarySafeId) return null;
+  // The activation itself, not a later "match" queued on the same row.
+  const activation = await loadActivationTx(safe.id);
+  if (!activation || activation.id !== tx.id) return null;
+  return { fundId: safe.fundId, primaryId: safe.primarySafeId };
+}
+
+/**
+ * Who approves here: an ADMIN or OWNER of the transaction's fund (else the
+ * same not_found as a missing transaction), with the passkey the panel would
+ * offer (approvingFounderOf). A server-held key cannot sign on this host.
+ */
+async function hostApprover(a: { userId: string; transactionId: string }) {
+  const target = await activationOfTransaction(a.transactionId);
+  if (!target) throw new SafeError("not_found", "Transaction not found");
+  const membership = await prisma.fundMember.findFirst({
+    where: { userId: a.userId, fundId: target.fundId },
+    select: { role: true },
+  });
+  if (!membership || !hasMinFundRole(membership.role, "ADMIN")) throw new SafeError("not_found", "Transaction not found");
+  const { primary, tx, founding } = await loadCollecting(target.fundId, target.primaryId);
+  if (tx.id !== a.transactionId) throw new SafeError("not_found", "Transaction not found");
+  const dir = await ownerDirectory(target.fundId, primary.id, founding.owners);
+  const approved = new Set((await approvedOwners(tx.id)).map((s) => s.ownerAddress.toLowerCase()));
+  const founders = founderInfos(dir, founding, approved);
+  const mine = founders.filter((f) => f.userId === a.userId);
+  const { passkey } = approvingFounderOf(founders, a.userId);
+  if (!passkey?.passkey) {
+    // Theirs approved already, or no passkey of theirs is a founder.
+    if (mine.some((f) => f.state === "approved" && f.passkey)) throw new SafeError("already_signed", "Already approved");
+    throw new SafeError("passkey_missing", "None of your signing keys is a founding signer");
+  }
+  return { fundId: target.fundId, safeId: primary.id, passkeyId: passkey.passkey.id };
+}
+
+/** prepareSigning for an activation transaction, on the signing host. */
+export async function prepareActivationSigningOnHost(a: {
+  userId: string;
+  transactionId: string;
+  expectedOrigin: string;
+}): Promise<SignableTx> {
+  const who = await hostApprover(a);
+  return prepareActivationSigning({ ...who, userId: a.userId, expectedOrigin: a.expectedOrigin });
+}
+
+/**
+ * submitSignature for an activation transaction, on the signing host. Enough
+ * approvals deploy the activation here as from the panel.
+ */
+export async function approveActivationOnHost(a: {
+  userId: string;
+  transactionId: string;
+  response: AuthenticationResponseJSON;
+  expectedOrigin: string;
+}): Promise<{ deploy: DeployOutcome | null; backUrl: string }> {
+  const who = await hostApprover(a);
+  const res = await approveActivationWithPasskey({ ...who, userId: a.userId, response: a.response, expectedOrigin: a.expectedOrigin });
+  const fundDomain = await fundDomainOf(who.fundId);
+  return { deploy: res.deploy, backUrl: activationBackUrl(fundDomain, who.safeId) };
+}
+
+/** An ACTIVATING row has no page of its own: the Gnosis page's Celo view. */
+function activationBackUrl(fundDomain: string, primaryId: string): string {
+  return `${getFundUrl(fundDomain)}/accounts/safes/${encodeURIComponent(primaryId)}?chain=celo`;
 }
