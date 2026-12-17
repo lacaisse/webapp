@@ -49,7 +49,13 @@ import {
 } from "@/services/safe/activation-actions";
 import type { ActivationPhase, ActivationView } from "@/services/safe/activation-rule";
 
-import { followSigningMoved, SigningHostNote, transactionUrlOf, useSigningLinks } from "../signing-host";
+import {
+  followSigningMoved,
+  SigningHostNote,
+  type SigningLinks,
+  transactionUrlOf,
+  useSigningLinks,
+} from "../signing-host";
 import { FounderList, TodayList } from "./celo-activation-signers";
 
 // The panel that activates a Gnosis Safe on Celo at the same address. The
@@ -70,6 +76,27 @@ function shownOf(sign: PasskeySign): ShownTx {
     safeTxHash: sign.safeTxHash,
     kind: "MATCH_OWNERS",
     summary: sign.summary,
+  };
+}
+
+/**
+ * The signing dialog's two calls for an activation approval. A page opened
+ * before the signing host was switched on gets `signing_moved` from either
+ * call: the browser goes to the signing page it names.
+ */
+export function activationSigningCalls(safeId: string, passkeyId: string, links: SigningLinks | null) {
+  return {
+    prepare: async () => {
+      const res = await prepareActivationSigningAction({ safeId, passkeyId });
+      followSigningMoved(res, links);
+      return res;
+    },
+    submit: async ({ response }: { response: Parameters<typeof approveActivationAction>[0]["response"] }) => {
+      const res = await approveActivationAction({ safeId, passkeyId, response });
+      followSigningMoved(res, links);
+      // The deployment, if any, shows in the next view.
+      return "error" in res ? res : { ok: true as const, executed: false, txHash: null };
+    },
   };
 }
 
@@ -482,18 +509,7 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
           shown={shownOf(signing)}
           threshold={view.foundingThreshold}
           labels={labels}
-          prepare={async () => {
-            const res = await prepareActivationSigningAction({ safeId, passkeyId: signing.passkeyId });
-            // A page opened before the signing host was switched on: go there.
-            followSigningMoved(res, links);
-            return res;
-          }}
-          submit={async ({ response }) => {
-            const res = await approveActivationAction({ safeId, passkeyId: signing.passkeyId, response });
-            followSigningMoved(res, links);
-            // The deployment, if any, shows in the next view.
-            return "error" in res ? res : { ok: true, executed: false, txHash: null };
-          }}
+          {...activationSigningCalls(safeId, signing.passkeyId, links)}
           onFinished={signed}
         />
       )}

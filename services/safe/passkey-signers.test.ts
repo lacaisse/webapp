@@ -49,6 +49,7 @@ import {
   finishSigningPasskeyRegistration,
   passkeySignerRowMismatch,
   quorumRisksFor,
+  replacementQuorumRisks,
   verifyPasskeySignerAssertion,
   type PasskeySignerRow,
 } from "@/services/safe/passkey-signers";
@@ -262,6 +263,24 @@ describe("quorumRisksFor: Gnosis and Celo rows of one account", () => {
       { safeId: "g1", name: "Reserve", address: "0xabc", chainId: 100, threshold: 2, usableAfter: 1 },
       { safeId: "c1", name: "Reserve", address: "0xabc", chainId: 42220, threshold: 2, usableAfter: 1 },
     ]);
+  });
+});
+
+describe("replacementQuorumRisks: the rows read from the database keep their network (R4-4 d)", () => {
+  it("selects chainId and passes it on for each row", async () => {
+    const owners = [
+      { kind: "PASSKEY", signer: null, passkey: { userId: "user1", replacedAt: null } },
+      { kind: "PASSKEY", signer: null, passkey: { userId: "user2", replacedAt: null } },
+    ];
+    const row = (id: string, chainId: number) => ({ id, name: "Reserve", address: "0xabc", chainId, threshold: 2, owners });
+    db.prisma.fundSafe.findMany.mockResolvedValueOnce([row("g1", 100), row("c1", 42220)]);
+    db.prisma.fundMember.findMany.mockResolvedValueOnce([{ userId: "user1" }, { userId: "user2" }]);
+    const risks = await replacementQuorumRisks({ fundId: "f1", userId: "user1" });
+    expect(risks.map((r) => [r.safeId, r.chainId])).toEqual([
+      ["g1", 100],
+      ["c1", 42220],
+    ]);
+    expect(db.prisma.fundSafe.findMany.mock.calls.at(-1)![0]).toMatchObject({ select: { chainId: true } });
   });
 });
 

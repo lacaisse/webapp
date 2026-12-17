@@ -1117,6 +1117,24 @@ describe("collecting approvals", () => {
   });
 });
 
+describe("one person with two founder keys (R4-4 c)", () => {
+  // u1 holds two founding keys (P1 and P4); one of them was replaced. Whatever
+  // the founders' order, the key offered is the ready one.
+  beforeEach(async () => {
+    seed({ founding: [P1, P2, P4], foundingThreshold: 2 });
+    changeGnosis([P3, P2, P4].map(String), 2);
+    db.fundSafeOwner.find((o) => o.address === P1)!.removedAt = new Date();
+    db.fundPasskeySigner.find((p) => p.id === "pk5")!.userId = "u1";
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+  });
+  it("the ready key is offered, not the replaced one (either way round)", async () => {
+    for (const [replaced, ready] of [["pk1", "pk5"], ["pk5", "pk1"]] as const) {
+      for (const p of db.fundPasskeySigner) if (p.userId === "u1") p.replacedAt = p.id === replaced ? new Date() : null;
+      expect((await view("u1")).sign).toMatchObject({ mode: "passkey", passkeyId: ready, replaced: false });
+    }
+  });
+});
+
 describe("the per-fund limit", () => {
   it("holds for parallel starts of different Safes (one waits on the fund lock)", async () => {
     seed({ founding: [P1, P2, P3], foundingThreshold: 2 });

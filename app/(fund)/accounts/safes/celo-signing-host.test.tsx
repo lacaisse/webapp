@@ -2,10 +2,13 @@
 // Celo on the fund pages with the signing host on and off, as static markup
 // (the repo has no DOM test environment): the pair rows and the proposal of a
 // pair.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import en from "@/messages/en.json";
 
@@ -21,11 +24,15 @@ vi.mock("@/components/safe-signing/lazy", () => ({
 }));
 vi.mock("@/services/safe/admin-actions", () => ({}));
 vi.mock("@/services/safe/passkey-actions", () => ({}));
-vi.mock("@/services/safe/activation-actions", () => ({}));
+const activationActions = vi.hoisted(() => ({
+  prepareActivationSigningAction: vi.fn(),
+  approveActivationAction: vi.fn(),
+}));
+vi.mock("@/services/safe/activation-actions", () => activationActions);
 
 import type { ActivationView } from "@/services/safe/activation-rule";
 
-import { CeloActivation } from "./[id]/celo-activation";
+import { activationSigningCalls, CeloActivation } from "./[id]/celo-activation";
 import { PairSign, type PairSignSide } from "./[id]/pair-sign";
 import { SignTxHost, useProposeAndSign, type ProposalOutcome } from "./passkey-hooks";
 import { SigningLinksProvider, type SigningLinks } from "./signing-host";
@@ -199,5 +206,55 @@ describe("Celo activation approval", () => {
       expect(html).not.toContain(en.fund.safes.celo.action.lostPasskey);
       expect(html).toContain(replaced ? en.fund.safes.celo.action.tryOldPasskey : en.fund.safes.celo.action.approve);
     }
+  });
+});
+
+describe("activation approval from a page opened before the host was on (R4-4 b)", () => {
+  beforeEach(() => {
+    activationActions.prepareActivationSigningAction.mockReset();
+    activationActions.approveActivationAction.mockReset();
+  });
+  const moved = { error: "moved", code: "signing_moved", signingUrl: "https://sign.example.org/t/act1" };
+  for (const on of [false, true]) {
+    it(`prepare and submit follow signing_moved to the signing page (links ${on ? "known" : "unknown"})`, async () => {
+      const assign = vi.fn();
+      vi.stubGlobal("window", { location: { assign } });
+      activationActions.prepareActivationSigningAction.mockResolvedValueOnce(moved);
+      activationActions.approveActivationAction.mockResolvedValueOnce(moved);
+      const calls = activationSigningCalls("g1", "pk1", on ? links : null);
+      await calls.prepare();
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(await calls.submit({ response: {} as never })).toBe(moved);
+      expect(assign).toHaveBeenCalledTimes(2);
+      expect(assign).toHaveBeenLastCalledWith("https://sign.example.org/t/act1");
+    });
+  }
+  it("an ordinary answer goes nowhere", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("window", { location: { assign } });
+    activationActions.prepareActivationSigningAction.mockResolvedValueOnce({ ok: true });
+    activationActions.approveActivationAction.mockResolvedValueOnce({ ok: true, deploy: null });
+    const calls = activationSigningCalls("g1", "pk1", null);
+    await calls.prepare();
+    expect(await calls.submit({ response: {} as never })).toEqual({ ok: true, executed: false, txHash: null });
+    expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe("the Celo branch of the account page (R4-4 a)", () => {
+  // The page is an async server component with the whole data layer behind
+  // it; what matters here is structural: the activation panel of
+  // `?chain=celo` sits inside the provider that gives it the signing links.
+  it("wraps the activation panel in SigningLinksProvider with the fund's links", () => {
+    const src = readFileSync(join(__dirname, "[id]/page.tsx"), "utf8");
+    const start = src.indexOf('sp.chain === "celo"');
+    expect(start).toBeGreaterThan(0);
+    const branch = src.slice(start, src.indexOf("\n  }\n", start));
+    const open = branch.indexOf("<SigningLinksProvider links={signingLinksFor(fund.id)}>");
+    const panel = branch.indexOf("<CeloPanel ");
+    const close = branch.indexOf("</SigningLinksProvider>");
+    expect(open).toBeGreaterThan(0);
+    expect(panel).toBeGreaterThan(open);
+    expect(close).toBeGreaterThan(panel);
   });
 });

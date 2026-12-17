@@ -275,6 +275,10 @@ describe("Celo on the signing page", () => {
     const match = { ...ready, tx: { ...ready.tx, kind: "MATCH_OWNERS" as const, raw: { ...ready.tx.raw, chainId: 42220 } } };
     expect(render(match)).toContain(en.fund.safes.celo.tx.matchOwners);
     expect(render(ready)).not.toContain(en.fund.safes.celo.tx.matchOwners);
+    // only a match names itself so: another Celo owner change does not (R4-4 e)
+    const celoAdd = { ...ready, tx: { ...ready.tx, raw: { ...ready.tx.raw, chainId: 42220 } } };
+    expect(render(celoAdd)).not.toContain("signing-celo-match");
+    expect(render(celoAdd)).not.toContain(en.fund.safes.celo.tx.matchOwners);
   });
 });
 
