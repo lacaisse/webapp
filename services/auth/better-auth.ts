@@ -34,6 +34,8 @@ import { buildRecentAuthCookie } from "@/services/auth/recent-auth";
 import { MIN_PASSWORD_LENGTH } from "@/services/auth/password-policy";
 import { sendSecurityNotice } from "@/services/auth/security-emails";
 import { normalHost } from "@/services/auth/session-host";
+import { passkeyCeremonyRefusal, servingOriginOf } from "@/services/auth/passkey-origin";
+import type { ServingEnv } from "@/services/host/serving-origin";
 import { VERIFY_ACCOUNT_PAGE } from "@/services/auth/stage-flags";
 import { ensureWalletOauthClient } from "@/services/member/wallet-client";
 
@@ -69,6 +71,13 @@ const APP_SCHEME = isProd ? "https" : "http";
 const PORT_SUFFIX = isProd ? "" : `:${process.env.PORT ?? 3000}`;
 const APEX_ORIGIN = `${APP_SCHEME}://${APP_DOMAIN}${PORT_SUFFIX}`;
 const WILDCARD_ORIGIN = `${APP_SCHEME}://*.${APP_DOMAIN}${PORT_SUFFIX}`;
+
+// What the serving host's origin is computed from (services/host/serving-origin.ts).
+const SERVING_ENV: ServingEnv = {
+  appDomain: APP_DOMAIN,
+  isProd,
+  port: process.env.PORT ?? "3000",
+};
 
 // The MCP server as an OAuth protected resource. The plugin wants ONE
 // canonical resource: that's the apex's `/api/mcp`, seeded into OauthResource
@@ -111,8 +120,14 @@ export const auth = betterAuth({
   // trusted per-request: proxy.ts already validated the host against
   // `Fund.domain` and stamped a (spoof-proof) `x-fund-domain` header, so if the
   // request rode in on a custom domain we trust exactly that origin.
+  // The serving host's exact origin is listed too: the passkey plugin takes
+  // the credential's origin only when this list names it exactly (a wildcard
+  // does not count). It is always covered by the entries above already, so
+  // the CSRF check admits nothing new.
   trustedOrigins: async (request) => {
     const origins = [APEX_ORIGIN, WILDCARD_ORIGIN];
+    const serving = servingOriginOf(request?.headers, SERVING_ENV);
+    if (serving) origins.push(serving);
     const fundDomain = request?.headers.get("x-fund-domain");
     if (
       fundDomain &&
@@ -248,6 +263,12 @@ export const auth = betterAuth({
     // only for the former).
     before: createAuthMiddleware(async (ctx) => {
       const body = (ctx.body ?? {}) as Record<string, unknown>;
+
+      // A passkey ceremony counts only on the host it was made for: the
+      // origin in the credential must be exactly the serving host's. The
+      // plugin would also take the auth host's origin on every host.
+      const refusal = passkeyCeremonyRefusal(ctx.path, ctx.headers, ctx.body, SERVING_ENV);
+      if (refusal) throw refusal;
 
       // Password sign-in on any host, from the forms or straight at
       // /api/auth: attempt limits before the password is checked.
@@ -428,8 +449,9 @@ export const auth = betterAuth({
       // rpID = apex, so a passkey registered on acme.lacaisse.eu works
       // across every fund subdomain. In dev this is "localhost".
       rpID: APP_DOMAIN,
-      // origin omitted — the plugin accepts the request origin as long as
-      // it's a subdomain of rpID, which matches our multi-tenant scope.
+      // origin omitted: the plugin takes the auth host's origin, plus the
+      // credential's when trustedOrigins names it exactly. hooks.before
+      // narrows that to the serving host's origin alone.
     }),
     nextCookies(), // must be last — auto-sets cookies on Server Action responses
   ],
