@@ -518,23 +518,27 @@ export const getSafe = cache(
 // People
 // ---------------------------------------------------------------------------
 
-// The addresses the current user owns Safes with in this fund: their active
-// signing passkey's signer contract and, while the migration runs, their
-// legacy server-held key. Both may be owners of the same Safe mid-swap.
+// The addresses the current user owns Safes with in this fund: the signer
+// contracts of their signing passkeys (the active one first; a replaced one
+// keeps signing on each Safe that lists it until its swap executes, see
+// passkeyForSafe) and, while the migration runs, their legacy server-held
+// key. Several may be owners of the same Safe mid-swap.
 export const getCurrentOwnerAddresses = cache(
   async (fundId: string, userId: string): Promise<string[]> => {
-    const [passkey, signer] = await Promise.all([
-      prisma.fundPasskeySigner.findFirst({
-        where: { fundId, userId, replacedAt: null },
+    const [passkeys, signer] = await Promise.all([
+      prisma.fundPasskeySigner.findMany({
+        where: { fundId, userId },
         orderBy: { createdAt: "desc" },
-        select: { address: true },
+        select: { address: true, replacedAt: true },
       }),
       prisma.fundSigner.findUnique({
         where: { fundId_userId: { fundId, userId } },
         select: { address: true },
       }),
     ]);
-    return [passkey?.address, signer?.address].filter((a): a is string => Boolean(a));
+    const active = passkeys.filter((p) => p.replacedAt === null);
+    const replaced = passkeys.filter((p) => p.replacedAt !== null);
+    return [...active, ...replaced, ...(signer ? [signer] : [])].map((p) => p.address);
   },
 );
 
