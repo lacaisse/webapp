@@ -15,8 +15,9 @@
 //     network; each owner signs Gnosis on /t/<id>, the done state offers
 //     "Sign on Celo too", which leads to the Celo side; both chains read back.
 //  5. One CELO send from the Celo account (CELO set on the local fork with
-//     anvil_setBalance), signed by two owners on /t/<id>; the recipient's
-//     balance read back.
+//     anvil_setBalance), signed by two owners on /t/<id>. The relayer has no
+//     CELO at the second signature: "signed, not sent yet"; it gets CELO
+//     back, Retry on the fund page; the recipient's balance read back.
 // Screenshots: /tmp/<E2E_SHOT_PREFIX or lc3-e2e>-H*.png. Exit code 1 if a check fails.
 import { execFileSync } from "node:child_process";
 import { createPublicClient, getAddress, http, parseAbi, parseEther } from "viem";
@@ -142,10 +143,11 @@ async function signHere(p, shotName) {
   }
   const before = p.assertions.length;
   await page.locator('[data-testid="sign-confirm"]').click();
-  const outcome = page.locator('[data-testid="signing-signed"], [data-testid="signing-executed"], [data-testid^="signing-problem-"], [data-testid="signing-cancelled"], main [role=alert]');
+  const outcome = page.locator('[data-testid="signing-signed"], [data-testid="signing-executed"], [data-testid="signing-not-sent"], [data-testid^="signing-problem-"], [data-testid="signing-cancelled"], main [role=alert]');
   await outcome.first().waitFor({ timeout: 180_000 });
   const executed = (await page.locator('[data-testid="signing-executed"]').count()) > 0;
-  const signed = executed || (await page.locator('[data-testid="signing-signed"]').count()) > 0;
+  const notSent = (await page.locator('[data-testid="signing-not-sent"]').count()) > 0;
+  const signed = executed || notSent || (await page.locator('[data-testid="signing-signed"]').count()) > 0;
   const next = page.locator('[data-testid="signing-next-side"] a');
   return {
     text,
@@ -153,6 +155,7 @@ async function signHere(p, shotName) {
     explorers,
     ok: signed,
     executed,
+    notSent: notSent ? flat(await page.locator('[data-testid="signing-not-sent"]').innerText()) : null,
     ceremonies: p.assertions.length - before,
     next: (await next.count()) ? { href: await next.getAttribute("href"), text: flat(await next.innerText()) } : null,
     error: signed ? null : flat(await outcome.first().innerText().catch(() => "")),
@@ -332,14 +335,43 @@ try {
   check("5: the page shows Celo (42220), 1.5 CELO and celoscan", /Celo \(chain 42220\)/.test(r.text) && /1\.5 CELO/.test(r.text) && r.explorers.some((h) => h === "celoscan.io") && !r.explorers.some((h) => h === "gnosisscan.io"), `${r.explorers} ${r.text.slice(0, 200)}`);
   check("5: Owner signs the send", r.ok && r.ceremonies === 1);
   const send = db().rows.find((x) => x.chainId === 42220 && x.kind === "TOKEN_TRANSFER");
+  // The relayer has no CELO when Admin2 signs: the signature is stored, the
+  // page says "signed, not sent yet" (not an error); the fund page retries.
+  const relayer = privateKeyToAccount(process.env.SAFE_RELAYER_PRIVATE_KEY).address;
+  await anvil(process.env.E2E_CELO_RPC, "anvil_setBalance", [relayer, "0x0"]);
   await onHost(a2, `${SIGN}/t/${send.id}`);
   r = await signHere(a2);
-  check("5: Admin2's signature executes it", r.executed, JSON.stringify({ ...r, text: undefined }));
+  await U.shot(a2, "H5-signed-not-sent");
+  check("5: no CELO for fees: 'signed, not sent yet', not an error", r.ok && !r.executed && /Signed, not sent yet/.test(r.notSent ?? "") && /run out of funds/.test(r.notSent ?? "") && /page on alpha\.[a-z.]+/.test(r.notSent ?? ""), JSON.stringify({ ...r, text: undefined }));
+  let row = db().rows.find((x) => x.id === send.id);
+  check("5: database: two signatures, PENDING with relayer_no_gas", row?.status === "PENDING" && row?.signers?.length === 2 && /^relayer_no_gas:/.test(row?.errorMessage ?? ""), JSON.stringify(row));
+  await anvil(process.env.E2E_CELO_RPC, "anvil_setBalance", [relayer, "0x56BC75E2D63100000"]);
+  await U.openSafe(a2, celoRow.id);
+  // Opening the fund page syncs it, and the sync sends what has its
+  // signatures (sync.ts); otherwise the card offers Retry.
+  row = db().rows.find((x) => x.id === send.id);
+  let how = "the page's sync";
+  if (row?.status !== "EXECUTED") {
+    const retry = a2.page.locator("#pending").getByRole("button", { name: /^Retry/ });
+    await retry.first().waitFor({ timeout: 30_000 }).catch(() => {});
+    if (await retry.count()) {
+      how = "Retry";
+      await retry.first().click();
+      await U.stepUp(a2, 4000);
+    }
+    await U.sleep(8000);
+    row = db().rows.find((x) => x.id === send.id);
+  }
+  check(`5: once the relayer has CELO again the fund page sends it (${how})`, row?.status === "EXECUTED", JSON.stringify(row));
+  await onHost(a2, `${SIGN}/t/${send.id}`);
+  await a2.page.locator('[data-testid="signing-executed"], [data-testid^="signing-problem-"]').first().waitFor({ timeout: 60_000 }).catch(() => {});
+  await U.shot(a2, "H5-after-send");
   await U.sleep(3000);
   const bal = await createPublicClient({ transport: http(process.env.E2E_CELO_RPC) }).getBalance({ address: to });
   check("5: the recipient holds 1.5 CELO on the Celo fork", bal === parseEther("1.5"), String(bal));
-  const txLinks = await a2.page.locator("main a[href*='/tx/']").evaluateAll((as) => as.map((a) => new URL(a.href).hostname));
-  check("5: the executed state links to celoscan", txLinks.length > 0 && txLinks.every((h) => h === "celoscan.io"), txLinks.join(","));
+  // The send went out from the fund page: its signing page now says so.
+  const decided = await a2.page.locator('[data-testid="signing-problem-notPending"], [data-testid="signing-problem-alreadySigned"]').count();
+  check("5: the signing page of the sent transaction says it is decided (or signed by you), not an error", decided === 1, flat(await a2.page.locator("main").innerText()).slice(0, 200));
 
   for (const p of Object.values(people)) {
     check(`no page errors for ${p.email.split("@")[0]}`, p.errors.length === 0, p.errors.join(" | ").slice(0, 300));
