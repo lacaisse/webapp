@@ -80,6 +80,7 @@ import type {
   TransferToken,
 } from "./schemas";
 import { redactRpcKey } from "./redact";
+import { GNOSIS_ONLY_SCOPE, hasGnosisOnlyScope, isLoneOwnerChange, LONE_CHANGE_ERROR_PREFIX } from "./pair-scope";
 import { findFundSigner, signSafeTxWithSigner, type SignerRow } from "./signer";
 import { syncSafe } from "./sync";
 import { confirmTransaction, isTxServiceEnabled, proposeTransaction } from "./tx-service";
@@ -148,7 +149,7 @@ export type TryExecuteReason =
   | "mismatch" // the row does not decode to its proposal (errorMessage `tx_mismatch: <reason>`)
   | "unavailable" // the pre-send checks could not run (RPC failure): stays PENDING, retried later
   | "stale" // a "match Celo to Gnosis" that Gnosis has moved past (errorMessage `match_stale: …`)
-  | "pair_required" // an unpaired signer change on an account active on Gnosis and Celo (errorMessage `chains_differ: …`)
+  | "pair_required" // an unpaired signer change on an account active on Gnosis and Celo (errorMessage `change_one_chain: …`)
   // Queued behind an earlier nonce (or the nonce is already consumed on
   // chain — sync settles that). Not in the original contract; it saves a
   // guaranteed-revert relayer tx.
@@ -2248,32 +2249,55 @@ export async function requireMatchCurrent(
 }
 
 /**
- * An owner change that is not part of a pair, on a Safe whose account is now
- * active on both chains (proposed while the Celo Safe was still activating):
- * run alone it would set the chains apart, so it is neither signed nor
- * executed; withdraw or reject it and propose it again (as a pair). Null
- * when it may go ahead. A match is the one Celo-only change, by design.
+ * Why an owner change may not be signed or executed alone (pair-scope.ts
+ * isLoneOwnerChange, the rule the card applies too): not part of a pair, on
+ * a Safe whose account is now active on both chains, and not marked
+ * gnosis_only on the Gnosis row. Null when it may go ahead. One database
+ * count, no chain read.
  */
 async function loneOwnerChangeReason(
   fundId: string,
   safe: { id: string; primarySafeId: string | null },
-  row: { kind: FundSafeTxKind; pairId?: string | null },
+  row: { kind: FundSafeTxKind; pairId?: string | null; summary?: unknown },
 ): Promise<string | null> {
-  if (!OWNER_CHANGE_KINDS.includes(row.kind) || row.kind === "MATCH_OWNERS" || row.pairId) return null;
+  const lone = (accountOnBothChains: boolean) =>
+    isLoneOwnerChange({
+      kind: row.kind,
+      pairId: row.pairId,
+      summary: row.summary,
+      onGnosisRow: safe.primarySafeId === null,
+      accountOnBothChains,
+    });
+  if (!lone(true)) return null;
   const other = await prisma.fundSafe.count({
     where: safe.primarySafeId
       ? { id: safe.primarySafeId, fundId, status: "ACTIVE" }
       : { primarySafeId: safe.id, fundId, chainId: CELO_CHAIN_ID, status: "ACTIVE" },
   });
-  return other > 0 ? "signer changes now go on Gnosis and Celo together: propose it again" : null;
+  return lone(other > 0) ? "proposed for Gnosis only before the account was active on Celo" : null;
 }
 
+/**
+ * Refuse to sign (or prepare the signing of) a lone change; the row is
+ * marked `change_one_chain:` so the card offers only Withdraw / Reject.
+ */
 export async function requireNotLoneOwnerChange(
   fundId: string,
-  tx: { kind: FundSafeTxKind; pairId?: string | null; safe: { id: string; primarySafeId: string | null } },
+  tx: {
+    id: string;
+    kind: FundSafeTxKind;
+    pairId?: string | null;
+    summary?: unknown;
+    safe: { id: string; primarySafeId: string | null };
+  },
 ): Promise<void> {
   const reason = await loneOwnerChangeReason(fundId, tx.safe, tx);
-  if (reason) throw new SafeError("chains_differ", `This signer change is on one chain only (${reason})`);
+  if (!reason) return;
+  await prisma.fundSafeTransaction.updateMany({
+    where: { id: tx.id, safe: { fundId }, status: "PENDING" },
+    data: { errorMessage: `${LONE_CHANGE_ERROR_PREFIX} ${reason}` },
+  });
+  throw new SafeError("change_one_chain", `This signer change is on one chain only (${reason})`);
 }
 
 // ---------------------------------------------------------------------------
@@ -2706,7 +2730,7 @@ export async function tryExecute(a: {
   }
   if (lone) {
     console.warn("[safe] one-chain signer change on a two-chain account, not executed", tx.id);
-    await release(`chains_differ: ${lone}`);
+    await release(`${LONE_CHANGE_ERROR_PREFIX} ${lone}`);
     return { executed: false, txHash: null, reason: "pair_required" };
   }
   if (stale) {

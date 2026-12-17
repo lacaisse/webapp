@@ -649,6 +649,7 @@ async function SafeDetailView({
                 currentUserId={user.id}
                 isFundOwner={membership.role === "OWNER"}
                 configBlocked={Boolean(safe.configWarning) || addressDiffers}
+                accountOnBothChains={celoSafeId !== null}
               />
             ))}
           </div>

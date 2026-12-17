@@ -422,15 +422,18 @@ describe("paired signer changes", () => {
     const res = await change({ kind: "CHANGE_THRESHOLD", threshold: 3 });
     db.fundSafe.find((s) => s.id === C)!.status = "ACTIVE";
     await expect(signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-b" })).rejects.toMatchObject({
-      code: "chains_differ",
+      code: "change_one_chain",
     });
+    // The refusal marks the row, so the card says why before anyone retries.
+    expect(String(rowsOf(G)[0].errorMessage)).toMatch(/^change_one_chain:/);
+    rowsOf(G)[0].errorMessage = null;
     db.fundSafeSignature.push({ id: "sig-b", transactionId: res.transactionId, ownerAddress: B, signature: sigFor("b1"), source: "LACAISSE" });
     expect(await tryExecute({ fundId: FUND.id, transactionId: res.transactionId })).toMatchObject({
       executed: false,
       reason: "pair_required",
     });
     expect(rowsOf(G)[0]).toMatchObject({ status: "PENDING" });
-    expect(String(rowsOf(G)[0].errorMessage)).toMatch(/^chains_differ:/);
+    expect(String(rowsOf(G)[0].errorMessage)).toMatch(/^change_one_chain:/);
     expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
     // Withdrawing it stays possible.
     await withdrawProposal({ fundId: FUND.id, safeId: G, transactionId: res.transactionId, userId: "u-a", isFundOwner: false });
