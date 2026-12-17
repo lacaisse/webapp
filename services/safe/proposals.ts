@@ -2472,7 +2472,7 @@ export async function clearMirrorFailure(fundId: string, transactionId: string):
   }
 }
 
-// Gas × 1.2 (as the relayer sends it) × price × 1.5 (plan decision h).
+// Gas × 1.2 (as the relayer sends it) × price × 1.5, a margin for a rising gas price.
 const GAS_BUFFER_NUM = BigInt(12);
 const GAS_BUFFER_DEN = BigInt(10);
 const COST_MARGIN_NUM = BigInt(3);

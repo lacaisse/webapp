@@ -28,7 +28,7 @@ import {
   SAFE_PROXY_FACTORY_ABI,
   SAFE_WEBAUTHN_SIGNER_FACTORY_ABI,
 } from "@/services/safe/abi";
-import { safeContractsFor, safePasskeyContractsFor } from "@/services/safe/config";
+import { CELO_CHAIN_ID, safeContractsFor, safePasskeyContractsFor } from "@/services/safe/config";
 import { redactRpcKey } from "@/services/safe/redact";
 import { safeProxyCreationCodeFor } from "@/services/safe/safe-address";
 import { predictSafeAddress, safeSetupData } from "@/services/safe/safe-tx";
@@ -277,12 +277,14 @@ const SENTINEL_MODULES: Address = "0x0000000000000000000000000000000000000001";
 const sameAddress = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
 
 // How far back findSafeExecution scans for the Safe's execution events.
-// Gnosis mines ~17k blocks a day; the cron reconciles every 2 minutes, so a
-// week covers any realistic gap. Alchemy caps an eth_getLogs call at 10 000
+// Gnosis mines ~17k blocks a day, Celo 86,400 (one a second); the cron
+// reconciles every 2 minutes, so a week (Gnosis) and three and a half days
+// (Celo, 30 requests at most) cover any realistic gap. Alchemy caps an eth_getLogs call at 10 000
 // blocks (-32600 "You can make eth_getLogs requests with up to a 10000 block
 // range"), so the window is walked in chunks of that size, newest first: the
 // execution we are looking for is almost always in the latest chunk.
 const EXECUTION_LOOKBACK_BLOCKS = BigInt(120_000);
+const CELO_EXECUTION_LOOKBACK_BLOCKS = BigInt(300_000);
 export const EXECUTION_SCAN_CHUNK_BLOCKS = BigInt(10_000);
 
 /**
@@ -301,8 +303,8 @@ export async function findSafeExecution(a: {
   const client = publicClientFor(a.chainId);
   const address = getAddress(a.safeAddress);
   const latest = await client.getBlockNumber();
-  const floor =
-    latest >= EXECUTION_LOOKBACK_BLOCKS ? latest - EXECUTION_LOOKBACK_BLOCKS + BigInt(1) : BigInt(0);
+  const lookback = a.chainId === CELO_CHAIN_ID ? CELO_EXECUTION_LOOKBACK_BLOCKS : EXECUTION_LOOKBACK_BLOCKS;
+  const floor = latest >= lookback ? latest - lookback + BigInt(1) : BigInt(0);
   const [successTopic, hashTopic] = encodeEventTopics({
     abi: SAFE_ABI,
     eventName: "ExecutionSuccess",

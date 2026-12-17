@@ -372,6 +372,16 @@ describe("findSafeExecution", () => {
     expect(young).toHaveLength(2);
     expect(young[1].from).toBe(BigInt(0));
   });
+
+  it("looks back further on Celo, whose blocks are five times as fast", async () => {
+    vi.stubEnv("ALCHEMY_API_KEY", "k");
+    mocks.publicClient.getBlockNumber.mockResolvedValue(latest);
+    mocks.publicClient.request.mockResolvedValue([]);
+    await expect(findSafeExecution({ ...args, chainId: 42220 })).resolves.toBeNull();
+    const calls = ranges();
+    expect(calls).toHaveLength(30); // 300 000 / 10 000
+    expect(calls[29].from).toBe(latest - BigInt(300_000) + ONE);
+  });
 });
 
 describe("execSafeTransaction gas cap and broadcast hook", () => {
