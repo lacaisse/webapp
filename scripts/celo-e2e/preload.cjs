@@ -22,7 +22,9 @@ const https = require("node:https");
 // Read by lib/rig-guard.mts: the scripts refuse to run without this.
 globalThis.__CELO_E2E_PRELOAD__ = true;
 
-const DIR = process.env.E2E_DIR || "/tmp/lc3-e2e";
+// Set by up.sh (env.sh); the folder is the rig's own, created private there.
+const DIR = process.env.E2E_DIR;
+if (!DIR) throw new Error("e2e preload: E2E_DIR is not set (source env.sh from up.sh)");
 const CHAINS = {
   "gnosis-mainnet.g.alchemy.com": { rpc: process.env.E2E_GNOSIS_RPC, fork: BigInt(process.env.E2E_GNOSIS_FORK_BLOCK || 0) },
   "celo-mainnet.g.alchemy.com": { rpc: process.env.E2E_CELO_RPC, fork: BigInt(process.env.E2E_CELO_FORK_BLOCK || 0) },
@@ -53,7 +55,7 @@ function takeFault(name) {
   const f = faults();
   if (!f[name]) return false;
   f[name] -= 1;
-  fs.writeFileSync(`${DIR}/faults.json`, JSON.stringify(f));
+  fs.writeFileSync(`${DIR}/faults.json`, JSON.stringify(f), { mode: 0o600 });
   log("rpc.log", `FAULT ${name}`);
   return true;
 }
@@ -126,7 +128,7 @@ async function call(chain, req) {
     if (takeFault("refuseSend")) return fail("e2e: refused by fault injection");
     if (takeFault("exitBeforeSend")) process.exit(70);
     const r = await anvil(chain.rpc, method, params);
-    log("rpc.log", `SEND ${chain.rpc} -> ${r.result ?? JSON.stringify(r.error)}`);
+    log("rpc.log", `SEND ${chain.rpc} -> ${r.error ? "refused by the node" : "accepted"}`);
     if (takeFault("exitAfterSend")) process.exit(71);
     if (takeFault("dropSendAnswer")) throw new TypeError("fetch failed (e2e: answer lost after the node accepted the transaction)");
     return { ...r, id: req.id };

@@ -260,7 +260,7 @@ try {
   check("6: Admin3 is offered Reject but no Withdraw", /Reject/.test(a3Buttons) && !/Withdraw/.test(a3Buttons), a3Buttons);
   r = db().rows.filter((x) => x.status === "PENDING");
   check("6: database: both sides still open", r.length === 2);
-  w = await withdraw(o, G);
+  await withdraw(o, G);
   check("6: the proposer withdraws the whole pair", db().rows.every((x) => x.status !== "PENDING"));
 
   // 7. Gnosis runs, the Celo side is withdrawn: match Celo to Gnosis

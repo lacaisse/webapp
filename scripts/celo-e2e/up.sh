@@ -20,7 +20,7 @@ for p in $GNOSIS_PORT $CELO_PORT $PG_PORT $APP_PORT; do
   lsof -iTCP:$p -sTCP:LISTEN >/dev/null && { echo "port $p is busy"; exit 1; }
 done
 ls $REPO/.env* 2>/dev/null | grep -v '\.env\.example$' && { echo "refusing: an .env file would leak into the app"; exit 1; }
-mkdir -p $DIR
+mkdir -p -m 700 $DIR
 # down.sh deletes $DIR only when this marker is in it; the scripts check it too.
 echo "celo-e2e rig $$ $(date -u +%FT%TZ)" >$DIR/.celo-e2e-rig
 cast=$FOUNDRY/cast
