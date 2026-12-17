@@ -71,8 +71,6 @@
     "@better-auth/core": "~1.7.30",
     "better-call": "1.4.6",
     "effect": "~3.22.1",
-    "license-checker-rseidelsohn": {
-      "tar": "^8.1.9"
-    }
+    "tar": "^8.1.9"
   }
 }
