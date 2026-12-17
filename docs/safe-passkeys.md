@@ -151,6 +151,19 @@ rule in `RULES` (`verify/check.ts`); for a new call also `verify/decode.ts`, `De
 `TxContext` only when the rule needs new data; then the kind's list, icon and messages under
 `app/(fund)/accounts/safes/`.
 
+## Address proof
+
+A Safe's address is a hash of the setup it was created with: owners, threshold, salt and the
+proxy code. `FundSafe.setupOwners` / `setupThreshold` keep that setup and
+`services/safe/safe-address.ts` recomputes the address offline. Sync searches the setup of Safes
+created before it was recorded from their owner rows.
+
+- `proven`: the address belongs to a Safe created with exactly that setup and nothing else.
+- `differs`: the page shows a red notice and no address to deposit to; proposing, signing and
+  execution are refused (`address_mismatch`) and the owners get a mail.
+- `unproven`: no setup was recorded or found. The page asks to compare the address in
+  Safe{Wallet}; nothing is blocked.
+
 ## New Safes are passkey-only for members
 
 `createSafe` resolves each selected member to their active, deployed signing passkey
