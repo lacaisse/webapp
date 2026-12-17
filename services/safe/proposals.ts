@@ -1065,6 +1065,9 @@ type ProposeArgs = {
   note?: string | null;
   nonce?: number; // REJECTION: the target's nonce
   conversionId?: string; // CONVERSION: the FundConversion this is a step of
+  // Made by the server only: the rejections of one pair share a new id, so
+  // their cards show both networks (a paired change gets its id in proposePair).
+  pairId?: string;
 };
 
 // A proposal checked, hashed and (server key) signed, not written yet.
@@ -1084,7 +1087,7 @@ type TxWriter = Pick<typeof prisma, "fundSafeTransaction">;
 
 async function propose(a: ProposeArgs): Promise<ProposeResult> {
   const prepared = await prepareProposal(a);
-  const created = await insertProposal(prepared, prisma, null);
+  const created = await insertProposal(prepared, prisma, a.pairId ?? null);
   return finishProposal(prepared, created);
 }
 
@@ -1761,6 +1764,7 @@ async function rejectOne(a: {
   userId: string;
   safe: LoadedSafe;
   target: { id: string; nonce: number; kind: FundSafeTxKind; status: string };
+  pairId?: string; // the rejections of one pair share it
 }): Promise<ProposeResult> {
   const { safe, target } = a;
   if (target.kind === "REJECTION") throw new SafeError("invalid_state", "Cannot reject a rejection");
@@ -1788,6 +1792,7 @@ async function rejectOne(a: {
     call: { to: getAddress(safe.address), value: BigInt(0), data: "0x" },
     summary: { kind: "REJECTION", rejectsNonce: target.nonce },
     nonce: target.nonce,
+    pairId: a.pairId,
   });
 }
 
@@ -1823,6 +1828,9 @@ function codeOf(e: unknown): SafeErrorCode {
  */
 async function rejectPair(a: { fundId: string; userId: string; pairId: string }): Promise<ProposeResult> {
   const sides = await loadPairSides(a.fundId, a.pairId);
+  // One new id for the rejections of this call (never the target's): their
+  // cards then show both networks, and withdrawing one withdraws both.
+  const rejectionPairId = randomUUID();
   const made: { side: (typeof sides)[number]; res: ProposeResult }[] = [];
   const failures: PairSideFailure[] = [];
   let firstError: unknown = null;
@@ -1831,7 +1839,7 @@ async function rejectPair(a: { fundId: string; userId: string; pairId: string })
     if (row.status === "EXECUTED" || row.status === "SUPERSEDED") continue;
     try {
       if (safe.status !== "ACTIVE" || safe.archivedAt) throw new SafeError("invalid_state", "Safe is not active");
-      made.push({ side, res: await rejectOne({ fundId: a.fundId, userId: a.userId, safe, target: row }) });
+      made.push({ side, res: await rejectOne({ fundId: a.fundId, userId: a.userId, safe, target: row, pairId: rejectionPairId }) });
     } catch (e) {
       firstError ??= e;
       failures.push({ safeId: safe.id, chainId: safe.chainId, transactionId: row.id, code: codeOf(e) });

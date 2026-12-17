@@ -860,7 +860,7 @@
         "drift": {
           "title": "Les signataires diffèrent entre Gnosis et Celo",
           "body": "Les signataires, ou le nombre d'approbations nécessaires, ne sont pas les mêmes sur les deux réseaux. Alignez Celo sur Gnosis avant de modifier à nouveau les signataires.",
-          "waiting": "Un changement pour aligner Celo sur Gnosis attend des approbations.",
+          "waiting": "Un changement de signataires est encore ouvert. Une fois effectué sur les deux réseaux, vérifiez ici que les signataires sont les mêmes.",
           "match": "Aligner Celo sur Gnosis",
           "matchConfirm": "Ceci propose de donner à Celo les mêmes signataires et le même nombre d'approbations que Gnosis. Les signataires actuels de Celo doivent l'approuver. Ensuite, toute personne absente de la liste de Gnosis ne pourra plus approuver sur Celo. Gnosis et l'argent du compte ne sont pas touchés."
         },

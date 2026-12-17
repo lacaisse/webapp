@@ -56,6 +56,7 @@ import {
 } from "../format";
 import { useStepUp } from "@/components/reauth-dialog";
 import { signTxActions, usePairReport, useProposeAndSign } from "../passkey-hooks";
+import { refusesApproval, rowErrorKind, type PairSigner, type RowErrorKind } from "../pair-rules";
 import type { OwnerRow } from "./owners-card";
 
 // How the viewer owns Safes in this fund: the addresses that are theirs
@@ -65,7 +66,7 @@ export type ViewerOwner = {
   addresses: string[];
   passkey: SigningPasskeyHandle | null;
 };
-import { MatchChanges, PairSign, type PairSignSide, type PairSigner } from "./pair-sign";
+import { MatchChanges, PairSign, type PairSignSide } from "./pair-sign";
 import { TxDetails } from "./tx-details";
 import { TxKindIcon } from "./tx-kind-icon";
 
@@ -132,8 +133,12 @@ export function PendingTxCard({
   const me = mine.find((o) => !signatureFor(o.address)) ?? mine[0];
   // A row that does not match its proposal is never signed or retried.
   const blocked = tx.check.state === "mismatch";
+  // A stale match or a lone change on a two-network account is only withdrawn
+  // or rejected; never approved or retried.
+  const rowError = rowErrorKind(tx.errorMessage);
+  const noApprove = refusesApproval(rowError);
   const canSign =
-    canAct && !blocked && tx.status === "PENDING" && Boolean(me) && !signatureFor(me!.address);
+    canAct && !blocked && !noApprove && tx.status === "PENDING" && Boolean(me) && !signatureFor(me!.address);
   // Withdraw deletes a proposal nobody ran (services/safe/withdraw-rule.ts):
   // the proposer's own; any for an owner of the Safe; for a fund OWNER only
   // while nobody but the proposer signed.
@@ -319,7 +324,7 @@ export function PendingTxCard({
           )}
         </div>
 
-        {tx.status === "FAILED" && tx.errorMessage && !blocked && (
+        {tx.status === "FAILED" && tx.errorMessage && !blocked && !rowError && (
           <Alert variant="destructive">
             <AlertDescription className="break-words">{tx.errorMessage}</AlertDescription>
           </Alert>
@@ -353,7 +358,7 @@ export function PendingTxCard({
                 kind: tx.kind,
                 summary: tx.summary,
               },
-              blocked,
+              blocked: blocked || noApprove,
               serverKeyAction: (
                 <ServerKeySignDialog
                   safeId={safeId}
@@ -398,7 +403,7 @@ export function PendingTxCard({
               hasPasskey={hasPasskey}
             />
           )}
-          {!sides && canAct && !blocked && tx.status === "FAILED" && (
+          {!sides && canAct && !blocked && !noApprove && tx.status === "FAILED" && (
             <Button
               type="button"
               size="sm"
@@ -485,7 +490,21 @@ function CheckBlock({ tx }: { tx: SafeTxView }) {
       </Alert>
     );
   }
+  const kind = tx.status === "PENDING" || tx.status === "FAILED" ? rowErrorKind(tx.errorMessage) : null;
+  if (kind) return <RowErrorBlock kind={kind} />;
   return null;
+}
+
+// What the service stored on the row (stale match, lone change, empty relayer),
+// in words: never the raw prefix.
+function RowErrorBlock({ kind }: { kind: RowErrorKind }) {
+  const t = useTranslations("fund.safes.errors");
+  return (
+    <Alert variant="warning" data-testid={`row-error-${kind}`}>
+      <AlertTriangle className="size-4" />
+      <AlertDescription>{t(kind)}</AlertDescription>
+    </Alert>
+  );
 }
 
 // Signing is final (a signature can't be withdrawn, only outvoted by a

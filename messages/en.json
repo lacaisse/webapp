@@ -860,7 +860,7 @@
         "drift": {
           "title": "Signers differ between Gnosis and Celo",
           "body": "The signers, or the number of approvals needed, are not the same on both networks. Match Celo to Gnosis before you change signers again.",
-          "waiting": "A change to match Celo to Gnosis is waiting for approvals.",
+          "waiting": "A signer change is still open. Once it is done on both networks, check here that the signers are the same.",
           "match": "Match Celo to Gnosis",
           "matchConfirm": "This proposes to give Celo the same signers and number of approvals as Gnosis. Current Celo signers must approve it. Once done, anyone not on the Gnosis list can no longer approve on Celo. Gnosis and the money in the account are not affected."
         },

@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { describe, expect, it } from "vitest";
+
+import { refusesApproval, rowErrorKind, sideAction, sideState } from "./pair-rules";
+
+describe("rowErrorKind", () => {
+  it("knows the service's prefixes and the relayer's refusal", () => {
+    expect(rowErrorKind("match_stale: Gnosis's signers changed since")).toBe("match_stale");
+    expect(rowErrorKind("chains_differ: signer changes now go on Gnosis and Celo together")).toBe("chains_differ");
+    expect(rowErrorKind("relayer_no_gas: low")).toBe("relayer_no_gas");
+    expect(rowErrorKind("Relayer holds 5 wei, needs 9")).toBe("relayer_no_gas");
+    expect(rowErrorKind("SafeError relayer_no_gas")).toBe("relayer_no_gas");
+  });
+  it("leaves everything else to the existing mechanisms", () => {
+    expect(rowErrorKind(null)).toBeNull();
+    expect(rowErrorKind("")).toBeNull();
+    expect(rowErrorKind("tx_mismatch: owner")).toBeNull();
+    expect(rowErrorKind("check_unavailable: rpc")).toBeNull();
+    expect(rowErrorKind("execution reverted")).toBeNull();
+  });
+  it("refuses approval only for a stale match and a lone change", () => {
+    expect(refusesApproval("match_stale")).toBe(true);
+    expect(refusesApproval("chains_differ")).toBe(true);
+    expect(refusesApproval("relayer_no_gas")).toBe(false);
+    expect(refusesApproval(null)).toBe(false);
+  });
+});
+
+describe("sideState", () => {
+  it("reads the row and what this browser just did", () => {
+    expect(sideState({ status: "PENDING", signedByMe: false })).toBe("open");
+    expect(sideState({ status: "PENDING", signedByMe: true })).toBe("approved");
+    expect(sideState({ status: "PENDING", signedByMe: false, localSigned: true })).toBe("approved");
+    expect(sideState({ status: "PENDING", signedByMe: false, localExecuted: true })).toBe("done");
+    expect(sideState({ status: "EXECUTED", signedByMe: false })).toBe("done");
+    expect(sideState({ status: "EXECUTING", signedByMe: true })).toBe("executing");
+    expect(sideState({ status: "FAILED", signedByMe: true })).toBe("failed");
+    expect(sideState({ status: "SUPERSEDED", signedByMe: false })).toBe("replaced");
+  });
+});
+
+describe("sideAction", () => {
+  const base = { canAct: true, signer: "passkey" as const, own: false, ownBlocked: false };
+  it("offers the open side's button only", () => {
+    expect(sideAction({ ...base, state: "open" })).toBe("approve");
+    expect(sideAction({ ...base, state: "approved" })).toBeNull();
+    expect(sideAction({ ...base, state: "done" })).toBeNull();
+    expect(sideAction({ ...base, state: "executing" })).toBeNull();
+    expect(sideAction({ ...base, state: "replaced" })).toBeNull();
+  });
+  it("retries a failed side, for any signer", () => {
+    expect(sideAction({ ...base, state: "failed" })).toBe("retry");
+    expect(sideAction({ ...base, signer: "server_key", state: "failed" })).toBe("retry");
+  });
+  it("a server key approves in its own dialog here and by a link on the other network", () => {
+    expect(sideAction({ ...base, signer: "server_key", own: true, state: "open" })).toBe("approve_server_key");
+    expect(sideAction({ ...base, signer: "server_key", state: "open" })).toBe("approve_link");
+  });
+  it("offers nothing to someone who cannot sign, or on a blocked own side", () => {
+    expect(sideAction({ ...base, signer: null, state: "open" })).toBeNull();
+    expect(sideAction({ ...base, canAct: false, state: "open" })).toBeNull();
+    expect(sideAction({ ...base, own: true, ownBlocked: true, state: "open" })).toBeNull();
+    expect(sideAction({ ...base, own: true, ownBlocked: true, state: "failed" })).toBeNull();
+    // the other side's block is unknown here: its own card decides
+    expect(sideAction({ ...base, ownBlocked: true, state: "open" })).toBe("approve");
+  });
+});

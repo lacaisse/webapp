@@ -38,6 +38,7 @@ import { chainLabel } from "@/services/safe/config";
 import type { SafeTxSummary } from "@/services/safe/types";
 
 import { shortAddress } from "../format";
+import { sideAction, sideState, type PairSigner, type SideState } from "../pair-rules";
 import { signTxActions } from "../passkey-hooks";
 
 // A paired signer change (Gnosis and Celo): one row per network, each with its
@@ -55,19 +56,9 @@ export type PairSignSide = {
   signedByMe: boolean;
 };
 
-/** How the viewer approves; null when they can't. */
-export type PairSigner = "passkey" | "server_key" | null;
+export type { PairSigner };
 
 type Local = { signed?: boolean; executed?: boolean; error?: string };
-type SideState = "done" | "approved" | "open" | "executing" | "failed" | "replaced";
-
-function stateOf(s: PairSignSide, local: Local | undefined): SideState {
-  if (local?.executed || s.status === "EXECUTED") return "done";
-  if (s.status === "SUPERSEDED") return "replaced";
-  if (s.status === "EXECUTING") return "executing";
-  if (s.status === "FAILED") return "failed";
-  return local?.signed || s.signedByMe ? "approved" : "open";
-}
 
 export function PairSign({
   sides,
@@ -117,7 +108,14 @@ export function PairSign({
     return () => clearTimeout(timer);
   }, [signing]);
 
-  const states = sides.map((s) => stateOf(s, local[s.transactionId]));
+  const states = sides.map((s) =>
+    sideState({
+      status: s.status,
+      signedByMe: s.signedByMe,
+      localSigned: local[s.transactionId]?.signed,
+      localExecuted: local[s.transactionId]?.executed,
+    }),
+  );
   const done = sides.filter((_, i) => states[i] === "done");
   const notDone = sides.filter((_, i) => states[i] !== "done" && states[i] !== "replaced");
   const chains = (list: PairSignSide[]) => format.list(list.map((s) => chainLabel(s.chainId)));
@@ -176,7 +174,7 @@ export function PairSign({
           const state = states[i]!;
           const chain = chainLabel(s.chainId);
           const own = ownSide?.transactionId === s.transactionId ? ownSide : undefined;
-          const usable = canAct && !own?.blocked;
+          const action = sideAction({ state, canAct, signer, own: Boolean(own), ownBlocked: Boolean(own?.blocked) });
           const error = local[s.transactionId]?.error;
           return (
             <li key={s.transactionId} className="space-y-1.5 px-3 py-2" data-state={state}>
@@ -204,7 +202,7 @@ export function PairSign({
                     </div>
                   </div>
                 </div>
-                {state === "open" && usable && signer === "passkey" && (
+                {action === "approve" && (
                   <Button
                     type="button"
                     size="sm"
@@ -216,10 +214,8 @@ export function PairSign({
                     {t("celo.pair.approveOn", { chain })}
                   </Button>
                 )}
-                {state === "open" && usable && signer === "server_key" &&
-                  (own ? (
-                    own.serverKeyAction
-                  ) : (
+                {action === "approve_server_key" && own?.serverKeyAction}
+                {action === "approve_link" && (
                     // A server-held key signs from that network's own card.
                     <Link
                       href={`/accounts/safes/${s.safeId}#pending`}
@@ -229,8 +225,8 @@ export function PairSign({
                       <ArrowRight />
                       {t("celo.pair.approveOn", { chain })}
                     </Link>
-                  ))}
-                {state === "failed" && usable && (
+                )}
+                {action === "retry" && (
                   <Button
                     type="button"
                     size="sm"
