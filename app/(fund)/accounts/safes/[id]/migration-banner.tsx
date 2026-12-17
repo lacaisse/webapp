@@ -55,7 +55,13 @@ export function MigrationBanner({
     startTransition(async () => {
       const res = await proposeOwnerChangeAction({
         safeId,
-        change: { kind: "SWAP_OWNER", oldOwner: row.ownerAddress, memberUserId: row.userId! },
+        change: {
+          kind: "SWAP_OWNER",
+          oldOwner: row.ownerAddress,
+          memberUserId: row.userId!,
+          // The key this banner shows as the new owner.
+          memberSignerAddress: row.targetAddress ?? undefined,
+        },
       });
       if (stepUp.check(res, () => proposeSwap(row))) return;
       if ("error" in res) {

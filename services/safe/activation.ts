@@ -898,6 +898,8 @@ export async function prepareActivationSigning(a: {
     safeTxHash: tx.safeTxHash as Hex,
     kind: "MATCH_OWNERS",
     summary: tx.summary as SafeTxSummary, // checked just above
+    // The Celo Safe signs its first transaction with the founding threshold.
+    currentThreshold: founding.threshold,
     ctx: NO_CONTEXT,
     key: {
       credentialId: passkey.credentialId,

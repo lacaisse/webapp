@@ -78,6 +78,7 @@ import {
   signTransaction,
   tryExecute,
   unarchiveSafe,
+  withdrawNeedsStepUpFor,
   withdrawProposal,
 } from "./proposals";
 import {
@@ -384,7 +385,7 @@ describe("paired signer changes", () => {
       verifiers: "0x0100c2b78104907f722dabac4c69f826a522b2754de4", rpId: null, counter: 0, backupEligible: true,
       backupState: true, transports: "internal", deployedAt: new Date(), replacedAt: null, createdAt: new Date(),
     });
-    const res = await change({ kind: "ADD_OWNER", memberUserId: "u-d", threshold: 2 });
+    const res = await change({ kind: "ADD_OWNER", memberUserId: "u-d", memberSignerAddress: pk, threshold: 2 });
     expect(res.pair).toHaveLength(2);
     const chains = relayer.passkeySignerCodeState.mock.calls.map(([a]) => a.chainId);
     expect(chains).toContain(100);
@@ -545,12 +546,42 @@ describe("reject, withdraw and retry on a pair", () => {
     expect(rowsOf(C)).toHaveLength(1);
   });
 
-  it("only the proposer or a fund owner withdraws a pair", async () => {
-    const { g } = await openPair();
-    await expect(
-      withdrawProposal({ fundId: FUND.id, safeId: G, transactionId: String(g.id), userId: "u-b", isFundOwner: false }),
-    ).rejects.toMatchObject({ code: "not_owner" });
+  it("withdraw-rule.ts per side: proposer without step-up, a Safe owner with it, nobody else", async () => {
+    const who = (userId: string, isFundOwner = false) => ({ fundId: FUND.id, safeId: G, userId, isFundOwner });
+    let { g } = await openPair();
+    // The proposer: no step-up.
+    expect(await withdrawNeedsStepUpFor({ ...who("u-a"), transactionId: String(g.id) })).toBe(false);
+    // An owner of the Safe (on both sides): step-up, then both go.
+    expect(await withdrawNeedsStepUpFor({ ...who("u-b"), transactionId: String(g.id) })).toBe(true);
+    const res = await withdrawProposal({ ...who("u-b"), transactionId: String(g.id) });
+    expect(res.sides!.map((s) => s.withdrawn)).toEqual([true, true]);
+
+    // Someone who is neither proposer, owner nor fund owner: nothing goes.
+    resetFake();
+    ({ g } = await openPair());
+    db.user.push({ id: "u-x", name: "User u-x", email: "x@x.test" });
+    db.fundMember.push({ fundId: FUND.id, userId: "u-x", role: "ADMIN" });
+    await expect(withdrawProposal({ ...who("u-x"), transactionId: String(g.id) })).rejects.toMatchObject({ code: "not_owner" });
     expect(db.fundSafeTransaction).toHaveLength(2);
+  });
+
+  it("a fund owner who owns no Safe: step-up, and only the side nobody else signed", async () => {
+    const { g, c } = await openPair();
+    db.user.push({ id: "u-o", name: "User u-o", email: "o@x.test" });
+    db.fundMember.push({ fundId: FUND.id, userId: "u-o", role: "OWNER" });
+    // u-b signed the Gnosis side only.
+    db.fundSafeSignature.push({ id: "sig-b-g", transactionId: g.id, ownerAddress: B, signature: sigFor("b1"), source: "LACAISSE", userId: "u-b" });
+    const who = { fundId: FUND.id, safeId: G, transactionId: String(g.id), userId: "u-o", isFundOwner: true };
+    // Asked before anything goes: the Celo side needs it.
+    expect(await withdrawNeedsStepUpFor(who)).toBe(true);
+    const res = await withdrawProposal(who);
+    expect(res.sides!.map((s) => [s.safeId, s.withdrawn, s.code])).toEqual([
+      [G, false, "not_owner"],
+      [C, true, null],
+    ]);
+    expect(rowsOf(G)).toHaveLength(1);
+    expect(rowsOf(C)).toHaveLength(0);
+    void c;
   });
 
   it("retry works per side", async () => {

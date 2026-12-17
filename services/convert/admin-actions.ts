@@ -83,9 +83,9 @@ export async function quoteConversionAction(input: QuoteConversionInput): Promis
   }
 }
 
-// Starting is gated like a proposal from its first half: the order goes out
-// under the fund's name, and the proposal follows seconds later on the same
-// step-up proof.
+// Starting is gated like a proposal (requireProposerStepUp) from its first
+// half: the order goes out under the fund's name, and the proposal follows
+// seconds later.
 export async function startConversionAction(input: StartConversionInput): Promise<StartActionResult> {
   const t = await getTranslations();
   const { fund, user } = await requireFundRole("ADMIN");

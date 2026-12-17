@@ -65,8 +65,17 @@ const proposals = vi.hoisted(() => ({
   signTransaction: vi.fn(),
   unarchiveSafe: vi.fn(),
   withdrawProposal: vi.fn(),
+  withdrawRightFor: vi.fn(),
 }));
-vi.mock("./proposals", () => proposals);
+// The action asks withdrawNeedsStepUpFor (a pair: any open side); for a
+// single proposal that is withdraw-rule.ts on withdrawRightFor's answer.
+vi.mock("./proposals", async () => {
+  const { withdrawNeedsStepUp } = await import("./withdraw-rule");
+  return {
+    ...proposals,
+    withdrawNeedsStepUpFor: async (a: unknown) => withdrawNeedsStepUp(await proposals.withdrawRightFor(a)),
+  };
+});
 vi.mock("./sync", () => ({ syncSafe: vi.fn() }));
 vi.mock("./transfers", () => ({ loadSafeTransfers: vi.fn() }));
 vi.mock("@/services/token/display-tokens", () => ({ getDisplayTokens: vi.fn(async () => []) }));
@@ -222,6 +231,8 @@ describe("step-up before writes", () => {
   it("actions that grant nothing need none", async () => {
     proposals.unarchiveSafe.mockResolvedValue(undefined);
     proposals.withdrawProposal.mockResolvedValue({ mirrored: false });
+    // The proposer withdrawing their own proposal.
+    proposals.withdrawRightFor.mockResolvedValue("proposer");
     signers.finishSigningPasskeyRegistration.mockResolvedValue({
       row: { address: "0x1", backupEligible: true, backupState: true },
       deployed: true,
@@ -234,6 +245,18 @@ describe("step-up before writes", () => {
     ).toHaveProperty("error");
     prisma.fundInvite.deleteMany.mockResolvedValue({ count: 1 });
     expect(await revokeFundInviteAction({ inviteId: "inv1" })).toEqual({ ok: true });
+  });
+
+  it("withdrawing someone else's proposal needs step-up; the proposer's own does not", async () => {
+    stepUp.stepUpRequired.mockResolvedValue(REAUTH);
+    proposals.withdrawProposal.mockResolvedValue({ mirrored: false });
+    for (const right of ["safe_owner", "fund_owner"]) {
+      proposals.withdrawRightFor.mockResolvedValue(right);
+      expect(await withdrawProposalAction({ safeId: "safe1", transactionId: "tx1" })).toEqual(REAUTH);
+    }
+    expect(proposals.withdrawProposal).not.toHaveBeenCalled();
+    proposals.withdrawRightFor.mockResolvedValue("proposer");
+    expect(await withdrawProposalAction({ safeId: "safe1", transactionId: "tx1" })).toEqual({ ok: true, mirrored: false });
   });
 
   it("replacing below quorum returns the Safes to show", async () => {

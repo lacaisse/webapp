@@ -102,6 +102,13 @@ describe("readErc20Metadata", () => {
     await expect(readErc20Metadata(100, USDCE)).rejects.toMatchObject({ code: "not_erc20" });
   });
 
+  it("refuses more than 36 decimals with its own code, accepts 36", async () => {
+    stubRpc("0x6080", { [DECIMALS]: { result: word(37) }, [SYMBOL]: { result: str("X") } });
+    await expect(readErc20Metadata(100, USDCE)).rejects.toMatchObject({ code: "too_many_decimals" });
+    stubRpc("0x6080", { [DECIMALS]: { result: word(36) }, [SYMBOL]: { result: str("X") } });
+    await expect(readErc20Metadata(100, USDCE)).resolves.toMatchObject({ decimals: 36 });
+  });
+
   it("refuses a token without a symbol", async () => {
     stubRpc("0x6080", { [DECIMALS]: { result: word(6) } });
     await expect(readErc20Metadata(100, USDCE)).rejects.toMatchObject({ code: "not_erc20" });

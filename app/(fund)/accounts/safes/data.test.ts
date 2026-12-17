@@ -117,7 +117,7 @@ beforeEach(() => {
 });
 
 describe("getSafe: the check of each row", () => {
-  it("ok, mismatch, refused by the server, and settled", async () => {
+  it("ok, mismatch, a stored refusal a fresh check overrules, and settled", async () => {
     txContextFor.mockResolvedValue(CTX);
     prisma.fundSafe.findFirst.mockResolvedValue(
       safeWith([
@@ -134,12 +134,33 @@ describe("getSafe: the check of each row", () => {
     expect(byNonce.get(5)!.ctx).toEqual(CTX);
     expect(byNonce.get(5)!.raw).toMatchObject({ chainId: 100, safeAddress: SAFE, to: TOKEN, nonce: 5 });
     expect(byNonce.get(6)!.check).toMatchObject({ state: "mismatch", reason: "recipient", stored: false });
-    expect(byNonce.get(7)!.check).toMatchObject({ state: "mismatch", reason: "recipient", stored: true });
+    // Recorded earlier, but the fields check out now: the fresh check wins.
+    expect(byNonce.get(7)!.check).toMatchObject({ state: "ok" });
     expect(byNonce.get(1)!.check.state).toBe("settled");
     expect(byNonce.get(1)!.check.decoded?.calls[0]).toMatchObject({ type: "erc20_transfer", to: BOB });
     expect(byNonce.get(1)!.ctx).toBeNull();
     // one context load for the open rows (same conversion: none)
     expect(txContextFor).toHaveBeenCalledTimes(1);
+  });
+
+  it("a stored refusal is shown when no fresh check was possible", async () => {
+    txContextFor.mockRejectedValue(new Error("rpc down"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    prisma.fundSafe.findFirst.mockResolvedValue(safeWith([row({ nonce: 7, errorMessage: "tx_mismatch: recipient" })]));
+    const safe = await getSafe("fund1", "safe1");
+    expect(safe!.transactions[0]!.check).toMatchObject({ state: "mismatch", reason: "recipient", stored: true });
+    warn.mockRestore();
+  });
+
+  it("a token that cannot be read now makes its transfer 'unavailable', not a mismatch", async () => {
+    txContextFor.mockResolvedValue({
+      tokens: CTX.tokens.filter((t) => t.address !== TOKEN),
+      orders: [],
+      unreadable: [{ key: "fund", address: TOKEN }],
+    });
+    prisma.fundSafe.findFirst.mockResolvedValue(safeWith([row({ nonce: 5 })]));
+    const safe = await getSafe("fund1", "safe1");
+    expect(safe!.transactions[0]!.check.state).toBe("unavailable");
   });
 
   it("a context that cannot load is 'unavailable', never ok; rejections need none", async () => {

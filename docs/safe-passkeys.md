@@ -8,6 +8,9 @@ small on-chain contract — a `SafeWebAuthnSignerProxy` from the Safe passkey mo
 (`safe-global/safe-modules`, `modules/passkey`) — that verifies the passkey's signatures
 through EIP-1271.
 
+The guide for the people who run a fund is [safe-operations.md](./safe-operations.md). This
+document also covers what every Safe transaction goes through, passkey-signed or not.
+
 The previous model (one secp256k1 key per fund × member, AES-GCM encrypted in
 `FundSigner.privateKeyEnc`, signed server-side) is **legacy**: no new server-held key is ever
 created, a stored one only still signs on Safes that list it as a `MEMBER` owner, and every
@@ -22,7 +25,8 @@ such Safe shows a guided migration to passkeys.
 | `EXTERNAL` | any wallet | Safe{Wallet} | — |
 
 `FundPasskeySigner` holds, per (fund, user): the signer contract `address`, the WebAuthn
-`credentialId`, the public key coordinates `publicKeyX` / `publicKeyY`, the `verifiers` word
+`credentialId`, the `rpId` it was registered for (null on rows from before it was recorded:
+`APP_DOMAIN` in production, the fund host in dev, `passkey-rp.ts`), the public key coordinates `publicKeyX` / `publicKeyY`, the `verifiers` word
 the address was derived with, the signature `counter`, and the credential's
 `backupEligible` / `backupState` flags from the last ceremony. One active row (`replacedAt`
 null) per (fund, user); a replacement for a lost device supersedes the old one.
@@ -42,11 +46,15 @@ singleton, guard, modules and fallback handler.
 `0x0100c2b78104907f722dabac4c69f826a522b2754de4` (`passkeyVerifiersFor` in `config.ts`). It
 is part of the CREATE2 salt, so it is frozen on the row at registration and never recomputed.
 
-The signer address comes from `factory.getSigner(x, y, verifiers)` (`relayer.ts
-predictPasskeySignerAddress`); the relayer deploys the proxy with `factory.createSigner`
-(`deployPasskeySigner`, idempotent: nothing is sent when the address already has code). The
-proxy must exist before a Safe lists it as owner — a Safe deploys fine with a code-less
-owner, but the first `checkNSignatures` would then fail `GS024`.
+The signer address is **derived offline** from `(x, y, verifiers)`: the CREATE2 address of
+the proxy the factory would deploy (`signer-address.ts derivePasskeySignerAddress`), so the
+server and a browser get it without an RPC. A stored row whose address or `verifiers` do not
+match its key is refused (`passkeySignerRowMismatch`, and `checkPasskeySigner` which also
+reads the contract code): when a Safe is created or gains an owner, when the key signs, and
+when a failed deployment is retried. The relayer deploys the proxy with `factory.createSigner`
+(`deployPasskeySigner`, idempotent). The proxy must exist before a Safe lists it as owner — a
+Safe deploys fine with a code-less owner, but the first `checkNSignatures` would then fail
+`GS024`.
 
 ## Registration ceremony (`passkey-actions.ts`, `passkey-signers.ts`, `passkey-webauthn.ts`)
 
@@ -54,9 +62,9 @@ owner, but the first `checkNSignatures` would then fail `GS024`.
    single-use challenge (a `Verification` row, 5 min) and returns
    `PublicKeyCredentialCreationOptionsJSON`: `rp.id` = the apex (`APP_DOMAIN`, same as the
    login plugin), user name / display name `Signing key · <fund name> · <email>` so pickers
-   tell it apart from the login passkey, user handle = `sha256("la-caisse:safe-signer:
-   <fundId>:<userId>")` (distinct from the login handle, so a platform authenticator keeps
-   both and a replacement on the same device overwrites the lost one), ES256 only,
+   tell it apart from the login passkey, a fresh user handle for each registration
+   (`signingPasskeyUserHandle`, salted with the challenge id, so creating a new key never
+   overwrites the old one on the device), ES256 only,
    `userVerification: required`, `attestation: none`.
 2. The browser runs `navigator.credentials.create` (`@simplewebauthn/browser`).
 3. `finishSigningPasskeyRegistrationAction` consumes the challenge, verifies the attestation
@@ -72,27 +80,36 @@ the create-Safe form for the current user, and in the migration banner.
 
 ## Signing ceremony
 
-1. The browser calls `navigator.credentials.get` with `allowCredentials` restricted to the
-   member's signing credential for this fund and **challenge = the 32-byte `safeTxHash`**
-   (base64url, no padding, 43 characters), `userVerification: required`.
-2. `signTransactionWithPasskeyAction` verifies the assertion against the stored credential
-   (challenge, origin, rpID, UV flag, P-256 signature), records the counter and backup flags,
-   and — since the member just proved possession with user verification — mints the step-up
-   proof for the session (`issueRecentAuthProof`, method `passkey`): one tap is both the
-   step-up and the signature.
-3. The assertion becomes the module's signature bytes
+The core is `signing-core.ts` and reads no host or fund header: `prepareSigning` and
+`submitSignature` take a user id and a transaction id and check for themselves that the user is
+an ADMIN of the Safe's fund, the Safe is active, the transaction is pending and it passes
+`checkSafeTx`. The caller passes the expected origin, built from `Fund.domain`
+(`action-helpers.ts fundExpectedOrigin`); the rpID comes from the key row.
+
+1. `prepareSigningAction` returns the raw fields, the context to decode them and the handle of
+   the key to use (`passkeyForSafe`: the active one if the Safe lists it, else a replaced one it
+   still lists).
+2. The dialog (`components/safe-signing/sign-tx-dialog.tsx`, decision in `decide.ts`) decodes
+   the fields, runs the check, computes the `safeTxHash` **itself** and refuses when anything
+   differs. `navigator.credentials.get` gets that hash as challenge (base64url, no padding, 43
+   characters), `allowCredentials` restricted to that one credential, `userVerification:
+   required`.
+3. `signTransactionWithPasskeyAction` verifies the assertion against the stored credential
+   (challenge, origin, rpID, UV flag, P-256 signature) and records the counter and backup flags.
+   A signature is **not** a re-authentication: no step-up proof comes from it.
+4. The assertion becomes the module's signature bytes
    (`passkey-signature.ts encodeWebAuthnSignature`):
    `abi.encode(bytes authenticatorData, string clientDataFields, uint256 r, uint256 s)` where
    `clientDataFields` is everything the browser put after `"challenge":"…",` in
    `clientDataJSON` (the contract rebuilds `{"type":"webauthn.get","challenge":"<b64url>",
    <fields>}` and signs over `sha256(authenticatorData ‖ sha256(clientDataJSON))`). `s` is
    normalised to low-s; only the UV flag (0x04) is enforced by the contract.
-4. The core (`proposals.ts signTransactionWithPasskey`) asks the signer contract
+5. The core (`proposals.ts signTransactionWithPasskey`) asks the signer contract
    `isValidSignature(bytes32, bytes)` by `eth_call` (`relayer.ts verifyContractSignature`) —
    the same EIP-1271 judgement the Safe makes — then stores the row as a **standalone Safe
    contract signature**: static part `r = owner address, s = 65, v = 0`, followed by the
    length-prefixed dynamic part (`contractSignature`). `FundSafeSignature.source = PASSKEY`.
-5. `packSignatures` (`safe-tx.ts`) accepts 65-byte static signatures and standalone contract
+6. `packSignatures` (`safe-tx.ts`) accepts 65-byte static signatures and standalone contract
    signatures together: static parts in ascending owner order, every dynamic part appended
    after all static parts with `s` rewritten to its final offset. `tryExecute` packs mixed
    sets this way; the Transaction Service receives the standalone form (it derives
@@ -103,6 +120,49 @@ A **proposal by a passkey owner is stored unsigned** (`awaitingSignature: true`)
 runs the signing ceremony right after, so one click proposes and signs. A dismissed prompt
 leaves a valid unsigned proposal the member signs from the pending list (or withdraws). The
 Transaction Service mirror happens with the first signature.
+
+## Checking what a transaction does
+
+`verify/decode.ts` turns the raw fields (`to`, `value`, `data`, `operation`, `nonce`) into
+calls and `verify/check.ts checkSafeTx` compares them with the stored hash, the kind, the
+summary and a context (token decimals, CoW orders: `verify/context.ts`). Both modules are
+isomorphic. Each kind has exactly one expected shape; an unknown call or kind fails.
+
+| When | On failure |
+| --- | --- |
+| propose, before the row is written | nothing stored |
+| sign (both kinds of signer) | no signature stored |
+| before sending, on the row re-read under the `EXECUTING` claim | not sent, row stays `PENDING` |
+| sync, before mirroring or importing confirmations | neither happens |
+| browser: the Safe page's cards, the signing dialog | no Sign button |
+
+A blocked transaction can still be rejected (an empty transaction at the same nonce) or
+withdrawn. Errors the engine keeps on the row (`errorMessage`): `tx_mismatch: <reason>`
+(reasons: `hash`, `operation`, `unknown_call`, `kind`, `recipient`, `amount`, `token`, `owner`,
+`threshold`, `order`), `check_unavailable: …` (an RPC or database read failed: not a verdict,
+tried again) and `tx_service: …` (mirror refused). `tryExecute` answers a `reason` of
+`threshold`, `relayer_not_configured`, `not_pending`, `config`, `mismatch`, `unavailable` or
+`nonce`. `config` = the live singleton / guard / modules / fallback handler differ from a
+standard Safe.
+
+**Adding a transaction kind**: the `FundSafeTxKind` enum and `SafeTxSummary` (`types.ts`), a
+rule in `RULES` (`verify/check.ts`); for a new call also `verify/decode.ts`, `DecodedCall`
+(`verify/types.ts`), `components/safe-signing/tx-facts.tsx` and the call text in `alerts.ts`;
+`TxContext` only when the rule needs new data; then the kind's list, icon and messages under
+`app/(fund)/accounts/safes/`.
+
+## Address proof
+
+A Safe's address is a hash of the setup it was created with: owners, threshold, salt and the
+proxy code. `FundSafe.setupOwners` / `setupThreshold` keep that setup and
+`services/safe/safe-address.ts` recomputes the address offline. Sync searches the setup of Safes
+created before it was recorded from their owner rows.
+
+- `proven`: the address belongs to a Safe created with exactly that setup and nothing else.
+- `differs`: the page shows a red notice and no address to deposit to; proposing, signing and
+  execution are refused (`address_mismatch`) and the owners get a mail.
+- `unproven`: no setup was recorded or found. The page asks to compare the address in
+  Safe{Wallet}; nothing is blocked.
 
 ## New Safes are passkey-only for members
 
@@ -133,6 +193,46 @@ a 2-of-2 to 1-of-2 is refused (`rules_spare_owner` / `rules_one_person`). The di
 rule live. All-external Safes are left to their owners' judgement. Owner chips show **Backed
 up** / **Device-only** from the credential's BS flag.
 
+## Owners, recipients and creation
+
+- An external owner has a **holder**: a team member or a typed name (required by the forms,
+  with an acknowledgement that the address was checked; older rows have none). The rules above
+  count it as that person.
+- A new external owner may not be the zero or sentinel address, the Safe, the relayer, any La
+  Caisse Safe, or a contract (an EIP-7702 delegated wallet is fine). A transfer may not go to
+  the zero address, the Safe, the sent token's contract or the fund token's contract.
+- At most 5 Safe creations per fund per 24 h. After deployment the owners and threshold are
+  read back from chain; a difference, or a failed read, leaves the Safe `FAILED`.
+- `retrySafeDeployment` is for an owner or the creator, `retryExecution` for an owner. Both
+  take the acting `userId`: the core skips the check without it.
+
+## Alerts
+
+`alerts.ts notifySafe` (never throws, runs after the response) writes one `SAFE_ALERT` email
+row per recipient: the fund's OWNERs plus the team members who own the Safe or hold one of its
+external keys (for key events, the key's holder). Events: `safe_created`, `proposed`, `signed`,
+`executed`, `owners_changed`, `key_registered`, `key_replaced`, `config_drift`. The
+idempotency key keeps one mail per event, state and recipient. Transaction facts in the mail
+are decoded from the raw fields; when they cannot be confirmed the mail says so.
+
+## Safe{Wallet} and sync
+
+A Safe is mirrored to the Transaction Service only when it has an external owner (and the
+service is enabled for the chain): external owners sign in Safe{Wallet} and sync imports their
+confirmations. Transactions **created** in Safe{Wallet} are not imported: La Caisse never
+shows or executes them, and a row whose nonce they used becomes `SUPERSEDED`. A `FAILED` row
+that carries a signature keeps its nonce.
+
+## Conversions
+
+`services/convert/price.ts` prices a CoW leg from Chainlink EUR/USD on Gnosis (1 WXDAI =
+1 USD). The server refuses an order whose minimum is below 95 % of that value
+(`price_refused`), and refuses when the round is older than 36 h (the feed updates daily),
+unreadable or out of range. It is enforced when a conversion starts, when the signed order
+comes back from the browser and when a pre-signature is proposed again. One open conversion
+per Safe and token sold (`conversion_open`, re-checked under an advisory lock). Before the
+pre-signature the stored order is re-read and re-hashed, and must pay the Safe.
+
 ## Migration of server-held owners (`migration.ts`, `migration-state.ts`)
 
 Every ACTIVE Safe that still lists a `MEMBER` owner (or a `PASSKEY` owner whose credential was
@@ -160,23 +260,28 @@ person; `signSafeTxWithSigner` refuses an erased key (`server_key_retired`).
 
 **Lost device**: "Replace (lost device)" on the signing-passkey card registers a successor and
 marks the old row `replacedAt`; every Safe the old address owns shows the banner with a
-`replaced_passkey` row, swapped like a migration. Until that swap executes the member cannot
-sign on that Safe (`passkey_replaced`: the browser only asserts with the active credential, and
-the pending card hides Sign). A further replacement is refused while a previous one still owns
-an unarchived Safe (`passkey_replace_pending`) and beyond three registrations a day
-(`passkey_rate_limited`) — every registration deploys a contract on the relayer's gas.
+`replaced_passkey` row, swapped like a migration. Nothing is destroyed: until that swap
+executes the replaced key **keeps signing** on that Safe (the swap included). When the
+replacement would leave a Safe with fewer usable keys than its threshold, the dialog lists
+those Safes and asks for an acknowledgement (`replace_below_quorum`). A further replacement is
+refused while a previous one still owns an unarchived Safe (`passkey_replace_pending`) and
+beyond three registrations a day (`passkey_rate_limited`) — every registration deploys a
+contract on the relayer's gas.
 
-**Step-up**: a passkey owner is not asked to re-authenticate before proposing (the proposal is
-unsigned and withdrawable until the ceremony, which mints the proof); legacy server-key
-proposers still are. **Mirror failures**: when the Transaction Service refuses a proposal or a
-confirmation, the note is kept on the row (`errorMessage` with prefix `tx_service:`) and shown
-on the pending card; sync's re-propose clears it.
+**Step-up** (list in AGENTS.md "Step-up"): a passkey owner is not asked to re-authenticate
+before proposing a transfer, rejection or conversion step (the proposal is unsigned and
+withdrawable); legacy server-key proposers are, and every owner change is gated. A caller
+handles `reauth_required` with `useStepUp`. **Mirror failures**: when the Transaction Service
+refuses a proposal or a confirmation, the note is kept on the row (`errorMessage` with prefix
+`tx_service:`) and shown on the pending card; sync's re-propose clears it.
 
 ## Tests
 
 - `passkey-signature.test.ts`: the module encoding against a vector the real factory on
   Gnosis accepted (`isValidSignatureForSigner` → `0x1626ba7e`, block 49068533), client-data
   parsing, DER → (r, s) with low-s, flags, contract-signature wrapping / parsing.
+- `signer-address.test.ts`, `verify/*.test.ts`, `signing-core.test.ts`: the derivation, the
+  decoder and checker, the signing core.
 - `safe-tx.test.ts`: packing of mixed ECDSA + contract sets.
 - `owner-rules.test.ts`, `migration-state.test.ts`: the rules and the state machine.
 - `proposals.test.ts`: create-flow refusal of server-key owners, passkey-only creation,

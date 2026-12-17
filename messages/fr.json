@@ -417,7 +417,10 @@
         "pendingTitle": "En attente de signatures",
         "pendingEmpty": "Rien à signer pour le moment.",
         "configWarningTitle": "Configuration non standard",
-        "configWarningBody": "Ce Safe n'est plus un Safe 1.4.1 standard : {drift}. Un module peut exécuter sans signature et un guard peut bloquer ou filtrer les transactions. La Caisse n'exécute plus rien tant que cela n'est pas corrigé dans Safe'{Wallet}'."
+        "configWarningBody": "Ce Safe n'est plus un Safe 1.4.1 standard : {drift}. Un module peut exécuter sans signature et un guard peut bloquer ou filtrer les transactions. La Caisse n'exécute plus rien tant que cela n'est pas corrigé dans Safe'{Wallet}'.",
+        "addressDiffersTitle": "Cette adresse ne correspond pas au Safe créé",
+        "addressDiffersBody": "L'adresse enregistrée pour ce Safe n'est pas celle que donnent ses propriétaires et son seuil à la création. N'y déposez rien. Proposer, signer et exécuter sont bloqués. Vérifiez le Safe dans Safe'{Wallet}' et contactez l'équipe La Caisse.",
+        "addressUnproven": "La Caisse n'a pas pu confirmer cette adresse : comparez-la dans Safe'{Wallet}' avant de déposer."
       },
       "tabs": {
         "transactions": "Transactions",
@@ -921,7 +924,9 @@
         "rate_limited": "Limite atteinte. Réessayez plus tard (le nombre de nouveaux Safes est limité par jour).",
         "holderRequired": "Indiquez qui détient cette clé.",
         "holderNameTooLong": "Le nom est trop long (80 caractères max.).",
-        "acknowledgeRequired": "Confirmez que vous avez vérifié l'adresse avec la personne qui la détient."
+        "acknowledgeRequired": "Confirmez que vous avez vérifié l'adresse avec la personne qui la détient.",
+        "address_mismatch": "L'adresse de ce Safe ne correspond pas au Safe créé. Rien ne peut y être proposé, signé ni exécuté.",
+        "owner_key_changed": "La clé de signature d'un membre de l'équipe a changé depuis votre vérification. Vérifiez à nouveau les propriétaires."
       },
       "archived": {
         "title": "Safes archivés",
@@ -1062,7 +1067,12 @@
           "to": "Vers",
           "value": "Valeur (wei)",
           "data": "Données",
-          "operation": "Opération"
+          "operation": "Opération",
+          "sold": "Vend",
+          "minReceived": "Reçoit au moins",
+          "orderReceiver": "Payé à",
+          "expires": "Valable jusqu'au",
+          "orderDetails": "Ordre"
         },
         "mismatchTitle": "Cette transaction ne correspond pas à sa proposition",
         "mismatchBody": "Ses champs bruts font autre chose que ce que dit la proposition ({reason}). Personne ne peut la signer et elle ne sera pas exécutée. Rejetez-la ou retirez-la.",
@@ -1115,7 +1125,9 @@
           "hashExternal": "Le hash de chaque transaction peut aussi être comparé dans Safe'{Wallet}'.",
           "hashNoExternal": "Les propositions de ce Safe ne sont pas publiées dans Safe'{Wallet}'. Pour vérifier un hash, saisissez les champs bruts dans n’importe quel outil de hash Safe.",
           "externalOnly": "Les transactions créées uniquement dans Safe'{Wallet}' n’apparaissent pas ici."
-        }
+        },
+        "thisSafe": "Ce Safe",
+        "orderUnknown": "La Caisse n'a aucune trace de cet ordre. Ne signez pas."
       }
     },
     "team": {
@@ -2923,7 +2935,8 @@
             "tooMany": "Vous pouvez ajouter au plus {max} jetons personnalisés.",
             "notFound": "Ce jeton n'est plus dans la liste.",
             "addressChecksum": "L'adresse contient une majuscule incorrecte (somme de contrôle). Vérifiez-la ou collez-la en minuscules.",
-            "symbolCollides": "Le symbole « {symbol} » est déjà celui du jeton de la caisse ou d'un jeton intégré ; il prêterait à confusion."
+            "symbolCollides": "Le symbole « {symbol} » est déjà celui du jeton de la caisse ou d'un jeton intégré ; il prêterait à confusion.",
+            "tooManyDecimals": "Ce jeton utilise plus de {max} décimales. La Caisse ne peut pas vérifier ses montants : il ne peut pas être ajouté."
           }
         }
       },

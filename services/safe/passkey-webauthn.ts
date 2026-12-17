@@ -44,7 +44,7 @@ import { SafeError, type Hex } from "@/services/safe/types";
 // passkey module's signature bytes (passkey-signature.ts). The signer
 // contract re-verifies the same bytes on chain (relayer.ts
 // verifyContractSignature) — the local check only makes a bad assertion
-// fail fast and lets the assertion stand in as the step-up proof.
+// fail fast. It is not a re-authentication (no step-up proof comes from it).
 
 export const SIGNING_PASSKEY_RP_NAME = "La Caisse";
 const ES256 = -7;

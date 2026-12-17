@@ -14,8 +14,10 @@ export function SafeAddress({
   linkLabel,
   full,
   className,
+  copyable = true,
 }: {
   address: string;
+  copyable?: boolean; // false: shown, never offered for copying
   href?: string | null;
   linkLabel?: string;
   full?: boolean;
@@ -32,7 +34,7 @@ export function SafeAddress({
       >
         {full ? address : shortAddress(address)}
       </span>
-      <CopyButton value={address} />
+      {copyable && <CopyButton value={address} />}
       {href ? (
         <a
           href={href}

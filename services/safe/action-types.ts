@@ -101,7 +101,7 @@ export type SigningPasskeyHandle = {
   rpId: string;
 };
 export type WithdrawActionResult =
-  | { error: string }
+  | ActionError
   | {
       ok: true;
       mirrored: boolean;

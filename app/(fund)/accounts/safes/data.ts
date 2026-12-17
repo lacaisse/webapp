@@ -24,8 +24,10 @@ import {
   type SafeTransfersFund,
   type SafeTransfersPage,
 } from "@/services/safe/transfers";
+import { proveSafeAddress, type SafeAddressProof } from "@/services/safe/safe-address";
 import type { Address, Hex, SafeTxSummary } from "@/services/safe/types";
 import { txContextFor } from "@/services/safe/verify/context";
+import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "@/services/safe/verify/context-rule";
 import {
   checkSafeTx,
   decodeSafeTx,
@@ -65,6 +67,17 @@ const OPEN_STATUSES: FundSafeTxStatus[] = ["PENDING", "EXECUTING", "FAILED"];
 // List
 // ---------------------------------------------------------------------------
 
+/** The address proof of a Safe row; a pending placeholder proves nothing yet. */
+function proofOf(r: {
+  chainId: number;
+  address: string;
+  saltNonce: string;
+  setupOwners: string[];
+  setupThreshold: number | null;
+}): SafeAddressProof {
+  return isDeployedAddress(r.address) ? proveSafeAddress(r) : "unproven";
+}
+
 export type SafeListRow = {
   id: string;
   name: string;
@@ -77,6 +90,7 @@ export type SafeListRow = {
   pendingCount: number;
   balance: string | null; // human token units, null when unavailable
   celo: CeloCompanion | null;
+  addressProof: SafeAddressProof; // services/safe/safe-address.ts
 };
 
 async function balancesFor(
@@ -125,6 +139,9 @@ export const getSafes = cache(
         threshold: true,
         status: true,
         errorMessage: true,
+        saltNonce: true,
+        setupOwners: true,
+        setupThreshold: true,
         _count: {
           select: {
             owners: { where: { removedAt: null } },
@@ -156,6 +173,7 @@ export const getSafes = cache(
         pendingCount: r._count.transactions,
         balance: byAddress.get(r.address.toLowerCase()) ?? null,
         celo: r.companions[0] ?? null,
+        addressProof: proofOf(r),
       })),
       balancesError: error,
     };
@@ -204,6 +222,7 @@ export type SafeSignatureView = {
   source: FundSafeSignatureSource;
   signedAt: string;
   userName: string | null; // who clicked Sign (LACAISSE)
+  userId: string | null; // the same person's id (null: signed outside La Caisse)
 };
 
 export type SafeTxView = {
@@ -242,13 +261,6 @@ export type SafeTxCheckView =
 const MISMATCH_REASONS: readonly TxMismatch[] = [
   "hash", "operation", "unknown_call", "kind", "recipient", "amount", "token", "owner", "threshold", "order",
 ];
-
-// Kinds whose check reads nothing from the context (same list as the server's
-// services/safe/proposals.ts): they never wait for a context load.
-const NO_CONTEXT_KINDS: readonly string[] = [
-  "REJECTION", "ADD_OWNER", "REMOVE_OWNER", "SWAP_OWNER", "CHANGE_THRESHOLD",
-];
-const EMPTY_CONTEXT: TxContext = { tokens: [], orders: [] };
 
 export function rawFromRow(
   chainId: number,
@@ -305,9 +317,16 @@ export function txCheckView(a: {
     summary: row.summary as SafeTxSummary,
     ctx: a.ctx,
   });
+  // A token of this transaction could not be read now: no verdict.
+  if (checkNotPossible(check, { raw, summary: row.summary, ctx: a.ctx })) {
+    return stored
+      ? { state: "mismatch", reason: stored, decoded: check.decoded, stored: true }
+      : { state: "unavailable", decoded: check.decoded };
+  }
   if (!check.ok) return { state: "mismatch", reason: check.reason, decoded: check.decoded, stored: stored !== null };
-  // A refusal the server recorded stands even if this read passes.
-  if (stored) return { state: "mismatch", reason: stored, decoded: check.decoded, stored: true };
+  // A fresh check that passes wins over a refusal recorded earlier (the
+  // server clears it on its next check); the stored one is only shown when
+  // no fresh check was possible (above).
   return { state: "ok", decoded: check.decoded };
 }
 
@@ -326,6 +345,9 @@ export type SafeDetail = {
   deployTxHash: string | null;
   errorMessage: string | null;
   configWarning: string | null; // non-canonical wiring found by sync (review S6)
+  // The address against the setup it was created with: "differs" blocks
+  // every action and the address is not offered as a deposit address.
+  addressProof: SafeAddressProof;
   lastSyncedAt: string | null;
   primarySafeId: string | null; // set on a Celo row: its Gnosis Safe
   celo: CeloCompanion | null; // set on a Gnosis row that has a Celo row
@@ -433,7 +455,7 @@ export const getSafe = cache(
     // that fails makes those rows "unavailable", never ok.
     const contexts = new Map<string, Promise<TxContext | "unavailable">>();
     const contextFor = (kind: string, conversionId: string | null) => {
-      if (NO_CONTEXT_KINDS.includes(kind)) return Promise.resolve(EMPTY_CONTEXT);
+      if (!kindNeedsContext(kind)) return Promise.resolve(EMPTY_TX_CONTEXT);
       const key = conversionId ?? "";
       let p = contexts.get(key);
       if (!p) {
@@ -453,7 +475,7 @@ export const getSafe = cache(
         return {
           raw,
           ctx: ctx === "unavailable" ? null : ctx,
-          check: txCheckView({ raw, row: tx, open, ctx: ctx ?? EMPTY_CONTEXT }),
+          check: txCheckView({ raw, row: tx, open, ctx: ctx ?? EMPTY_TX_CONTEXT }),
         };
       }),
     );
@@ -479,6 +501,7 @@ export const getSafe = cache(
         source: s.source,
         signedAt: s.signedAt.toISOString(),
         userName: s.user ? userDisplayName(s.user) : null,
+        userId: s.userId ?? null,
       })),
       ...checked[i]!,
     }));
@@ -499,6 +522,7 @@ export const getSafe = cache(
       deployTxHash: safe.deployTxHash,
       errorMessage: safe.errorMessage,
       configWarning: safe.configWarning,
+      addressProof: proofOf(safe),
       lastSyncedAt: safe.lastSyncedAt?.toISOString() ?? null,
       primarySafeId: safe.primarySafeId,
       celo: safe.companions[0] ?? null,

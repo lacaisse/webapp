@@ -10,6 +10,7 @@ import {
   getAddress,
   hexToBigInt,
   http,
+  keccak256,
   parseEventLogs,
   toHex,
   type Chain,
@@ -29,6 +30,7 @@ import {
 } from "@/services/safe/abi";
 import { safeContractsFor, safePasskeyContractsFor } from "@/services/safe/config";
 import { redactRpcKey } from "@/services/safe/redact";
+import { safeProxyCreationCodeFor } from "@/services/safe/safe-address";
 import { predictSafeAddress, safeSetupData } from "@/services/safe/safe-tx";
 import { derivePasskeySignerAddress, passkeySignerInitCode } from "@/services/safe/signer-address";
 import { SafeError, isSafeError, type Address, type Hex, type SafeTx } from "@/services/safe/types";
@@ -374,11 +376,22 @@ export async function deploySafe(a: {
     threshold: BigInt(a.threshold),
     fallbackHandler: contracts.fallbackHandler,
   });
-  const proxyCreationCode = await client.readContract({
-    address: contracts.proxyFactory,
-    abi: SAFE_PROXY_FACTORY_ABI,
-    functionName: "proxyCreationCode",
-  });
+  // The address is computed from the creation code kept in the repo (pinned
+  // by hash in config.ts); a factory answering other code is refused.
+  const proxyCreationCode = safeProxyCreationCodeFor(a.chainId);
+  let liveCode: Hex;
+  try {
+    liveCode = await client.readContract({
+      address: contracts.proxyFactory,
+      abi: SAFE_PROXY_FACTORY_ABI,
+      functionName: "proxyCreationCode",
+    });
+  } catch (e) {
+    throw new SafeError("relayer_failed", `Proxy creation code not read: ${shortMessage(e)}`, { cause: e });
+  }
+  if (keccak256(liveCode) !== keccak256(proxyCreationCode)) {
+    throw new SafeError("config", `The proxy factory on chain ${a.chainId} returns unexpected creation code`);
+  }
   const predicted = predictSafeAddress({
     proxyFactory: contracts.proxyFactory,
     singleton: contracts.singleton,

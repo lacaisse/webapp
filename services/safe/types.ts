@@ -154,6 +154,8 @@ export type SafeErrorCode =
   | "celo_address_taken" // the founding signers already used this address on Celo
   | "tx_mismatch" // the stored fields do not decode to what the proposal says (services/safe/verify)
   | "signer_mismatch" // a passkey signer row does not match its derived address / pinned verifiers
+  | "owner_key_changed" // a team member's active signing key is not the one the form showed
+  | "address_mismatch" // the Safe's address is not the one its recorded setup gives (safe-address.ts)
   | "owner_refused" // the new owner is not allowed (e.g. a contract or the Safe itself)
   | "recipient_refused" // the recipient is not allowed (e.g. the Safe itself)
   | "replace_below_quorum" // replacing a key would leave a Safe below its threshold: acknowledgement needed

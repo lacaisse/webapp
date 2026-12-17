@@ -1023,6 +1023,12 @@ model FundSafe {
   // before deployment and confirmed from the ProxyCreation event.
   saltNonce String
   address   String
+  // The setup the Safe was created with: owners in deployment order (ascending
+  // address) and threshold. With saltNonce and the pinned proxy code they give
+  // `address` back offline (services/safe/safe-address.ts). Empty / null for
+  // Safes created before it was recorded until sync finds it.
+  setupOwners    String[] @default([])
+  setupThreshold Int?
 
   threshold     Int // cached from chain (getThreshold), refreshed by sync
   status        FundSafeStatus @default(DEPLOYING)

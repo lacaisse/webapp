@@ -92,6 +92,10 @@ export type SafeContracts = {
   singleton: Address;
   proxyFactory: Address;
   fallbackHandler: Address;
+  // keccak256 of SafeProxyFactory.proxyCreationCode(): the code the Safe's
+  // address is computed from (safe-address.ts keeps the bytes). Deployment
+  // refuses a factory answering anything else.
+  proxyCreationCodeHash: Hex;
 };
 
 // Canonical Safe 1.4.1 deployments (safe-global/safe-deployments). Verified to
@@ -99,7 +103,8 @@ export type SafeContracts = {
 // because it emits the SafeMultiSigTransaction events the tx-service indexes.
 // Celo has the same deployments at the same addresses, which is what lets one
 // account have the same address on both chains.
-const SAFE_1_4_1: SafeContracts = {
+const SAFE_PROXY_CREATION_CODE_HASH = "0x1856e0ee08399d74e0ea0b03adca210aeade6f748969ac023cdcb4dd62dcaf5f";
+const SAFE_1_4_1: Omit<SafeContracts, "proxyCreationCodeHash"> = {
   version: "1.4.1",
   singleton: "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762",
   proxyFactory: "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67",
@@ -107,8 +112,10 @@ const SAFE_1_4_1: SafeContracts = {
 };
 
 export const SAFE_CONTRACTS_BY_CHAIN: Record<number, SafeContracts> = {
-  [GNOSIS_CHAIN_ID]: SAFE_1_4_1,
-  [CELO_CHAIN_ID]: SAFE_1_4_1,
+  // keccak256 of SafeProxyFactory.proxyCreationCode(): the same factory
+  // bytecode answers the same code on both chains (read from each, pinned).
+  [GNOSIS_CHAIN_ID]: { ...SAFE_1_4_1, proxyCreationCodeHash: SAFE_PROXY_CREATION_CODE_HASH },
+  [CELO_CHAIN_ID]: { ...SAFE_1_4_1, proxyCreationCodeHash: SAFE_PROXY_CREATION_CODE_HASH },
 };
 
 // Canonical MultiSendCallOnly 1.4.1 (safe-global/safe-deployments): the one

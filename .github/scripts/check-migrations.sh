@@ -78,3 +78,12 @@ ALTER DEFAULT PRIVILEGES FOR ROLE app IN SCHEMA public GRANT ALL ON TABLES TO an
 ALTER DEFAULT PRIVILEGES FOR ROLE app IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated;
 SQL
 check api_roles
+
+# The database-backed auth tests (session host binding, attempt limits, login
+# passkey rules) need a migrated database, so they run here and not in `npm test`.
+admin postgres <<'SQL'
+CREATE DATABASE auth_db_test OWNER app;
+SQL
+auth_url="$(app_url auth_db_test)"
+DIRECT_URL="$auth_url" DATABASE_URL="$auth_url" npx prisma migrate deploy
+AUTH_DB_TEST_URL="$auth_url" npx vitest run services/auth/auth-core.db.test.ts

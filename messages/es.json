@@ -395,7 +395,10 @@
         "pendingTitle": "Esperando firmas",
         "pendingEmpty": "Nada que firmar por ahora.",
         "configWarningTitle": "Configuración no estándar",
-        "configWarningBody": "Este ya no es un Safe 1.4.1 estándar: {drift}. Un módulo puede ejecutar sin firmas y un guard puede bloquear o filtrar transacciones. La Caisse no ejecuta nada hasta que se corrija en Safe'{Wallet}'."
+        "configWarningBody": "Este ya no es un Safe 1.4.1 estándar: {drift}. Un módulo puede ejecutar sin firmas y un guard puede bloquear o filtrar transacciones. La Caisse no ejecuta nada hasta que se corrija en Safe'{Wallet}'.",
+        "addressDiffersTitle": "Esta dirección no corresponde al Safe creado",
+        "addressDiffersBody": "La dirección guardada para este Safe no es la que dan sus propietarios y su umbral al crearlo. No deposites en ella. Proponer, firmar y ejecutar están bloqueados. Revisa el Safe en Safe'{Wallet}' y contacta con el equipo de La Caisse.",
+        "addressUnproven": "La Caisse no pudo confirmar esta dirección: compárala en Safe'{Wallet}' antes de depositar."
       },
       "tabs": {
         "transactions": "Transacciones",
@@ -899,7 +902,9 @@
         "rate_limited": "Límite alcanzado. Inténtalo más tarde (hay un máximo diario de Safes nuevos).",
         "holderRequired": "Indica quién tiene esta clave.",
         "holderNameTooLong": "El nombre es demasiado largo (máx. 80 caracteres).",
-        "acknowledgeRequired": "Confirma que has comprobado la dirección con quien la tiene."
+        "acknowledgeRequired": "Confirma que has comprobado la dirección con quien la tiene.",
+        "address_mismatch": "La dirección de este Safe no corresponde al Safe creado. No se puede proponer, firmar ni ejecutar nada en él.",
+        "owner_key_changed": "La clave de firma de un miembro del equipo cambió desde que la revisaste. Revisa de nuevo los propietarios."
       },
       "archived": {
         "title": "Safes archivados",
@@ -1040,7 +1045,12 @@
           "to": "Hacia",
           "value": "Valor (wei)",
           "data": "Datos",
-          "operation": "Operación"
+          "operation": "Operación",
+          "sold": "Vende",
+          "minReceived": "Recibe al menos",
+          "orderReceiver": "Pagado a",
+          "expires": "Válido hasta",
+          "orderDetails": "Orden"
         },
         "mismatchTitle": "Esta transacción no corresponde a su propuesta",
         "mismatchBody": "Sus campos en bruto hacen otra cosa de lo que dice la propuesta ({reason}). Nadie puede firmarla y no se ejecutará. Recházala o retírala.",
@@ -1093,7 +1103,9 @@
           "hashExternal": "El hash de cada transacción también se puede comparar en Safe'{Wallet}'.",
           "hashNoExternal": "Las propuestas de este Safe no se publican en Safe'{Wallet}'. Para comprobar un hash, introduce los campos en bruto en cualquier herramienta de hash de Safe.",
           "externalOnly": "Las transacciones creadas solo en Safe'{Wallet}' no aparecen aquí."
-        }
+        },
+        "thisSafe": "Este Safe",
+        "orderUnknown": "La Caisse no tiene registro de esta orden. No firmes."
       }
     },
     "team": {
@@ -2851,7 +2863,8 @@
             "tooMany": "Puedes añadir como máximo {max} tokens personalizados.",
             "notFound": "Este token ya no está en la lista.",
             "addressChecksum": "La dirección tiene una mayúscula incorrecta (suma de verificación). Compruébela o péguela en minúsculas.",
-            "symbolCollides": "El símbolo «{symbol}» ya es el del token del fondo o de un token integrado; sería confuso."
+            "symbolCollides": "El símbolo «{symbol}» ya es el del token del fondo o de un token integrado; sería confuso.",
+            "tooManyDecimals": "Este token usa más de {max} decimales. La Caisse no puede comprobar sus importes, así que no se puede añadir."
           }
         }
       },
