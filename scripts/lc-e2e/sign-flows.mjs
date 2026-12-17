@@ -1022,6 +1022,7 @@ export const SIGN_UPGRADE_ON = [
       await waitNonce(ctx, safe, n + 1);
       const owners = lower(ctx.chain.read.owners(safe));
       expect(owners.includes(fresh.toLowerCase()) && !owners.includes(old.toLowerCase()), `owners on chain: ${owners}`);
+      ctx.state.swapped = true;
       return `#${n}: ${old} → ${fresh} on chain; /t named the new key as C's and the old one as C's replaced key, no unknown mark`;
     },
   },
@@ -1029,6 +1030,7 @@ export const SIGN_UPGRADE_ON = [
     id: "older-key-after-swap",
     title: "after the swap, C's moved key has no older-key badge; A's and B's still have one",
     async run(ctx) {
+      if (!ctx.state.swapped) throw new Blocked("the swap of C's key did not execute");
       const r = await olderKeys(ctx.ui.A, ctx.state.safeId, ctx.people.C.name);
       expect(r.total === 2 && r.onRow === 0, `older-key badges after the swap: ${r.total} (C's row: ${r.onRow})`);
       return "badges: A and B only";
@@ -1038,6 +1040,7 @@ export const SIGN_UPGRADE_ON = [
     id: "moved-key-signs",
     title: "the moved key signs on the signing host",
     async run(ctx) {
+      if (!ctx.state.swapped) throw new Blocked("the swap of C's key did not execute");
       const to = randomAddress();
       const { nonce } = await proposeTransfer(ctx, "A", { to, amount: "0.2", token: "WXDAI" });
       await signChecked(ctx, "C", nonce, { amount: "0.2 WXDAI", recipient: to });
@@ -1121,6 +1124,8 @@ export const SIGN_UPGRADE_OFF_AGAIN = [
     title: "switched off again: the key made on the signing host gets the clear refusal, the others sign on the fund host",
     async run(ctx) {
       if (!ctx.state.replaced) throw new Blocked("no key made on the signing host");
+      // Until the swap executes, C's replaced key is still an owner and signs anywhere, as documented.
+      if (!ctx.state.swapped) throw new Blocked("the swap of C's key did not execute");
       const to = randomAddress();
       const { nonce } = await proposeTransfer(ctx, "A", { to, amount: "0.1", token: "WXDAI" });
       const txId = txIdAt(ctx, ctx.state.safeId, nonce);

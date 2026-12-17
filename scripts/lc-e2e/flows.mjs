@@ -64,7 +64,8 @@ async function forkSend(ctx, from, to, data, value = 0n) {
   await rpc(url, "anvil_impersonateAccount", [from]);
   const hash = await rpc(url, "eth_sendTransaction", [{ from, to, data, value: `0x${value.toString(16)}`, gas: "0x2DC6C0" }]);
   await rpc(url, "anvil_stopImpersonatingAccount", [from]);
-  const r = await waitFor(`receipt ${hash}`, () => rpc(url, "eth_getTransactionReceipt", [hash]), { timeoutMs: 30_000, everyMs: 200 });
+  // A forked transaction reads untouched state from the fork URL: allow for a slow public RPC.
+  const r = await waitFor(`receipt ${hash}`, () => rpc(url, "eth_getTransactionReceipt", [hash]), { timeoutMs: 120_000, everyMs: 200 });
   if (r.status !== "0x1") throw new Expectation(`fork transaction to ${to} reverted (${hash})`);
   return hash;
 }
