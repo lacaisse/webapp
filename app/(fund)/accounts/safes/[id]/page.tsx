@@ -68,6 +68,7 @@ import {
   type SafeDetail,
   type SafeRoute,
 } from "../data";
+import { addressOfferedForDeposit } from "@/services/safe/safe-address";
 import { formatNative, isDeployedAddress, isLowGas, thresholdLabel } from "../format";
 import { SignTxHost } from "../passkey-hooks";
 import { RetryDeployButton } from "../retry-deploy-button";
@@ -76,6 +77,7 @@ import { SafeDetailSkeleton, SafeTxListSkeleton } from "../skeleton";
 import { SafeStatusBadge } from "../status-badge";
 import { CeloActivation } from "./celo-activation";
 import { ChainSwitch } from "./chain-switch";
+import { ConfirmAddressDialog } from "./confirm-address-dialog";
 import { ConversionsCard } from "./conversions-card";
 import { ConvertDialog, type ConvertPairOption } from "./convert-dialog";
 import { DriftWarning } from "./drift-warning";
@@ -255,9 +257,13 @@ async function SafeDetailView({
     getSafeBalance(safe.chainId, safe.address, token),
     getExtraBalances(display, hasTokens ? [safe.address] : [], safe.chainId),
   ]).then(([main, extra]) => ({ main, extra }));
-  // A Safe whose address is not the one its setup gives is shown, never
-  // driven: no proposing, signing or execution from this page.
+  // A Safe whose address differs from its seal or setup is shown, never
+  // driven: no proposing, signing or execution from this page. Only a proven
+  // (sealed) address is offered for copying and deposits.
   const addressDiffers = safe.addressProof === "differs";
+  const addressProven = addressOfferedForDeposit(safe.addressProof);
+  const canConfirmAddress =
+    membership.role === "OWNER" || safe.owners.some((o) => o.userId === user.id);
   const active = safe.status === "ACTIVE" && !addressDiffers;
   // Token conversions (services/convert): the pairs this fund is offered
   // (both ends among its display tokens) and this Safe's conversions.
@@ -362,7 +368,7 @@ async function SafeDetailView({
                 href={isCelo ? explorerAddressUrl(safe.chainId, safe.address) : undefined}
                 linkLabel={isCelo ? t("tx.details.viewOnExplorer") : undefined}
                 full
-                copyable={!addressDiffers}
+                copyable={addressProven}
               />
               {safe.status !== "DEPLOYING" && (
                 <a
@@ -483,10 +489,18 @@ async function SafeDetailView({
       {deployed && safe.status === "ACTIVE" && safe.addressProof === "unproven" && (
         <Alert variant="warning" data-testid="address-unproven">
           <AlertTriangle className="size-4" />
-          <AlertDescription>{t("detail.addressUnproven")}</AlertDescription>
+          <AlertTitle>{t("detail.addressUnprovenTitle")}</AlertTitle>
+          <AlertDescription>
+            <p>{t("detail.addressUnproven")}</p>
+            {canConfirmAddress && (
+              <div className="mt-2">
+                <ConfirmAddressDialog safeId={safe.id} hasPasskey={hasPasskey} names={names} />
+              </div>
+            )}
+          </AlertDescription>
         </Alert>
       )}
-      {deployed && safe.status === "ACTIVE" && !addressDiffers && (
+      {deployed && safe.status === "ACTIVE" && addressProven && (
         <DepositCheckNote
           chainId={safe.chainId}
           address={safe.address}

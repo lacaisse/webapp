@@ -4,10 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { SAFE_CONTRACTS_BY_CHAIN } from "@/services/safe/config";
 import {
-  findSafeSetup,
-  proveSafeAddress,
-  requireSafeAddressNotDiffering,
+  addressProofFrom,
   safeAddressFor,
+  setupGivesAddress,
   safeProxyCreationCodeFor,
   SAFE_PROXY_CREATION_CODE_1_4_1,
 } from "@/services/safe/safe-address";
@@ -62,52 +61,40 @@ describe("proxy creation code", () => {
   });
 });
 
-describe("proveSafeAddress", () => {
+describe("setupGivesAddress", () => {
   const address = safeAddressFor({ chainId: 100, saltNonce: SALT, owners: [B, A, C], threshold: 2 });
   const base = { chainId: 100, address, saltNonce: SALT.toString() };
 
-  it("proven: the recorded setup gives the address, in any owner order", () => {
-    expect(proveSafeAddress({ ...base, setupOwners: [A, B, C], setupThreshold: 2 })).toBe("proven");
-    expect(proveSafeAddress({ ...base, setupOwners: [C, A, B], setupThreshold: 2 })).toBe("proven");
-    expect(proveSafeAddress({ ...base, address: address.toLowerCase(), setupOwners: [A, B, C], setupThreshold: 2 })).toBe("proven");
+  it("matches: the recorded setup gives the address, in any owner order", () => {
+    expect(setupGivesAddress({ ...base, setupOwners: [A, B, C], setupThreshold: 2 })).toBe("matches");
+    expect(setupGivesAddress({ ...base, setupOwners: [C, A, B], setupThreshold: 2 })).toBe("matches");
+    expect(setupGivesAddress({ ...base, address: address.toLowerCase(), setupOwners: [A, B, C], setupThreshold: 2 })).toBe("matches");
   });
 
-  it("differs: another owner set, threshold, salt or address", () => {
-    expect(proveSafeAddress({ ...base, setupOwners: [A, B, D], setupThreshold: 2 })).toBe("differs");
-    expect(proveSafeAddress({ ...base, setupOwners: [A, B, C], setupThreshold: 1 })).toBe("differs");
-    expect(proveSafeAddress({ ...base, saltNonce: "1", setupOwners: [A, B, C], setupThreshold: 2 })).toBe("differs");
-    expect(proveSafeAddress({ ...base, address: D, setupOwners: [A, B, C], setupThreshold: 2 })).toBe("differs");
-    expect(proveSafeAddress({ ...base, setupOwners: ["0xnot"], setupThreshold: 1 })).toBe("differs");
-    expect(() => requireSafeAddressNotDiffering({ ...base, setupOwners: [A], setupThreshold: 1 })).toThrow(
-      expect.objectContaining({ code: "address_mismatch" }),
-    );
+  it("differs: another owner set, threshold, salt or address, or a malformed record", () => {
+    expect(setupGivesAddress({ ...base, setupOwners: [A, B, D], setupThreshold: 2 })).toBe("differs");
+    expect(setupGivesAddress({ ...base, setupOwners: [A, B, C], setupThreshold: 1 })).toBe("differs");
+    expect(setupGivesAddress({ ...base, saltNonce: "1", setupOwners: [A, B, C], setupThreshold: 2 })).toBe("differs");
+    expect(setupGivesAddress({ ...base, address: D, setupOwners: [A, B, C], setupThreshold: 2 })).toBe("differs");
+    expect(setupGivesAddress({ ...base, setupOwners: ["0xnot"], setupThreshold: 1 })).toBe("differs");
   });
 
-  it("unproven: nothing recorded (and that is not refused)", () => {
-    expect(proveSafeAddress({ ...base, setupOwners: [], setupThreshold: null })).toBe("unproven");
-    expect(proveSafeAddress({ ...base, setupOwners: [A], setupThreshold: null })).toBe("unproven");
-    expect(() => requireSafeAddressNotDiffering({ ...base, setupOwners: [], setupThreshold: null })).not.toThrow();
+  it("unknown: nothing recorded", () => {
+    expect(setupGivesAddress({ ...base, setupOwners: [], setupThreshold: null })).toBe("unknown");
+    expect(setupGivesAddress({ ...base, setupOwners: [A], setupThreshold: null })).toBe("unknown");
   });
 });
 
-describe("findSafeSetup", () => {
-  it("finds the setup among the owner rows, removed owners included", () => {
-    // Created with A, B, C at 2; C was later swapped for D.
-    const address = safeAddressFor({ chainId: 100, saltNonce: SALT, owners: [A, B, C], threshold: 2 });
-    const hit = findSafeSetup({ chainId: 100, address, saltNonce: SALT, candidates: [A, B, D, C], likely: [A, B, D] });
-    expect(hit).toEqual({ owners: [A, B, C], threshold: 2 });
-  });
-
-  it("returns null when no subset matches, and refuses more than 12 candidates", () => {
-    expect(findSafeSetup({ chainId: 100, address: D, saltNonce: SALT, candidates: [A, B, C] })).toBeNull();
-    const many = Array.from({ length: 13 }, (_, i) => getAddress(`0x${(i + 1).toString(16).padStart(40, "0")}`));
-    expect(findSafeSetup({ chainId: 100, address: D, saltNonce: SALT, candidates: many })).toBeNull();
-  });
-
-  it("searches 12 candidates within its bound in reasonable time", () => {
-    const many = Array.from({ length: 12 }, (_, i) => getAddress(`0x${(i + 1).toString(16).padStart(40, "0")}`));
-    const started = Date.now();
-    expect(findSafeSetup({ chainId: 100, address: D, saltNonce: SALT, candidates: many })).toBeNull();
-    expect(Date.now() - started).toBeLessThan(20_000);
+describe("addressProofFrom", () => {
+  it("only a valid seal proves; a wrong seal or a differing setup is red; no seal is amber", () => {
+    expect(addressProofFrom("matches", "valid")).toBe("proven");
+    expect(addressProofFrom("unknown", "valid")).toBe("proven");
+    expect(addressProofFrom("differs", "valid")).toBe("differs");
+    expect(addressProofFrom("matches", "invalid")).toBe("differs");
+    expect(addressProofFrom("unknown", "invalid")).toBe("differs");
+    expect(addressProofFrom("matches", "absent")).toBe("unproven");
+    expect(addressProofFrom("unknown", "absent")).toBe("unproven");
+    expect(addressProofFrom("differs", "absent")).toBe("differs");
+    expect(addressProofFrom("matches", "unavailable")).toBe("unproven");
   });
 });

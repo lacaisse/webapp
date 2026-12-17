@@ -418,9 +418,20 @@
         "pendingEmpty": "Rien à signer pour le moment.",
         "configWarningTitle": "Configuration non standard",
         "configWarningBody": "Ce Safe n'est plus un Safe 1.4.1 standard : {drift}. Un module peut exécuter sans signature et un guard peut bloquer ou filtrer les transactions. La Caisse n'exécute plus rien tant que cela n'est pas corrigé dans Safe'{Wallet}'.",
-        "addressDiffersTitle": "Cette adresse ne correspond pas au Safe créé",
-        "addressDiffersBody": "L'adresse enregistrée pour ce Safe n'est pas celle que donnent ses propriétaires et son seuil à la création. N'y déposez rien. Proposer, signer et exécuter sont bloqués. Vérifiez le Safe dans Safe'{Wallet}' et contactez l'équipe La Caisse.",
-        "addressUnproven": "La Caisse n'a pas pu confirmer cette adresse : comparez-la dans Safe'{Wallet}' avant de déposer."
+        "addressDiffersTitle": "Cette adresse ne correspond pas à ce que La Caisse a enregistré",
+        "addressDiffersBody": "L'adresse enregistrée pour ce Safe ne correspond pas à ce que La Caisse a enregistré à sa création ou à la confirmation de son adresse. N'y déposez rien. Proposer, signer et exécuter sont bloqués. Vérifiez le Safe dans Safe'{Wallet}' et contactez l'équipe La Caisse.",
+        "addressUnproven": "La Caisse n'a pas encore confirmé cette adresse. Ne déposez rien tant qu'un propriétaire ne l'a pas comparée avec l'adresse notée à la création du Safe, ou avec celle qu'un autre propriétaire lit dans son propre Safe'{Wallet}', ouvert directement et pas par le lien de cette page.",
+        "addressUnprovenTitle": "Confirmez l'adresse de ce Safe",
+        "confirmAddress": {
+          "open": "J'ai comparé cette adresse",
+          "title": "Confirmer l'adresse du Safe",
+          "description": "Comparez cette adresse avec celle notée à la création du Safe, ou avec celle qu'un autre propriétaire lit dans son propre Safe'{Wallet}', ouvert directement et pas par le lien de cette page. Les propriétaires et le seuil viennent d'être lus sur la chaîne.",
+          "reading": "Lecture du Safe sur la chaîne…",
+          "address": "Adresse",
+          "ownersOnChain": "Propriétaires sur la chaîne ({threshold} sur {count} pour signer)",
+          "check": "J'ai comparé l'adresse de cette façon, puis les propriétaires et le seuil : ils sont identiques.",
+          "confirm": "Confirmer l'adresse"
+        }
       },
       "tabs": {
         "transactions": "Transactions",
@@ -648,7 +659,7 @@
         "withdrawMirrored": "Ce Safe a des signataires externes : la proposition reste visible dans Safe'{Wallet}', où elle peut encore être signée. Pour l'empêcher définitivement, proposez plutôt un rejet.",
         "withdrawConfirm": "Retirer la proposition",
         "formerMember": "N'est plus membre de l'équipe",
-        "configBlocked": "Exécution suspendue : la configuration du Safe n'est pas standard.",
+        "configBlocked": "Exécution suspendue : voir l'avertissement en haut de cette page.",
         "signWithPasskey": "Signer avec la passkey",
         "mirrorFailed": "Safe'{Wallet}' n'a pas encore cette transaction ({error}). Nouvel essai à chaque synchronisation.",
         "passkeyReplaced": "Votre passkey sur ce Safe a été remplacée : terminez le remplacement de propriétaire pour signer à nouveau."
@@ -931,8 +942,9 @@
         "holderRequired": "Indiquez qui détient cette clé.",
         "holderNameTooLong": "Le nom est trop long (80 caractères max.).",
         "acknowledgeRequired": "Confirmez que vous avez vérifié l'adresse avec la personne qui la détient.",
-        "address_mismatch": "L'adresse de ce Safe ne correspond pas au Safe créé. Rien ne peut y être proposé, signé ni exécuté.",
-        "owner_key_changed": "La clé de signature d'un membre de l'équipe a changé depuis votre vérification. Vérifiez à nouveau les propriétaires."
+        "address_mismatch": "L'adresse de ce Safe ne correspond pas à ce que La Caisse a enregistré. Rien ne peut y être proposé, signé ou exécuté.",
+        "owner_key_changed": "La clé de signature d'un membre de l'équipe a changé depuis votre vérification. Vérifiez à nouveau les propriétaires.",
+        "config_drift": "La configuration de ce Safe n'est pas celle attendue. Son adresse ne peut pas être confirmée."
       },
       "archived": {
         "title": "Safes archivés",
@@ -2779,7 +2791,17 @@
           "config_drift": {
             "subject": "{fundName} : vérifiez la configuration de {safeName}",
             "intro": "La configuration d'un Safe de {fundName} diffère de celle attendue.",
-            "notYou": "Si personne dans votre équipe n'a fait ce changement, ne signez et n'exécutez rien sur ce Safe et contactez dès maintenant les autres propriétaires de la caisse."
+            "notYou": "Si personne dans votre équipe n'a fait ce changement, ne signez et n'exécutez rien sur ce Safe et contactez dès maintenant les autres propriétaires de la caisse.",
+            "address_unconfirmed": {
+              "subject": "{fundName} : l'adresse de {safeName} n'est pas confirmée",
+              "intro": "La Caisse n'a pas confirmé l'adresse de {safeName} : {address}. Personne ne doit y déposer tant qu'un propriétaire ne l'a pas comparée.",
+              "notYou": "Pour la comparer, un propriétaire utilise l'adresse notée à la création du Safe, ou celle qu'un autre propriétaire lit dans son propre Safe'{Wallet}', ouvert directement et pas par un lien de cet e-mail. Si elle est identique, il clique sur « J'ai comparé cette adresse » sur la page du Safe dans La Caisse. D'ici là, La Caisse ne propose pas l'adresse pour des dépôts."
+            },
+            "address_confirmed": {
+              "subject": "{fundName} : l'adresse de {safeName} a été confirmée",
+              "intro": "Une personne a confirmé l'adresse d'un Safe de {fundName} après l'avoir comparée dans Safe'{Wallet}'.",
+              "notYou": "Si personne dans votre équipe ne l'a fait, ne déposez rien sur ce Safe et contactez dès maintenant les autres propriétaires de la caisse."
+            }
           }
         },
         "confirmed": "Ce que fait la transaction, lu dans la transaction elle-même :",

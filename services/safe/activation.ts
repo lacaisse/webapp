@@ -52,7 +52,9 @@ import {
   type PasskeySignerRow,
 } from "@/services/safe/passkey-signers";
 import { redactRpcKey } from "@/services/safe/redact";
-import { findSafeSetup, proveSafeAddress, safeAddressFor, sortSafeOwners } from "@/services/safe/safe-address";
+import { safeAddressProof } from "@/services/safe/address-seal";
+import { safeAddressFor, setupGivesAddress, sortSafeOwners } from "@/services/safe/safe-address";
+import { findSafeSetup } from "@/services/safe/setup-search";
 import {
   describeSafeConfigDrift,
   hasContractCode,
@@ -134,6 +136,7 @@ const primarySelect = {
   deployTxHash: true,
   setupOwners: true,
   setupThreshold: true,
+  addressSeal: true,
   createdAt: true,
   activationBroadcasts: true,
 } as const;
@@ -153,6 +156,7 @@ type Primary = {
   // The setup the address was created with (lc2's record, safe-address.ts).
   setupOwners: string[];
   setupThreshold: number | null;
+  addressSeal: string | null; // the server's seal on the address (address-seal.ts)
   createdAt: Date;
   activationBroadcasts: number; // sends spent on this Safe's activation, kept across Cancel
 };
@@ -272,7 +276,7 @@ async function ownerChangeOpen(primaryId: string): Promise<boolean> {
  * The owners (ascending) and threshold the Gnosis Safe was created with:
  * lc2's recorded setup (FundSafe.setupOwners / setupThreshold), proven again
  * against the address on every call; else a search of its owner rows
- * (findSafeSetup, as sync does), else the calldata of its deployment (a
+ * (setup-search.ts), else the calldata of its deployment (a
  * direct createProxyWithNonce on our factory with our singleton). Every
  * source is accepted only if CREATE2 with the pinned proxy code gives the
  * Safe's address (safeAddressFor); a found setup is recorded for both tasks.
@@ -281,11 +285,11 @@ async function ownerChangeOpen(primaryId: string): Promise<boolean> {
  * nothing proves a setup.
  */
 export async function resolveFounding(primary: Primary): Promise<OwnerSet | null> {
-  const proof = proveSafeAddress({ ...primary, chainId: GNOSIS_CHAIN_ID });
-  if (proof === "differs") {
+  const row = { ...primary, chainId: GNOSIS_CHAIN_ID };
+  if (safeAddressProof(row) === "differs") {
     throw new SafeError("address_mismatch", "The Safe's address does not match the setup it was created with");
   }
-  if (proof === "proven") {
+  if (setupGivesAddress(row) === "matches") {
     return { owners: sortSafeOwners(primary.setupOwners), threshold: primary.setupThreshold! };
   }
 
@@ -332,7 +336,8 @@ export async function resolveFounding(primary: Primary): Promise<OwnerSet | null
   if (found) {
     try {
       await prisma.fundSafe.updateMany({
-        where: { id: primary.id, fundId: primary.fundId, setupThreshold: null },
+        // Not under a seal: it covers the setup, a new one would make the address differ.
+        where: { id: primary.id, fundId: primary.fundId, setupThreshold: null, addressSeal: null },
         data: { setupOwners: found.owners, setupThreshold: found.threshold },
       });
     } catch (e) {

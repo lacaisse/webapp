@@ -401,9 +401,20 @@
         "pendingEmpty": "Op dit moment niets te tekenen.",
         "configWarningTitle": "Niet-standaard configuratie",
         "configWarningBody": "Dit is geen standaard Safe 1.4.1 meer: {drift}. Een module kan uitvoeren zonder handtekeningen en een guard kan transacties blokkeren of filteren. La Caisse voert niets uit tot dit in Safe'{Wallet}' is hersteld.",
-        "addressDiffersTitle": "Dit adres komt niet overeen met de aangemaakte Safe",
-        "addressDiffersBody": "Het opgeslagen adres van deze Safe is niet het adres dat de eigenaars en de drempel bij het aanmaken geven. Stort er niets op. Voorstellen, ondertekenen en uitvoeren zijn geblokkeerd. Controleer de Safe in Safe'{Wallet}' en neem contact op met het La Caisse-team.",
-        "addressUnproven": "La Caisse kon dit adres niet bevestigen: vergelijk het in Safe'{Wallet}' voordat je stort."
+        "addressDiffersTitle": "Dit adres komt niet overeen met wat La Caisse vastlegde",
+        "addressDiffersBody": "Het opgeslagen adres van deze Safe komt niet overeen met wat La Caisse vastlegde bij het aanmaken of bij de bevestiging van het adres. Stort er niets op. Voorstellen, ondertekenen en uitvoeren zijn geblokkeerd. Controleer de Safe in Safe'{Wallet}' en neem contact op met het La Caisse-team.",
+        "addressUnproven": "La Caisse heeft dit adres nog niet bevestigd. Stort niets tot een eigenaar het heeft vergeleken met het adres dat bij het aanmaken van de Safe werd genoteerd, of met het adres dat een andere eigenaar voorleest uit zijn eigen Safe'{Wallet}', daar rechtstreeks geopend en niet via de link op deze pagina.",
+        "addressUnprovenTitle": "Bevestig het adres van deze Safe",
+        "confirmAddress": {
+          "open": "Ik heb dit adres vergeleken",
+          "title": "Het adres van de Safe bevestigen",
+          "description": "Vergelijk dit adres met het adres dat bij het aanmaken van de Safe werd genoteerd, of met het adres dat een andere eigenaar voorleest uit zijn eigen Safe'{Wallet}', daar rechtstreeks geopend en niet via de link op deze pagina. Eigenaars en drempel zijn net van de keten gelezen.",
+          "reading": "De Safe wordt op de chain gelezen…",
+          "address": "Adres",
+          "ownersOnChain": "Eigenaars op de chain ({threshold} van {count} om te ondertekenen)",
+          "check": "Ik heb het adres zo vergeleken, daarna de eigenaars en de drempel: ze zijn gelijk.",
+          "confirm": "Adres bevestigen"
+        }
       },
       "tabs": {
         "transactions": "Transacties",
@@ -631,7 +642,7 @@
         "withdrawMirrored": "Deze Safe heeft externe ondertekenaars: het voorstel blijft zichtbaar in Safe'{Wallet}', waar het nog ondertekend kan worden. Stel een afwijzing voor om het definitief te blokkeren.",
         "withdrawConfirm": "Voorstel intrekken",
         "formerMember": "Geen teamlid meer",
-        "configBlocked": "Uitvoering gepauzeerd: de configuratie van de Safe is niet standaard.",
+        "configBlocked": "Uitvoering gepauzeerd: zie de melding bovenaan deze pagina.",
         "signWithPasskey": "Tekenen met passkey",
         "mirrorFailed": "Safe'{Wallet}' heeft deze transactie nog niet ({error}). Wordt bij elke synchronisatie opnieuw geprobeerd.",
         "passkeyReplaced": "Je passkey op deze Safe is vervangen: rond de eigenaarswissel af om weer te tekenen."
@@ -914,8 +925,9 @@
         "holderRequired": "Geef aan wie deze sleutel beheert.",
         "holderNameTooLong": "De naam is te lang (max. 80 tekens).",
         "acknowledgeRequired": "Bevestig dat je het adres bij de beheerder hebt nagekeken.",
-        "address_mismatch": "Het adres van deze Safe komt niet overeen met de aangemaakte Safe. Er kan niets op worden voorgesteld, ondertekend of uitgevoerd.",
-        "owner_key_changed": "De ondertekensleutel van een teamlid is gewijzigd sinds je die controleerde. Controleer de eigenaars opnieuw."
+        "address_mismatch": "Het adres van deze Safe komt niet overeen met wat La Caisse vastlegde. Er kan niets op worden voorgesteld, ondertekend of uitgevoerd.",
+        "owner_key_changed": "De ondertekensleutel van een teamlid is gewijzigd sinds je die controleerde. Controleer de eigenaars opnieuw.",
+        "config_drift": "De configuratie van deze Safe is niet de verwachte. Het adres kan niet worden bevestigd."
       },
       "archived": {
         "title": "Gearchiveerde Safes",
@@ -2712,7 +2724,17 @@
           "config_drift": {
             "subject": "{fundName}: controleer de configuratie van {safeName}",
             "intro": "De configuratie van een Safe van {fundName} wijkt af van de verwachte.",
-            "notYou": "Als niemand van uw team dit heeft gewijzigd, onderteken en voer dan niets uit op deze Safe en neem nu contact op met de andere eigenaars van de kas."
+            "notYou": "Als niemand van uw team dit heeft gewijzigd, onderteken en voer dan niets uit op deze Safe en neem nu contact op met de andere eigenaars van de kas.",
+            "address_unconfirmed": {
+              "subject": "{fundName}: het adres van {safeName} is niet bevestigd",
+              "intro": "La Caisse heeft het adres van {safeName} niet bevestigd: {address}. Niemand mag erop storten tot een eigenaar het heeft vergeleken.",
+              "notYou": "Om het te vergelijken gebruikt een eigenaar het adres dat bij het aanmaken van de Safe werd genoteerd, of het adres dat een andere eigenaar voorleest uit zijn eigen Safe'{Wallet}', daar rechtstreeks geopend en niet via een link in deze e-mail. Is het gelijk, dan klikt de eigenaar op \"Ik heb dit adres vergeleken\" op de pagina van de Safe in La Caisse. Tot dan biedt La Caisse het adres niet aan voor stortingen."
+            },
+            "address_confirmed": {
+              "subject": "{fundName}: het adres van {safeName} is bevestigd",
+              "intro": "Iemand heeft het adres van een Safe van {fundName} bevestigd na vergelijking in Safe'{Wallet}'.",
+              "notYou": "Als niemand van uw team dit heeft gedaan, stort dan niets op deze Safe en neem nu contact op met de andere eigenaars van de kas."
+            }
           }
         },
         "confirmed": "Wat de transactie doet, uit de transactie zelf gelezen:",

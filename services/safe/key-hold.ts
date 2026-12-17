@@ -3,7 +3,7 @@ import "server-only";
 
 import { prisma } from "@/services/db/prisma";
 import { CELO_CHAIN_ID, GNOSIS_CHAIN_ID } from "@/services/safe/config";
-import { proveSafeAddress } from "@/services/safe/safe-address";
+import { setupGivesAddress } from "@/services/safe/safe-address";
 
 // Server-held founding keys kept for a Celo activation (the founders must still sign the update).
 // retireServerKeys (migration.ts) erases a legacy key once no Safe lists it;
@@ -38,7 +38,7 @@ export async function serverKeysHeldForCelo(fundId: string): Promise<Set<string>
   const addresses = new Set<string>();
   // The recorded setup counts only where it proves the address
   // (safe-address.ts); otherwise every key that ever owned the Safe is held.
-  const proven = (p: (typeof waiting)[number]) => proveSafeAddress(p) === "proven";
+  const proven = (p: (typeof waiting)[number]) => setupGivesAddress(p) === "matches";
   const unknown = waiting.filter((p) => !proven(p)).map((p) => p.id);
   for (const p of waiting) if (proven(p)) for (const a of p.setupOwners) addresses.add(a.toLowerCase());
   if (unknown.length > 0) {

@@ -79,6 +79,8 @@ vi.mock("./proposals", async () => {
   };
 });
 vi.mock("./sync", () => ({ syncSafe: vi.fn() }));
+const confirm = vi.hoisted(() => ({ confirmSafeAddress: vi.fn(), readSafeForConfirm: vi.fn() }));
+vi.mock("./address-confirm", () => confirm);
 vi.mock("./transfers", () => ({ loadSafeTransfers: vi.fn() }));
 vi.mock("@/services/token/display-tokens", () => ({ getDisplayTokens: vi.fn(async () => []) }));
 vi.mock("./schemas", async (orig) => {
@@ -106,6 +108,7 @@ import {
 } from "@/services/fund-team/admin-actions";
 import {
   archiveSafeAction,
+  confirmSafeAddressAction,
   createSafeAction,
   listSafeSignerCandidatesAction,
   matchOwnersAction,
@@ -207,6 +210,18 @@ describe("step-up before writes", () => {
     expect(signers.ensurePasskeySignerDeployed).not.toHaveBeenCalled();
     expect(signers.findActivePasskeySigner).not.toHaveBeenCalled();
     expect(signers.beginSigningPasskeyRegistration).not.toHaveBeenCalled();
+  });
+
+  it("confirming a Safe's address answers reauth_required and seals nothing", async () => {
+    const input = { safeId: "safe1", address: "0x1111111111111111111111111111111111111111" };
+    expect(await confirmSafeAddressAction(input)).toEqual(REAUTH);
+    expect(confirm.confirmSafeAddress).not.toHaveBeenCalled();
+    // With a recent sign-in it goes through, as the acting user.
+    stepUp.stepUpRequired.mockResolvedValue(null);
+    expect(await confirmSafeAddressAction(input)).toEqual({ ok: true });
+    expect(confirm.confirmSafeAddress).toHaveBeenCalledWith(
+      expect.objectContaining({ fundId: "fund1", safeId: "safe1", userId: "user1", address: input.address }),
+    );
   });
 
   it("an owner change asks a passkey proposer too", async () => {

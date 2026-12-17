@@ -15,6 +15,8 @@ vi.mock("../data", () => ({ getAccountOptions: vi.fn() }));
 const prisma = vi.hoisted(() => ({
   fundSafe: { findFirst: vi.fn() },
   fundMember: { findMany: vi.fn(async () => []) },
+  fundPasskeySigner: { findMany: vi.fn() },
+  fundSigner: { findUnique: vi.fn() },
 }));
 vi.mock("@/services/db/prisma", () => ({ prisma }));
 const txContextFor = vi.hoisted(() => vi.fn());
@@ -23,7 +25,7 @@ vi.mock("@/services/safe/verify/context", () => ({ txContextFor }));
 import { buildSafeTx, erc20TransferData, safeTxHash } from "@/services/safe/safe-tx";
 import type { TxContext } from "@/services/safe/verify/types";
 
-import { getSafe, txCheckView } from "./data";
+import { getCurrentOwnerAddresses, getSafe, txCheckView } from "./data";
 
 const SAFE = getAddress("0x5afe00000000000000000000000000000000cafe");
 const TOKEN = getAddress("0xf00d00000000000000000000000000000000f00d");
@@ -202,5 +204,25 @@ describe("txCheckView", () => {
         ctx: "unavailable",
       }),
     ).toMatchObject({ state: "mismatch", stored: true });
+  });
+});
+
+describe("getCurrentOwnerAddresses", () => {
+  it("lists the active key first, then replaced keys and the legacy key", async () => {
+    prisma.fundPasskeySigner.findMany.mockResolvedValue([
+      { address: BOB, replacedAt: new Date() },
+      { address: EVE, replacedAt: null },
+    ]);
+    prisma.fundSigner.findUnique.mockResolvedValue({ address: TOKEN });
+    expect(await getCurrentOwnerAddresses("fund1", "user1")).toEqual([EVE, BOB, TOKEN]);
+    expect(prisma.fundPasskeySigner.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { fundId: "fund1", userId: "user1" } }),
+    );
+  });
+
+  it("is empty for someone without a key", async () => {
+    prisma.fundPasskeySigner.findMany.mockResolvedValue([]);
+    prisma.fundSigner.findUnique.mockResolvedValue(null);
+    expect(await getCurrentOwnerAddresses("fund1", "user2")).toEqual([]);
   });
 });

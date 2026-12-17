@@ -32,7 +32,7 @@ import {
   requireNotLoneOwnerChange,
   signTransactionWithPasskey,
 } from "@/services/safe/proposals";
-import { requireSafeAddressNotDiffering } from "@/services/safe/safe-address";
+import { requireSafeAddressNotDiffering } from "@/services/safe/address-seal";
 import { PasskeyAssertionResponseSchema } from "@/services/safe/schemas";
 import { SafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
 import { checkSafeTx } from "@/services/safe/verify/check";
@@ -114,6 +114,7 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
           setupOwners: true,
           setupThreshold: true,
           primarySafeId: true,
+          addressSeal: true,
           fund: { select: { domain: true } },
         },
       },

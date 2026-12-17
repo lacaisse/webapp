@@ -24,7 +24,8 @@ import {
   type SafeTransfersFund,
   type SafeTransfersPage,
 } from "@/services/safe/transfers";
-import { proveSafeAddress, type SafeAddressProof } from "@/services/safe/safe-address";
+import { safeAddressProof, type ProofRow } from "@/services/safe/address-seal";
+import type { SafeAddressProof } from "@/services/safe/safe-address";
 import type { Address, Hex, SafeTxSummary } from "@/services/safe/types";
 import { txContextFor } from "@/services/safe/verify/context";
 import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "@/services/safe/verify/context-rule";
@@ -68,14 +69,8 @@ const OPEN_STATUSES: FundSafeTxStatus[] = ["PENDING", "EXECUTING", "FAILED"];
 // ---------------------------------------------------------------------------
 
 /** The address proof of a Safe row; a pending placeholder proves nothing yet. */
-function proofOf(r: {
-  chainId: number;
-  address: string;
-  saltNonce: string;
-  setupOwners: string[];
-  setupThreshold: number | null;
-}): SafeAddressProof {
-  return isDeployedAddress(r.address) ? proveSafeAddress(r) : "unproven";
+function proofOf(r: ProofRow): SafeAddressProof {
+  return isDeployedAddress(r.address) ? safeAddressProof(r) : "unproven";
 }
 
 export type SafeListRow = {
@@ -139,9 +134,11 @@ export const getSafes = cache(
         threshold: true,
         status: true,
         errorMessage: true,
+        fundId: true,
         saltNonce: true,
         setupOwners: true,
         setupThreshold: true,
+        addressSeal: true,
         _count: {
           select: {
             owners: { where: { removedAt: null } },
@@ -541,23 +538,27 @@ export const getSafe = cache(
 // People
 // ---------------------------------------------------------------------------
 
-// The addresses the current user owns Safes with in this fund: their active
-// signing passkey's signer contract and, while the migration runs, their
-// legacy server-held key. Both may be owners of the same Safe mid-swap.
+// The addresses the current user owns Safes with in this fund: the signer
+// contracts of their signing passkeys (the active one first; a replaced one
+// keeps signing on each Safe that lists it until its swap executes, see
+// passkeyForSafe) and, while the migration runs, their legacy server-held
+// key. Several may be owners of the same Safe mid-swap.
 export const getCurrentOwnerAddresses = cache(
   async (fundId: string, userId: string): Promise<string[]> => {
-    const [passkey, signer] = await Promise.all([
-      prisma.fundPasskeySigner.findFirst({
-        where: { fundId, userId, replacedAt: null },
+    const [passkeys, signer] = await Promise.all([
+      prisma.fundPasskeySigner.findMany({
+        where: { fundId, userId },
         orderBy: { createdAt: "desc" },
-        select: { address: true },
+        select: { address: true, replacedAt: true },
       }),
       prisma.fundSigner.findUnique({
         where: { fundId_userId: { fundId, userId } },
         select: { address: true },
       }),
     ]);
-    return [passkey?.address, signer?.address].filter((a): a is string => Boolean(a));
+    const active = passkeys.filter((p) => p.replacedAt === null);
+    const replaced = passkeys.filter((p) => p.replacedAt !== null);
+    return [...active, ...replaced, ...(signer ? [signer] : [])].map((p) => p.address);
   },
 );
 

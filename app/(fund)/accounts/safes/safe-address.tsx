@@ -4,6 +4,8 @@ import { ExternalLink } from "lucide-react";
 import { CopyButton } from "@/components/copy-button";
 import { cn } from "@/lib/utils";
 
+import { addressOfferedForDeposit, type SafeAddressProof } from "@/services/safe/safe-address";
+
 import { shortAddress } from "./format";
 
 // Address with a copy button and an external link (Safe{Wallet} for a Safe,
@@ -48,5 +50,27 @@ export function SafeAddress({
         </a>
       ) : null}
     </span>
+  );
+}
+
+/** A Safe's address in a list: offered for copying only once proven. */
+export function SafeListAddress({
+  address,
+  proof,
+  href,
+  linkLabel,
+}: {
+  address: string;
+  proof: SafeAddressProof;
+  href?: string | null;
+  linkLabel?: string;
+}) {
+  return (
+    <SafeAddress
+      address={address}
+      href={href}
+      linkLabel={linkLabel}
+      copyable={addressOfferedForDeposit(proof)}
+    />
   );
 }

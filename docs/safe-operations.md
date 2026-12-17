@@ -14,8 +14,12 @@ sign. Nobody, including La Caisse, can undo a transaction or recover a lost key 
    page). It is separate from the passkey used to log in.
 4. For each external wallet, **check the address with its holder by phone or in person**. Do
    not trust an address received by mail or chat alone.
-5. Before the first deposit, open the Safe in Safe{Wallet} and check the address, the owners
-   and the threshold there.
+5. When the Safe is created, **note its address** outside La Caisse. Before the first deposit,
+   open the Safe in Safe{Wallet} directly (not through a link in La Caisse or a mail) and check
+   the address, the owners and the threshold there. When the Safe's page says the address is
+   not confirmed, nobody deposits: an owner compares it with the noted address, or with the one
+   another owner reads out from their own Safe{Wallet}, then presses "I compared this address".
+   The mail about it names the address and comes again if the address changes.
 6. Send a **small amount in**, then send a **small amount out** with real signatures. Only
    then send the rest.
 
@@ -44,7 +48,8 @@ La Caisse. Transactions created only in Safe{Wallet} do not appear in La Caisse.
 
 Fund owners and the Safe's owners are told when: a Safe is created; a transaction is
 proposed, signed or executed; owners or the number of signatures change; a signing passkey is
-registered or replaced; a Safe's configuration looks wrong. Your login passkeys and password
+registered or replaced; a Safe's configuration or address looks wrong; a Safe's address needs
+to be confirmed (once per Safe) or was confirmed. Your login passkeys and password
 resets send their own notices.
 
 **If you did not expect a mail**: do not sign anything. Call the other owners on a number you

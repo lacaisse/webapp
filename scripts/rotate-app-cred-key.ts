@@ -26,6 +26,8 @@
 //   Fund.citizenPayApiKeyEnc         v1, no binding
 //   Fund.citizenPayEventsSecretEnc   v1, no binding
 //   FundSigner.privateKeyEnc         v2 bound to "signer:<fundId>:<userId>"
+//   FundSafe.addressSeal             HMAC under a key derived from APP_CRED_KEY,
+//                                    re-sealed (services/safe/address-seal-core.ts)
 //                                    (legacy v1 rows possible; null once the
 //                                    key was deleted)
 //
@@ -35,6 +37,8 @@
 // the same version and binding, and read back with the new key. A cell that
 // neither key opens is reported as failed with its row id — never its
 // contents — and `--apply` refuses to write while any row is failed.
+// A Safe address seal that matches neither key is not a failure: it is
+// listed by row id and left untouched (recovery in docs/container.md).
 //
 // `--apply` writes every migrated row in ONE interactive transaction, each
 // update conditioned on the cell still holding the envelope that was read
@@ -91,7 +95,7 @@ const prisma = new PrismaClient({
 });
 
 async function main() {
-  const { counts, planned, failures } = await scanRotation(prisma, keys);
+  const { counts, planned, failures, skippedSeals } = await scanRotation(prisma, keys);
 
   console.log(`${APPLY ? "APPLY" : "DRY RUN"} — APP_CRED_KEY rotation`);
   console.log("");
@@ -114,6 +118,16 @@ async function main() {
     for (const f of failures) {
       console.log(`  ${f.table}.${f.column}  id=${f.id}  ${f.reason}`);
     }
+    console.log("");
+  }
+
+  if (skippedSeals.length > 0) {
+    console.log(
+      `${skippedSeals.length} Safe address seal(s) match neither key and are left untouched ` +
+        "(the app shows these addresses as differing):",
+    );
+    for (const f of skippedSeals) console.log(`  ${f.table}.${f.column}  id=${f.id}`);
+    console.log("Recovery, per row: docs/container.md, \"A seal neither key made\".");
     console.log("");
   }
 

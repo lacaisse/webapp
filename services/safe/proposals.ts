@@ -48,9 +48,9 @@ import {
   passkeySignerRowMismatch,
   type PasskeySignerRow,
 } from "./passkey-signers";
-import { proveSafeAddress, requireSafeAddressNotDiffering } from "./safe-address";
+import { requireSafeAddressNotDiffering, safeAddressProof, sealSafeAddress } from "./address-seal";
 import { txContextFor } from "./verify/context";
-import { withdrawNeedsStepUp, withdrawRight, type WithdrawRight } from "./withdraw-rule";
+import { onlyProposerSigned, withdrawNeedsStepUp, withdrawRight, type WithdrawRight } from "./withdraw-rule";
 import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "./verify/context-rule";
 import { checkSafeTx, type RawSafeTx, type TxCheck, type TxContext, type TxMismatch } from "./verify/types";
 import { onConversionProposalGone, onConversionTxExecuted } from "@/services/convert/progress";
@@ -592,6 +592,23 @@ async function deployAndActivate(a: {
     throw new SafeError("invalid_state", `The deployed Safe ${difference}`);
   }
 
+  // The server's seal over what was just deployed and read back
+  // (address-seal.ts). Without a key the Safe stays unsealed: the page then
+  // asks to compare its address.
+  let addressSeal: string | null = null;
+  try {
+    addressSeal = sealSafeAddress({
+      id: a.safeId,
+      fundId: a.fundId,
+      chainId: a.chainId,
+      address,
+      setupOwners: a.owners,
+      setupThreshold: a.threshold,
+    });
+  } catch (e) {
+    console.error("[safe] address not sealed", a.safeId, errorMessageOf(e));
+  }
+
   await prisma.fundSafe.update({
     where: { id: a.safeId },
     data: {
@@ -600,6 +617,7 @@ async function deployAndActivate(a: {
       // Exactly the setup just deployed and read back.
       setupOwners: a.owners,
       setupThreshold: a.threshold,
+      addressSeal,
       deployTxHash: sent ?? undefined,
       errorMessage: null,
       lastSyncedAt: new Date(),
@@ -726,7 +744,7 @@ async function revalidateStoredSetup(
 
 // Review S7: renaming or archiving a Safe is for someone who answers for it
 // — a current owner (their signer is on it) or a fund OWNER — not any ADMIN.
-async function requireSafeSteward(a: {
+export async function requireSafeSteward(a: {
   fundId: string;
   safeId: string;
   userId: string;
@@ -1865,16 +1883,18 @@ async function rejectPair(a: { fundId: string; userId: string; pairId: string })
 /**
  * Withdraw an open proposal: the row and its signatures are deleted and the
  * nonce becomes free again (nothing was executed; the Safe never saw it).
- * Who may: withdraw-rule.ts (the proposer; an owner of the Safe; a fund
- * OWNER while nobody else signed), the caller asking for step-up first when
- * the rule says so (withdrawNeedsStepUpFor). Only PENDING / FAILED rows — an
- * EXECUTING one may be on chain. For a Safe with external owners the
+ * Who may: withdraw-rule.ts (the proposer always; an owner of the Safe or a
+ * fund OWNER only while nobody but the proposer signed), checked after the
+ * row is locked and again in the delete; the caller asks for step-up first
+ * when the rule says so (withdrawNeedsStepUpFor). Only PENDING / FAILED rows
+ * — an EXECUTING one may be on chain. For a Safe with external owners the
  * proposal was also mirrored to the Transaction Service, where it stays
  * visible; Safe{Wallet} can still gather signatures for it there, so the
  * dialog says so and the rejection flow remains the way to kill a nonce for
  * good (review S9). A side of a pair: every side still open is withdrawn
- * under the rule applied to that side (its Safe's owners, its signatures),
- * each reported in `sides`; an executed side is never touched.
+ * under the rule applied to that side (its Safe's owners, its signatures,
+ * its own row lock), each reported in `sides`; an executed side is never
+ * touched.
  */
 export async function withdrawProposal(a: {
   fundId: string;
@@ -1885,7 +1905,7 @@ export async function withdrawProposal(a: {
 }): Promise<WithdrawResult> {
   const { safe, tx } = await loadWithdrawTarget(a);
   if (tx.pairId) return withdrawPair({ ...a, pairId: tx.pairId });
-  await withdrawOne({ ...a, safe, tx });
+  await withdrawOne({ ...a, safe, transactionId: tx.id });
   return { mirrored: shouldMirror(safe.chainId, safe.owners) };
 }
 
@@ -1947,6 +1967,27 @@ type WithdrawTx = {
   signatures: { userId: string | null }[];
 };
 
+async function actsAsSafeOwner(fundId: string, userId: string, safe: WithdrawSafe): Promise<boolean> {
+  return requireActingOwner(fundId, userId, safe.owners).then(
+    () => true,
+    () => false,
+  );
+}
+
+function ruleOn(
+  a: { userId: string; isFundOwner: boolean },
+  isSafeOwner: boolean,
+  tx: WithdrawTx,
+): WithdrawRight | null {
+  return withdrawRight({
+    userId: a.userId,
+    proposerId: tx.proposedById,
+    isSafeOwner,
+    isFundOwner: a.isFundOwner,
+    signerUserIds: tx.signatures.map((s) => s.userId ?? null),
+  });
+}
+
 /** withdraw-rule.ts on one row: that Safe's owners, that row's signatures. */
 async function sideWithdrawRight(a: {
   fundId: string;
@@ -1955,31 +1996,28 @@ async function sideWithdrawRight(a: {
   safe: WithdrawSafe;
   tx: WithdrawTx;
 }): Promise<WithdrawRight | null> {
-  const isSafeOwner = await requireActingOwner(a.fundId, a.userId, a.safe.owners).then(
-    () => true,
-    () => false,
-  );
-  return withdrawRight({
-    userId: a.userId,
-    proposerId: a.tx.proposedById,
-    isSafeOwner,
-    isFundOwner: a.isFundOwner,
-    signerUserIds: a.tx.signatures.map((s) => s.userId ?? null),
-  });
+  return ruleOn(a, await actsAsSafeOwner(a.fundId, a.userId, a.safe), a.tx);
 }
 
-async function requireWithdrawRight(a: Parameters<typeof sideWithdrawRight>[0]): Promise<WithdrawRight> {
-  if (a.tx.status !== "PENDING" && a.tx.status !== "FAILED") {
+function requireOpen(tx: { status: string }) {
+  if (tx.status !== "PENDING" && tx.status !== "FAILED") {
     throw new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
   }
-  const right = await sideWithdrawRight(a);
+}
+
+function requireRight(right: WithdrawRight | null): WithdrawRight {
   if (!right) {
     throw new SafeError(
       "not_owner",
-      "Only the proposer, an owner of the Safe, or a fund owner before anyone else signed can withdraw it",
+      "Only the proposer, or an owner of the Safe or a fund owner before anyone else signed, can withdraw it",
     );
   }
   return right;
+}
+
+async function requireWithdrawRight(a: Parameters<typeof sideWithdrawRight>[0]): Promise<WithdrawRight> {
+  requireOpen(a.tx);
+  return requireRight(await sideWithdrawRight(a));
 }
 
 async function withdrawOne(a: {
@@ -1987,18 +2025,41 @@ async function withdrawOne(a: {
   userId: string;
   isFundOwner: boolean;
   safe: WithdrawSafe;
-  tx: WithdrawTx & { kind: FundSafeTxKind; conversionId: string | null };
+  transactionId: string;
 }): Promise<void> {
-  const { tx } = a;
-  await requireWithdrawRight(a);
-  const res = await prisma.fundSafeTransaction.deleteMany({
-    where: {
-      id: tx.id,
-      safe: { fundId: a.fundId },
-      status: { in: ["PENDING", "FAILED"] },
+  // One short transaction. The row lock comes first: a signature being
+  // stored holds a FOR KEY SHARE lock on this row (its foreign key) until it
+  // commits, so the lock waits for it and the rule below then sees it; a
+  // signature stored after the lock waits for this transaction, and fails
+  // once the row is gone. Signatures are stored in their own single-statement
+  // transactions, which take no other lock this one waits for. Everything
+  // else (who owns the Safe) is read before it opens, so it needs no second
+  // connection.
+  const isSafeOwner = await actsAsSafeOwner(a.fundId, a.userId, a.safe);
+  const tx = await prisma.$transaction(
+    async (db) => {
+      await db.$queryRaw`SELECT id FROM "FundSafeTransaction" WHERE id = ${a.transactionId} FOR UPDATE`;
+      const tx = await db.fundSafeTransaction.findFirst({
+        where: { id: a.transactionId, safeId: a.safe.id, safe: { fundId: a.fundId } },
+        include: { signatures: { select: { userId: true } } },
+      });
+      if (!tx) throw new SafeError("not_found", "Transaction not found");
+      requireOpen(tx);
+      const right = requireRight(ruleOn(a, isSafeOwner, tx));
+      const res = await db.fundSafeTransaction.deleteMany({
+        where: {
+          id: tx.id,
+          safe: { fundId: a.fundId },
+          status: { in: ["PENDING", "FAILED"] },
+          // Not the proposer: the same condition again, in the delete itself.
+          ...(right === "proposer" ? {} : onlyProposerSigned(tx.proposedById)),
+        },
+      });
+      if (res.count === 0) throw new SafeError("invalid_state", "Transaction already changed");
+      return tx;
     },
-  });
-  if (res.count === 0) throw new SafeError("invalid_state", "Transaction already changed");
+    { maxWait: 5_000, timeout: 10_000 },
+  );
   // A conversion step withdrawn: the conversion waits to be proposed again
   // (or cancelled). Best effort — the conversions cron repairs a miss.
   if (tx.kind === "CONVERSION" && tx.conversionId) {
@@ -2027,7 +2088,7 @@ async function withdrawPair(a: {
       continue;
     }
     try {
-      await withdrawOne({ ...a, safe, tx: { ...row, conversionId: null } });
+      await withdrawOne({ ...a, safe, transactionId: row.id });
       out.push({ ...entry, withdrawn: true, code: null });
       mirrored ||= shouldMirror(safe.chainId, safe.owners);
     } catch (e) {
@@ -2581,8 +2642,8 @@ export async function tryExecute(a: {
   // guard, another singleton — review S6) is shown, never driven: the
   // relayer stops executing until sync sees it clean again.
   if (safe.configWarning) return { executed: false, txHash: null, reason: "config" };
-  // A Safe whose address is not the one its setup gives is never driven.
-  if (proveSafeAddress(safe) === "differs") return { executed: false, txHash: null, reason: "config" };
+  // A Safe whose address differs from its seal or setup is never driven.
+  if (safeAddressProof(safe) === "differs") return { executed: false, txHash: null, reason: "config" };
 
   const claim = await prisma.fundSafeTransaction.updateMany({
     where: { id: tx.id, safe: { fundId: a.fundId }, status: "PENDING" },

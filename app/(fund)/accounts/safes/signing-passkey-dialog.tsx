@@ -62,7 +62,7 @@ export type RegisteredPasskey = {
 export function SigningPasskeyDialog({
   open,
   onOpenChange,
-  replace,
+  replace: replaceProp,
   hasPasskey,
   onRegistered,
   trigger,
@@ -81,6 +81,10 @@ export function SigningPasskeyDialog({
   const [deploying, startDeploy] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RegisteredPasskey | null>(null);
+  // The page refreshes once a first key is registered and then passes
+  // `replace`; the result keeps describing what was just done.
+  const [doneAsReplace, setDoneAsReplace] = useState(false);
+  const replace = result ? doneAsReplace : replaceProp;
   const stepUp = useStepUp(hasPasskey);
   // Replacing: the Safes that would be short of working keys, and the
   // confirmation that goes with them. Null while they are being read.
@@ -146,6 +150,7 @@ export function SigningPasskeyDialog({
         backupState: finish.backupState,
         deployError: finish.deployError,
       };
+      setDoneAsReplace(replace);
       setResult(registered);
       onRegistered?.(registered);
       router.refresh();

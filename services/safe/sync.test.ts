@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { getAddress } from "viem";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // services/safe/sync.ts against an in-memory Prisma (test-fake-prisma.ts),
 // with the real proposals.ts for execution / bookkeeping. Chain reads, the
@@ -64,6 +64,7 @@ vi.mock("@/services/transaction-annotation/annotate", () => ({
   ANNOTATION_TRIGGERS: { safeTransfer: "SAFE_TRANSFER" },
 }));
 
+import { sealWith, type SealedSafe } from "./address-seal-core";
 import { contractSignature } from "./passkey-signature";
 import { safeAddressFor, sortSafeOwners } from "./safe-address";
 import { fake, resetFake } from "./test-fake-prisma";
@@ -571,7 +572,7 @@ describe("sync and the check against the proposal (plan lc2)", () => {
     relayer.describeSafeConfigDrift.mockReturnValue("module enabled");
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
-    const drift = alerts.notifySafe.mock.calls.filter(([a]) => a.event === "config_drift");
+    const drift = alerts.notifySafe.mock.calls.filter(([a]) => a.event === "config_drift" && !a.topic);
     expect(drift).toHaveLength(1);
   });
 
@@ -681,38 +682,73 @@ describe("sync and paired changes (lc3)", () => {
   });
 });
 
-describe("sync proves the Safe's address from its setup (N2)", () => {
+describe("sync checks the Safe's address against its seal (R2-1)", () => {
   const SALT = "77";
-  const proven = safeAddressFor({ chainId: 100, saltNonce: BigInt(SALT), owners: [A, X, Y], threshold: 2 });
+  const KEY = "ab".repeat(32);
+  const created = safeAddressFor({ chainId: 100, saltNonce: BigInt(SALT), owners: [A, X, Y], threshold: 2 });
   const safeRow = () => db.fundSafe.find((s) => s.id === SAFE_ID)!;
+  const addressMails = () =>
+    alerts.notifySafe.mock.calls.map(([a]) => a).filter((a) => a.event === "config_drift");
 
-  function asCreated(address: string, over: Record<string, unknown> = {}) {
-    Object.assign(safeRow(), { address, saltNonce: SALT, createdAt: new Date("2026-01-01"), ...over });
-    for (const o of db.fundSafeOwner) o.addedAt = new Date("2026-01-01");
-  }
-
-  it("finds the setup of an older Safe among its owner rows (a removed one included) and stores it", async () => {
-    asCreated(proven, { setupOwners: [], setupThreshold: null });
-    // Y was an initial owner, since swapped out.
-    db.fundSafeOwner.push({
-      id: "o-y", safeId: SAFE_ID, address: Y, kind: "EXTERNAL", signerId: null, label: null,
-      removedAt: new Date("2026-02-01"), addedAt: new Date("2026-01-01"),
+  function asCreated(over: Record<string, unknown> = {}) {
+    Object.assign(safeRow(), {
+      address: created,
+      saltNonce: SALT,
+      setupOwners: sortSafeOwners([A, X, Y]),
+      setupThreshold: 2,
+      addressSeal: null,
+      ...over,
     });
+  }
+  const seal = () => sealWith(Buffer.from(KEY, "hex"), { ...safeRow(), fundId: FUND_ID } as unknown as SealedSafe);
+
+  beforeEach(() => vi.stubEnv("APP_CRED_KEY", KEY));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("a sealed Safe whose setup gives its address sends nothing", async () => {
+    asCreated();
+    safeRow().addressSeal = seal();
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
-    expect(safeRow().setupOwners).toEqual(sortSafeOwners([A, X, Y]));
-    expect(safeRow().setupThreshold).toBe(2);
-    expect(alerts.notifySafe).not.toHaveBeenCalledWith(expect.objectContaining({ event: "config_drift" }));
+    expect(addressMails()).toEqual([]);
   });
 
-  it("stores nothing when no owner subset gives the address", async () => {
-    asCreated(SAFE, { setupOwners: [], setupThreshold: null });
+  it("a Safe without a seal asks once per Safe to confirm the address; nothing is searched or stored", async () => {
+    asCreated({ setupOwners: [], setupThreshold: null });
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    const mails = addressMails();
+    // The same ref each time: alerts.ts keeps one mail per ref and recipient.
+    expect(mails).toHaveLength(2);
+    const ref = `${SAFE_ID}.address-unconfirmed.${created.toLowerCase()}`;
+    expect(new Set(mails.map((m) => (m as { ref?: string }).ref))).toEqual(new Set([ref]));
+    expect(mails[0]).toMatchObject({ topic: "address_unconfirmed", warning: "" });
     expect(safeRow().setupOwners).toEqual([]);
-    expect(safeRow().setupThreshold).toBeNull();
+    expect(safeRow().addressSeal).toBeNull();
+  });
+
+  it("an unconfirmed Safe whose address changes asks again, under a new ref", async () => {
+    asCreated({ setupOwners: [], setupThreshold: null });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    safeRow().address = getAddress("0x00000000000000000000000000000000000abcde");
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(addressMails().map((m) => (m as { ref?: string }).ref)).toEqual([
+      `${SAFE_ID}.address-unconfirmed.${created.toLowerCase()}`,
+      `${SAFE_ID}.address-unconfirmed.0x00000000000000000000000000000000000abcde`,
+    ]);
+  });
+
+  it("a wrong seal is reported like an address that differs", async () => {
+    asCreated();
+    safeRow().addressSeal = sealWith(Buffer.alloc(32, 1), { ...safeRow(), fundId: FUND_ID } as unknown as SealedSafe);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(addressMails()).toEqual([
+      expect.objectContaining({ warning: expect.stringMatching(/^address:/) }),
+    ]);
+    expect(addressMails()[0]).not.toHaveProperty("topic");
   });
 
   it("reports an address that differs from its recorded setup", async () => {
-    asCreated(SAFE, { setupOwners: sortSafeOwners([A, X]), setupThreshold: 2 });
+    asCreated({ address: SAFE });
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
     expect(alerts.notifySafe).toHaveBeenCalledWith(
       expect.objectContaining({ event: "config_drift", warning: expect.stringMatching(/^address:/) }),

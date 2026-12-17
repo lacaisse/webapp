@@ -45,7 +45,7 @@ import {
 import { SigningKeyCard } from "./safes/signing-key-card";
 import { formatNative, isDeployedAddress, thresholdLabel } from "./safes/format";
 import { RetryDeployButton } from "./safes/retry-deploy-button";
-import { SafeAddress } from "./safes/safe-address";
+import { SafeAddress, SafeListAddress } from "./safes/safe-address";
 import { SafeStatusBadge } from "./safes/status-badge";
 import { UnarchiveButton } from "./safes/unarchive-button";
 import { AccountsTableSkeleton } from "./skeleton";
@@ -324,11 +324,11 @@ async function AccountsTable() {
                 </TableCell>
                 <TableCell>
                   {isDeployedAddress(s.address) && s.status === "ACTIVE" ? (
-                    <SafeAddress
+                    <SafeListAddress
                       address={s.address}
+                      proof={s.addressProof}
                       href={safeWalletUrl(s.chainId, s.address)}
                       linkLabel={tSafes("openInSafeWallet")}
-                      copyable={s.addressProof !== "differs"}
                     />
                   ) : (
                     // Not deployed yet: the address column holds a placeholder.

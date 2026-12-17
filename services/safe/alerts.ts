@@ -16,7 +16,8 @@ import "server-only";
 //   signed                   <transactionId>.<signatures so far>
 //   owners_changed           <safeId>.<hash of owners + threshold>.<previous row>
 //   key_registered/replaced  <signerId>
-//   config_drift             <safeId>.<hash of the warning>.<UTC day>
+//   config_drift             <safeId>.<hash of the warning>.<UTC day>, or the
+//                            caller's ref (address confirmation texts)
 //
 // Transaction facts come from the decoded raw fields (services/safe/verify),
 // never from the stored summary. When they cannot be confirmed the mail says
@@ -49,7 +50,14 @@ export type SafeAlert = { fundId: string; safeId?: string; actorUserId?: string 
   | { event: "proposed" | "signed" | "executed"; transactionId: string }
   | { event: "owners_changed"; owners: Address[]; threshold: number; source: "app" | "sync"; ref: string }
   | { event: "key_registered" | "key_replaced"; signerId: string }
-  | { event: "config_drift"; warning: string }
+  // `topic` picks the address texts instead of the drift ones; `ref` replaces
+  // the daily dedup (one mail per ref and recipient, ever).
+  | {
+      event: "config_drift";
+      warning: string;
+      topic?: "address_unconfirmed" | "address_confirmed";
+      ref?: string;
+    }
 );
 
 export function notifySafe(a: SafeAlert): void {
@@ -259,8 +267,8 @@ async function loadFacts(
 
   if (a.event === "safe_created") ref = safe.id;
   if (a.event === "config_drift") {
-    facts.warning = a.warning;
-    ref = `${safe.id}.${hash(a.warning)}.${new Date().toISOString().slice(0, 10)}`;
+    facts.warning = a.warning || null;
+    ref = a.ref ?? `${safe.id}.${hash(a.warning)}.${new Date().toISOString().slice(0, 10)}`;
   }
 
   return { facts, ref, userIds };
@@ -475,6 +483,8 @@ async function compose(
   const safe = facts.safe;
   const safeName = safe ? plainText(safe.name) : "";
   const event = a.event;
+  // The texts: event.<event>, or event.config_drift.<topic>.
+  const texts = a.event === "config_drift" && a.topic ? `config_drift.${a.topic}` : event;
 
   const when = new Intl.DateTimeFormat(locale, {
     year: "numeric",
@@ -500,7 +510,10 @@ async function compose(
   );
   about.push(t("field.when", { value: when }));
 
-  const parts = [t(`event.${event}.intro`, { fundName, safeName }), box(about)];
+  const parts = [
+    t(`event.${texts}.intro`, { fundName, safeName, address: safe?.address ?? "" }),
+    box(about),
+  ];
 
   if (facts.tx) {
     const tx = facts.tx;
@@ -541,7 +554,10 @@ async function compose(
   const base = getFundUrl(fund.domain);
   if (safe) {
     parts.push(t("link.app"), `${base}/accounts/safes/${safe.id}`);
-    const wallet = walletUrl(safe.chainId, safe.address);
+    // An unconfirmed address is compared in a Safe{Wallet} opened directly:
+    // no link built from that very address.
+    const unconfirmed = a.event === "config_drift" && a.topic === "address_unconfirmed";
+    const wallet = unconfirmed ? null : walletUrl(safe.chainId, safe.address);
     if (wallet) parts.push(t("link.wallet"), wallet);
   } else {
     // Key events have no Safe: the signing-passkey card is on the accounts page.
@@ -551,12 +567,12 @@ async function compose(
     parts.push(t("link.explorer"), explorerTxUrl(safe.chainId, facts.tx.txHash));
   }
 
-  parts.push(t(`event.${event}.notYou`));
+  parts.push(t(`event.${texts}.notYou`));
 
   return {
     subject: safe
-      ? t(`event.${event}.subject`, { fundName, safeName })
-      : t(`event.${event}.subject`, { fundName }),
+      ? t(`event.${texts}.subject`, { fundName, safeName })
+      : t(`event.${texts}.subject`, { fundName }),
     text: parts.join("\n\n"),
   };
 }

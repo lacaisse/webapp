@@ -1273,8 +1273,8 @@ describe("founding set", () => {
     // Recorded in lc2's setup columns; the Celo row gets the same setup, so its own address is proven too.
     expect(primaryRow()).toMatchObject({ setupOwners: asc([P1, P2]), setupThreshold: 1 });
     expect(celoRow()).toMatchObject({ setupOwners: asc([P1, P2]), setupThreshold: 1, saltNonce: SALT });
-    const { proveSafeAddress } = await import("./safe-address");
-    expect(proveSafeAddress(celoRow() as never)).toBe("proven");
+    const { setupGivesAddress } = await import("./safe-address");
+    expect(setupGivesAddress(celoRow() as never)).toBe("matches");
   });
 
   it("a recorded setup that does not give the address blocks the activation (address_mismatch)", async () => {
