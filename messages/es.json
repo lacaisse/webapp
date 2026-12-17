@@ -827,7 +827,10 @@
           "step": "Este cambio se aplica a Gnosis y a Celo. Apruébalo una vez para cada red. Puedes parar después de la primera y aprobar la otra más tarde.",
           "withdrawBoth": "El cambio se retira en Gnosis y en Celo, allí donde siga abierto. Las aprobaciones ya dadas allí se pierden. En esas redes los firmantes no cambian.",
           "withdrawOneWarning": "Este cambio ya se ha hecho en una red y allí no se puede deshacer. Si lo detienes en la otra, Gnosis y Celo tendrán firmantes distintos.",
-          "rejectBoth": "Se propone un rechazo en Gnosis y en Celo, allí donde el cambio siga abierto. En cada red debe aprobarse como cualquier transacción; una vez aprobado, el cambio ya no podrá hacerse allí."
+          "rejectBoth": "Se propone un rechazo en Gnosis y en Celo, allí donde el cambio siga abierto. En cada red debe aprobarse como cualquier transacción; una vez aprobado, el cambio ya no podrá hacerse allí.",
+          "doneWaiting": "Hecho en {done}, pendiente en {waiting}",
+          "withdrawnOn": "Retirado en {chain}",
+          "notDoneOn": "No se ha hecho en {chain}: {error}"
         },
         "drift": {
           "title": "Los firmantes no coinciden en Gnosis y Celo",
@@ -837,7 +840,9 @@
           "matchConfirm": "Se propondrá dar a Celo los mismos firmantes y el mismo número de aprobaciones que en Gnosis. Deben aprobarlo los firmantes actuales de Celo. Una vez hecho, quien no esté en la lista de Gnosis ya no podrá aprobar en Celo. Gnosis y el dinero de la cuenta no se ven afectados."
         },
         "tx": {
-          "matchOwners": "Actualizar los firmantes de Celo como en Gnosis"
+          "matchOwners": "Actualizar los firmantes de Celo como en Gnosis",
+          "added": "Añadidos: {names}",
+          "removed": "Quitados: {names}"
         }
       },
       "errors": {

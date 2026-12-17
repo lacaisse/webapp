@@ -281,7 +281,12 @@ export function OwnersCard({
 
 // One propose-owner-change round trip, shared by the three dialogs. A
 // passkey owner's proposal is followed by their signing ceremony.
-function useOwnerChange(safeId: string, hasPasskey: boolean, me: SigningPasskeyHandle | null) {
+function useOwnerChange(
+  safeId: string,
+  hasPasskey: boolean,
+  me: SigningPasskeyHandle | null,
+  onPaired: () => void, // the change is on two networks: close this dialog
+) {
   const tRoot = useTranslations();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -309,7 +314,8 @@ function useOwnerChange(safeId: string, hasPasskey: boolean, me: SigningPasskeyH
       }
       const outcome = await finish(res);
       router.refresh();
-      setResult(outcome);
+      if (outcome.paired) onPaired();
+      else setResult(outcome);
     });
   }
 
@@ -417,12 +423,16 @@ function AddOwnerDialog({
   members,
 }: Shared & { holders: Holders; options: MemberOption[]; members: MemberOption[] }) {
   const t = useTranslations("fund.safes.ownerChange");
-  const flow = useOwnerChange(safeId, hasPasskey, me);
   const [open, setOpen] = useState(false);
   const initialMode = () => (options.length > 0 ? ("member" as const) : ("external" as const));
   const [value, setValue] = useState<NewOwner>(() => emptyNewOwner(initialMode()));
   const [newThreshold, setNewThreshold] = useState(threshold);
   const total = owners.length + 1;
+  const flow = useOwnerChange(safeId, hasPasskey, me, () => {
+    setOpen(false);
+    setValue(emptyNewOwner(initialMode()));
+    setNewThreshold(threshold);
+  });
 
   function onOpenChange(next: boolean) {
     if (flow.pending) return;
@@ -509,7 +519,6 @@ function SwapOwnerDialog({
   members,
 }: Shared & { holders: Holders; owner: OwnerRow; title: string; members: MemberOption[] }) {
   const t = useTranslations("fund.safes.owners.swap");
-  const flow = useOwnerChange(safeId, hasPasskey, me);
   const [open, setOpen] = useState(false);
   const rest = owners.filter((o) => !sameAddress(o.address, owner.address));
   // Members who are not owners once this one is gone (never the same key again).
@@ -525,6 +534,10 @@ function SwapOwnerDialog({
   );
   const initialMode = () => (options.length > 0 ? ("member" as const) : ("external" as const));
   const [value, setValue] = useState<NewOwner>(() => emptyNewOwner(initialMode()));
+  const flow = useOwnerChange(safeId, hasPasskey, me, () => {
+    setOpen(false);
+    setValue(emptyNewOwner(initialMode()));
+  });
 
   function onOpenChange(next: boolean) {
     if (flow.pending) return;
@@ -605,7 +618,6 @@ function RemoveOwnerDialog({
   holders,
 }: Shared & { owner: OwnerRow; title: string; isYou: boolean; holders: Holders }) {
   const t = useTranslations("fund.safes.ownerChange");
-  const flow = useOwnerChange(safeId, hasPasskey, me);
   const remaining = owners.length - 1;
   const initial = clampThreshold(threshold, remaining);
   const [open, setOpen] = useState(false);
@@ -616,6 +628,10 @@ function RemoveOwnerDialog({
     rest.map((o) => ruleOwnerOf(o, holders)),
     clampThreshold(newThreshold, remaining),
   );
+  const flow = useOwnerChange(safeId, hasPasskey, me, () => {
+    setOpen(false);
+    setNewThreshold(initial);
+  });
 
   function onOpenChange(next: boolean) {
     if (flow.pending) return;
@@ -701,11 +717,14 @@ function ChangeThresholdDialog({
   holders,
 }: Shared & { holders: Holders }) {
   const t = useTranslations("fund.safes.ownerChange");
-  const flow = useOwnerChange(safeId, hasPasskey, me);
   const [open, setOpen] = useState(false);
   const [newThreshold, setNewThreshold] = useState(threshold);
   const value = clampThreshold(newThreshold, owners.length);
   const violation = ownerRuleViolation(owners.map((o) => ruleOwnerOf(o, holders)), value);
+  const flow = useOwnerChange(safeId, hasPasskey, me, () => {
+    setOpen(false);
+    setNewThreshold(threshold);
+  });
 
   function onOpenChange(next: boolean) {
     if (flow.pending) return;

@@ -849,7 +849,10 @@
           "step": "This change applies to both Gnosis and Celo. Approve it once for each. You can stop after one and approve the other later.",
           "withdrawBoth": "The change is withdrawn on both Gnosis and Celo, wherever it is still open. Approvals already given there are lost. The signers stay as they are on those networks.",
           "withdrawOneWarning": "This change is already done on one network and cannot be undone there. If you stop it on the other one, Gnosis and Celo will have different signers.",
-          "rejectBoth": "A rejection is proposed on both Gnosis and Celo, wherever the change is still open. On each network, it must be approved like any transaction; once it is, the change can no longer happen there."
+          "rejectBoth": "A rejection is proposed on both Gnosis and Celo, wherever the change is still open. On each network, it must be approved like any transaction; once it is, the change can no longer happen there.",
+          "doneWaiting": "Done on {done}, waiting on {waiting}",
+          "withdrawnOn": "Withdrawn on {chain}",
+          "notDoneOn": "Not done on {chain}: {error}"
         },
         "drift": {
           "title": "Signers differ between Gnosis and Celo",
@@ -859,7 +862,9 @@
           "matchConfirm": "This proposes to give Celo the same signers and number of approvals as Gnosis. Current Celo signers must approve it. Once done, anyone not on the Gnosis list can no longer approve on Celo. Gnosis and the money in the account are not affected."
         },
         "tx": {
-          "matchOwners": "Update Celo signers to match Gnosis"
+          "matchOwners": "Update Celo signers to match Gnosis",
+          "added": "Added: {names}",
+          "removed": "Removed: {names}"
         }
       },
       "errors": {

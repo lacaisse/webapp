@@ -8,6 +8,7 @@ import { explorerTxUrl } from "@/services/safe/config";
 
 import type { SafeTxView } from "../data";
 import { SUPERSEDED_EXTERNAL_MESSAGE, shortAddress, summaryLine } from "../format";
+import { MatchChanges } from "./pair-sign";
 import { TxKindIcon } from "./tx-kind-icon";
 
 const STATUS_VARIANT: Record<
@@ -72,6 +73,7 @@ export async function HistoryList({
                   {t(`tx.status.${tx.status}`)}
                 </Badge>
               </div>
+              <MatchChanges summary={tx.summary} names={names} />
               <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                 <time dateTime={when}>
                   {format.dateTime(new Date(when), {
