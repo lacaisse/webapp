@@ -146,6 +146,7 @@ export type SafeErrorCode =
   | "server_key_retired" // LEGACY key no longer signs (migrated / erased)
   | "operation_refused" // DelegateCall to anything but MultiSendCallOnly
   | "invalid_state" // e.g. acting on a non-ACTIVE safe or non-PENDING tx
+  | "withdraw_signed" // withdraw refused to an owner: someone besides the proposer signed (withdraw-rule.ts)
   | "celo_off" // the fund has not switched Celo on
   | "celo_limit" // the per-fund cap on Celo accounts or activation sends
   | "chains_differ" // paired change refused: signer sets differ between chains

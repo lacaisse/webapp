@@ -893,6 +893,7 @@
         "tx_reverted": "The transaction was rejected on chain.",
         "tx_service": "Safe'{Wallet}' could not be reached.",
         "not_owner": "You are not an owner of this Safe.",
+        "withdraw_signed": "Someone besides its proposer has already signed it, so only the proposer can withdraw it now. Propose a rejection instead.",
         "already_signed": "You have already signed this transaction.",
         "threshold": "Not enough signatures yet.",
         "nonce": "This transaction's slot has already been used by another transaction.",

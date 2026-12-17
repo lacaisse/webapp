@@ -2005,7 +2005,11 @@ function requireOpen(tx: { status: string }) {
   }
 }
 
-function requireRight(right: WithdrawRight | null): WithdrawRight {
+function requireRight(right: WithdrawRight | null, mayBeforeSigned = false): WithdrawRight {
+  if (!right && mayBeforeSigned) {
+    // An owner or fund OWNER refused only because someone else signed.
+    throw new SafeError("withdraw_signed", "Someone besides the proposer signed it: only the proposer can withdraw it");
+  }
   if (!right) {
     throw new SafeError(
       "not_owner",
@@ -2017,7 +2021,8 @@ function requireRight(right: WithdrawRight | null): WithdrawRight {
 
 async function requireWithdrawRight(a: Parameters<typeof sideWithdrawRight>[0]): Promise<WithdrawRight> {
   requireOpen(a.tx);
-  return requireRight(await sideWithdrawRight(a));
+  const isSafeOwner = await actsAsSafeOwner(a.fundId, a.userId, a.safe);
+  return requireRight(ruleOn(a, isSafeOwner, a.tx), isSafeOwner || a.isFundOwner);
 }
 
 async function withdrawOne(a: {
@@ -2045,7 +2050,7 @@ async function withdrawOne(a: {
       });
       if (!tx) throw new SafeError("not_found", "Transaction not found");
       requireOpen(tx);
-      const right = requireRight(ruleOn(a, isSafeOwner, tx));
+      const right = requireRight(ruleOn(a, isSafeOwner, tx), isSafeOwner || a.isFundOwner);
       const res = await db.fundSafeTransaction.deleteMany({
         where: {
           id: tx.id,

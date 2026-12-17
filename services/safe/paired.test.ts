@@ -644,7 +644,7 @@ describe("reject, withdraw and retry on a pair", () => {
     q.mockRestore();
     expect(res.sides!.map((s) => [s.safeId, s.withdrawn, s.code])).toEqual([
       [G, true, null],
-      [C, false, "not_owner"],
+      [C, false, "withdraw_signed"],
     ]);
     expect(rowsOf(C)).toHaveLength(1);
     // Each side: its own row lock before its signatures are read.
@@ -686,7 +686,7 @@ describe("reject, withdraw and retry on a pair", () => {
     expect(await withdrawNeedsStepUpFor(who)).toBe(true);
     const res = await withdrawProposal(who);
     expect(res.sides!.map((s) => [s.safeId, s.withdrawn, s.code])).toEqual([
-      [G, false, "not_owner"],
+      [G, false, "withdraw_signed"],
       [C, true, null],
     ]);
     expect(rowsOf(G)).toHaveLength(1);
