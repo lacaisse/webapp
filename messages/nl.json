@@ -799,6 +799,7 @@
         "price_refused": "De voorgestelde prijs wijkt te veel af van de marktkoers. Probeer het later opnieuw.",
         "conversion_open": "Er loopt nog een conversie op deze Safe. Rond die eerst af.",
         "signing_moved": "Transacties worden nu op de ondertekeningspagina ondertekend. Open die vanuit de transactie.",
+        "signing_key_elsewhere": "Deze ondertekeningssleutel hoort bij een ander ondertekeningsadres en kan hier niet worden gebruikt. Vervang hem door een nieuwe sleutel.",
         "rate_limited": "Limiet bereikt. Probeer het later opnieuw (het aantal nieuwe Safes per dag is beperkt).",
         "holderRequired": "Geef aan wie deze sleutel beheert.",
         "holderNameTooLong": "De naam is te lang (max. 80 tekens).",

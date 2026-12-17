@@ -100,7 +100,7 @@ function oddRead(odd: Odd) {
 }
 
 const sign = () =>
-  prepareSigning({ userId: "u", transactionId: "t", fundId: "f" }).then(
+  prepareSigning({ userId: "u", transactionId: "t", fundId: "f", expectedOrigin: "https://f.lacaisse.eu" }).then(
     () => "signable",
     (e: { code?: string }) => e.code ?? "error",
   );

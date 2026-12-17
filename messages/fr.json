@@ -816,6 +816,7 @@
         "price_refused": "Le prix proposé est trop éloigné du cours du marché. Réessayez plus tard.",
         "conversion_open": "Une conversion est encore en cours sur ce Safe. Terminez-la d'abord.",
         "signing_moved": "Les transactions se signent désormais sur la page de signature. Ouvrez-la depuis la transaction.",
+        "signing_key_elsewhere": "Cette clé de signature appartient à une autre adresse de signature et ne peut pas être utilisée ici. Remplacez-la par une nouvelle clé.",
         "rate_limited": "Limite atteinte. Réessayez plus tard (le nombre de nouveaux Safes est limité par jour).",
         "holderRequired": "Indiquez qui détient cette clé.",
         "holderNameTooLong": "Le nom est trop long (80 caractères max.).",

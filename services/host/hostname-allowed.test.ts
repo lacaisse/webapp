@@ -57,3 +57,17 @@ describe("classifyHostname input validation", () => {
     expect(classifyHostname(hostname, STAGING)).toEqual({ kind: "invalid" });
   });
 });
+
+describe("classifyHostname and the signing host", () => {
+  it("allows the signing host only when it is set", () => {
+    expect(classifyHostname("sign.lacaisse.eu", "lacaisse.eu", "sign.lacaisse.eu")).toEqual({ kind: "allow" });
+    expect(classifyHostname("sign.lacaisse.eu", "lacaisse.eu", null)).toEqual({ kind: "deny" });
+    expect(classifyHostname("sign.lacaisse.eu", "lacaisse.eu")).toEqual({ kind: "deny" });
+    expect(classifyHostname("sign.staging.lacaisse.eu", "staging.lacaisse.eu", "sign.staging.lacaisse.eu")).toEqual({
+      kind: "allow",
+    });
+  });
+  it("keeps `sign` reserved as a fund name", () => {
+    expect(classifyHostname("sign.staging.lacaisse.eu", "staging.lacaisse.eu", null)).toEqual({ kind: "deny" });
+  });
+});

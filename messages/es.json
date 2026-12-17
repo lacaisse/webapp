@@ -794,6 +794,7 @@
         "price_refused": "El precio ofrecido se aleja demasiado del tipo de mercado. Inténtalo más tarde.",
         "conversion_open": "Hay una conversión en curso en este Safe. Termínala primero.",
         "signing_moved": "Las transacciones ahora se firman en la página de firma. Ábrela desde la transacción.",
+        "signing_key_elsewhere": "Esta clave de firma pertenece a otra dirección de firma y no se puede usar aquí. Sustitúyela por una clave nueva.",
         "rate_limited": "Límite alcanzado. Inténtalo más tarde (hay un máximo diario de Safes nuevos).",
         "holderRequired": "Indica quién tiene esta clave.",
         "holderNameTooLong": "El nombre es demasiado largo (máx. 80 caracteres).",

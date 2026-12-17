@@ -37,8 +37,14 @@ export type ProposeActionResult =
       // unsigned and the dialog runs the signing ceremony next.
       awaitingSignature: boolean;
     };
+// While SIGNING_HOST is set, the fund host's signing and key registration
+// actions answer this: the browser goes to `signingUrl` (a full-page
+// navigation to the signing host) instead.
+export type SigningMovedError = { error: string; code: "signing_moved"; signingUrl: string };
+
 export type SignActionResult =
   | ActionError
+  | SigningMovedError
   | { ok: true; executed: boolean; txHash: string | null };
 
 // Signing passkey registration (services/safe/passkey-actions.ts).
@@ -47,10 +53,12 @@ export type PasskeyRegistrationStartResult =
   // Replacing would leave these Safes below their threshold: ask again with
   // acknowledgeQuorum: true after showing them.
   | { error: string; code: "replace_below_quorum"; risks: QuorumRisk[] }
+  | SigningMovedError
   | { ok: true; challengeId: string; options: PublicKeyCredentialCreationOptionsJSON };
 export type QuorumRisksActionResult = { error: string } | { ok: true; risks: QuorumRisk[] };
 export type PasskeyRegistrationFinishResult =
   | { error: string }
+  | SigningMovedError
   | {
       ok: true;
       address: string;
@@ -63,7 +71,31 @@ export type PasskeyDeployResult = ActionError | { ok: true; address: string };
 
 // prepareSigningAction: the transaction as the browser must decode, re-hash
 // and show it, and the key to sign with (services/safe/signing-core.ts).
-export type PrepareSigningActionResult = { error: string } | ({ ok: true } & SignableTx);
+export type PrepareSigningActionResult = { error: string } | SigningMovedError | ({ ok: true } & SignableTx);
+
+// The signing host's actions (services/safe/signing-host-actions.ts).
+// `code` names the SafeErrorCode where the page may act on it (e.g.
+// `already_signed`, `passkey_missing`, `signing_key_elsewhere`).
+export type HostActionError = { error: string; code?: string };
+export type HostPrepareSigningResult = HostActionError | ({ ok: true } & SignableTx);
+export type HostSignResult =
+  | HostActionError
+  | { ok: true; executed: boolean; txHash: string | null; backUrl: string };
+export type HostKeyStartResult =
+  | HostActionError
+  | { error: string; code: "replace_below_quorum"; risks: QuorumRisk[] }
+  | { ok: true; challengeId: string; options: PublicKeyCredentialCreationOptionsJSON };
+export type HostKeyFinishResult =
+  | HostActionError
+  | {
+      ok: true;
+      address: string;
+      deployed: boolean;
+      backupEligible: boolean;
+      backupState: boolean;
+      deployError: string | null;
+    };
+export type HostQuorumRisksResult = HostActionError | { ok: true; risks: QuorumRisk[] };
 
 // A team member who could own a Safe, with the signing key a new Safe would
 // list for them (listSafeSignerCandidatesAction): the derived address and

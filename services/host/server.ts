@@ -3,18 +3,20 @@ import "server-only";
 import { headers } from "next/headers";
 import { cache } from "react";
 
-// Three host kinds — auth (centralized login on `auth.lacaisse.eu`), apex
-// (`lacaisse.eu`), and fund (any fund's canonical domain). proxy.ts classifies
-// each request and forwards `x-host-type` so app code never re-parses Host.
+// Host kinds — auth (centralized login on `auth.lacaisse.eu`), apex
+// (`lacaisse.eu`), fund (any fund's canonical domain) and, only while
+// SIGNING_HOST is set, sign (the signing host, services/host/signing.ts).
+// proxy.ts classifies each request and forwards `x-host-type` so app code
+// never re-parses Host.
 
-export type HostType = "auth" | "apex" | "fund";
+export type HostType = "auth" | "apex" | "fund" | "sign";
 
 export const AUTH_SUBDOMAIN = "auth";
 
 export const getHostType = cache(async (): Promise<HostType> => {
   const h = await headers();
   const t = h.get("x-host-type");
-  if (t === "auth" || t === "apex" || t === "fund") return t;
+  if (t === "auth" || t === "apex" || t === "fund" || t === "sign") return t;
   // Fallback if proxy didn't classify (unknown host) — treat as apex so
   // requireCurrentFund() can decide whether to 404.
   return h.get("x-fund-domain") ? "fund" : "apex";
