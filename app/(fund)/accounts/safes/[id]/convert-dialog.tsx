@@ -247,6 +247,7 @@ export function ConvertDialog({
               txHash={result.txHash}
               threshold={threshold}
               unsigned={result.unsigned}
+              signUrl={result.signUrl}
               error={result.error}
             />
           ) : (

@@ -182,6 +182,7 @@ export type SafeErrorCode =
   | "price_refused" // a conversion quote is too far from the reference price, or no price
   | "conversion_open" // a conversion is still in progress on this Safe
   | "signing_moved" // signing happens on the signing host
+  | "signing_key_elsewhere" // the key's rpID does not fit where it is used (e.g. a signing-host key while that host is off)
   | "rate_limited"; // too many attempts
 
 export class SafeError extends Error {

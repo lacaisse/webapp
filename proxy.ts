@@ -14,7 +14,11 @@ import {
   cspReportOnly,
   createNonce,
   scriptPolicy,
+  signingHostHeaders,
+  signingPolicy,
 } from "@/lib/csp";
+import { isSigningHostHeader } from "@/services/host/signing";
+import { isInternalSigningPath, signingHostPath } from "@/services/host/signing-paths";
 
 // Next 16 renamed `middleware.ts` to `proxy.ts` (function `proxy`).
 // Two responsibilities:
@@ -27,7 +31,11 @@ import {
 //   3. Emit the Content-Security-Policy (lib/csp.ts): a per-request script
 //      nonce, and `frame-ancestors` — for the fund's embeddable widgets
 //      (`/embed/*`) from the allowlist the same fund lookup already returns.
-//   4. Turn a `?lang=<locale>` on a GET/HEAD into the `locale` cookie plus a
+//   4. The signing host (`SIGNING_HOST`, services/host/signing.ts), when
+//      set: host type `sign`, only the paths in services/host/signing-
+//      paths.ts (rewritten to the `/signing/*` route group), everything
+//      else 404, and a closed CSP. `/signing/*` is 404 on every host.
+//   5. Turn a `?lang=<locale>` on a GET/HEAD into the `locale` cookie plus a
 //      redirect to the same URL without it (services/i18n/lang-param.ts).
 //
 // Session refresh is NOT done here — Better Auth uses DB-backed sessions
@@ -111,6 +119,18 @@ export async function proxy(request: NextRequest) {
   request.headers.set("x-pathname", request.nextUrl.pathname);
   if (request.nextUrl.search) {
     request.headers.set("x-search", request.nextUrl.search);
+  }
+
+  // The signing host serves its few paths and nothing else, platform paths
+  // included; it is decided before anything else and needs no database.
+  if (isSigningHostHeader(request.headers.get("host"))) {
+    return signingHostResponse(request, nonce, dev);
+  }
+
+  // The signing pages' route group is reachable only through the signing
+  // host's rewrite, never by its own name.
+  if (isInternalSigningPath(request.nextUrl.pathname)) {
+    return withCsp(notFound());
   }
 
   // Platform endpoints (docs/container.md): liveness / readiness and the
@@ -236,6 +256,48 @@ export async function proxy(request: NextRequest) {
   // Note this only governs framing — it does not affect direct navigation to
   // any page, including /embed/* opened top-level.
   return withCsp(response);
+}
+
+function notFound(): NextResponse {
+  return new NextResponse("Not Found", {
+    status: 404,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+/** One request on the signing host (see services/host/signing-paths.ts). */
+function signingHostResponse(request: NextRequest, nonce: string, dev: boolean): NextResponse {
+  const policy = cspHeaders({ nonce, dev, profile: "signing", frameAncestors: [], reportOnly: cspReportOnly() });
+  request.headers.set("content-security-policy", signingPolicy({ nonce, dev }));
+  const finish = (response: NextResponse) => {
+    for (const name of CSP_RESPONSE_HEADERS) response.headers.delete(name);
+    for (const [name, value] of Object.entries({ ...signingHostHeaders(), ...policy.response })) {
+      response.headers.set(name, value);
+    }
+    return response;
+  };
+
+  const decision = signingHostPath(
+    request.method,
+    request.nextUrl.pathname,
+    request.headers.has("next-action"),
+  );
+  if (decision.kind === "not_found") return finish(notFound());
+
+  request.headers.set("x-host-type", "sign");
+  if (decision.kind === "pass") return finish(NextResponse.next({ request }));
+
+  if (request.method === "GET" || request.method === "HEAD") {
+    const langRedirect = langParamRedirect(new URL(request.nextUrl.href));
+    if (langRedirect) {
+      const redirect = NextResponse.redirect(langRedirect.target, 307);
+      redirect.cookies.set(LOCALE_COOKIE, langRedirect.locale, LOCALE_COOKIE_OPTIONS);
+      return finish(redirect);
+    }
+  }
+  return finish(
+    NextResponse.rewrite(new URL(`${decision.path}${request.nextUrl.search}`, request.url), { request }),
+  );
 }
 
 // Everything but build assets and real static files (public/ and the

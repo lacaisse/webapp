@@ -7,6 +7,8 @@ import { useTranslations } from "next-intl";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { explorerTxUrl } from "@/services/safe/config";
 
+import { useSigningLinks } from "../signing-host";
+
 // Success state shared by the propose dialogs: either the proposal already
 // met the threshold and the relayer executed it (tx hash), or it now waits
 // for the other owners.
@@ -17,6 +19,7 @@ export function ProposalResult({
   threshold,
   unsigned,
   error,
+  signUrl,
 }: {
   chainId: number;
   executed: boolean;
@@ -26,8 +29,12 @@ export function ProposalResult({
   // proposal exists, their own signature is still missing.
   unsigned?: boolean;
   error?: string | null;
+  // Signing host on: where the proposer signs (they were sent there).
+  signUrl?: string | null;
 }) {
   const t = useTranslations("fund.safes.proposal");
+  const tHost = useTranslations("fund.safes.signingHost");
+  const links = useSigningLinks();
   if (unsigned) {
     return (
       <Alert variant="warning">
@@ -35,6 +42,11 @@ export function ProposalResult({
         <AlertDescription>
           <div>{t("proposedUnsigned")}</div>
           {error && <div className="mt-1 text-xs">{error}</div>}
+          {signUrl && links && (
+            <a href={signUrl} className="mt-1 block text-xs underline underline-offset-2" data-testid="sign-on-host-link">
+              {tHost("signLink", { host: links.host })}
+            </a>
+          )}
         </AlertDescription>
       </Alert>
     );

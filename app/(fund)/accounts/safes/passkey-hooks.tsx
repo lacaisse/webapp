@@ -25,6 +25,7 @@ import {
 } from "@/services/safe/passkey-actions";
 
 import type { PairReport } from "./[id]/pair-sign";
+import { followSigningMoved, transactionUrlOf, useSigningLinks, type SigningLinks } from "./signing-host";
 
 // Loaded when first shown (it imports signTxActions from here).
 const PairDialog = dynamic(() => import("./[id]/pair-sign").then((m) => m.PairDialog), { ssr: false });
@@ -47,11 +48,17 @@ type HostApi = {
 const SignTxHostContext = createContext<HostApi | null>(null);
 
 /** The fund-page bindings of the signing dialog: the actions of this host. */
-export function signTxActions(safeId: string) {
+export function signTxActions(safeId: string, links: SigningLinks | null = null) {
+  // A page opened before the signing host was switched on: the action says so
+  // and the browser goes there (the dialog's own text shows meanwhile).
+  const moved = <T,>(res: T): T => {
+    followSigningMoved(res, links);
+    return res;
+  };
   return {
-    prepare: (transactionId: string) => prepareSigningAction({ transactionId }),
+    prepare: (transactionId: string) => prepareSigningAction({ transactionId }).then(moved),
     submit: (a: { transactionId: string; response: unknown }) =>
-      signTransactionWithPasskeyAction({ safeId, transactionId: a.transactionId, response: a.response }),
+      signTransactionWithPasskeyAction({ safeId, transactionId: a.transactionId, response: a.response }).then(moved),
   };
 }
 
@@ -91,7 +98,8 @@ export function SignTxHost({
   const router = useRouter();
   const api = useMemo<HostApi>(() => ({ request, showPair }), [request, showPair]);
 
-  const actions = current ? signTxActions(current.safeId) : null;
+  const links = useSigningLinks();
+  const actions = current ? signTxActions(current.safeId, links) : null;
   return (
     <SignTxHostContext.Provider value={api}>
       {children}
@@ -136,6 +144,9 @@ export type ProposalOutcome = {
   // `error` carries why when it failed.
   unsigned: boolean;
   error: string | null;
+  // The signing host page of the transaction, set when it is on: the person
+  // was sent there and this is the way back to it if that did not happen.
+  signUrl: string | null;
   // A paired change: the host's dialog took over (one row per network), so the
   // caller just closes its own.
   paired?: boolean;
@@ -155,6 +166,7 @@ export function usePairReport() {
 export function useProposeAndSign(safeId: string, handle: SigningPasskeyHandle | null) {
   const t = useTranslations("fund.safes.passkey");
   const host = useContext(SignTxHostContext);
+  const links = useSigningLinks();
 
   const finish = useCallback(
     async (res: Extract<ProposeActionResult, { ok: true }>): Promise<ProposalOutcome> => {
@@ -164,6 +176,7 @@ export function useProposeAndSign(safeId: string, handle: SigningPasskeyHandle |
         txHash,
         unsigned: false,
         error: null,
+        signUrl: null,
       });
       const unsigned = (error: string | null): ProposalOutcome => ({
         transactionId: res.transactionId,
@@ -171,6 +184,7 @@ export function useProposeAndSign(safeId: string, handle: SigningPasskeyHandle |
         txHash: null,
         unsigned: true,
         error,
+        signUrl: null,
       });
       if (host && (res.pair || res.pairFailures?.length) && (!res.awaitingSignature || handle)) {
         const sides = res.pair ?? [];
@@ -194,6 +208,12 @@ export function useProposeAndSign(safeId: string, handle: SigningPasskeyHandle |
       }
       if (!res.awaitingSignature) return done(res.executed, res.txHash);
       if (!handle) return unsigned(t("noHandle"));
+      // Signing host on: the proposal exists, the signature is made there.
+      const signUrl = transactionUrlOf(links, res.transactionId);
+      if (signUrl) {
+        window.location.assign(signUrl);
+        return { ...unsigned(null), signUrl };
+      }
       if (!host) return unsigned(null);
       const outcome = await host.request({
         safeId,
@@ -203,7 +223,7 @@ export function useProposeAndSign(safeId: string, handle: SigningPasskeyHandle |
       if (outcome.kind === "signed") return done(outcome.executed, outcome.txHash);
       return unsigned(outcome.kind === "error" ? outcome.error : null);
     },
-    [handle, host, safeId, t],
+    [handle, host, links, safeId, t],
   );
 
   return { finish };

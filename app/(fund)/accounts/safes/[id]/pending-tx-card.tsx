@@ -65,6 +65,7 @@ import {
   type PairSigner,
   type RowErrorKind,
 } from "../pair-rules";
+import { SigningHostNote, transactionUrlOf, useSigningLinks } from "../signing-host";
 import type { OwnerRow } from "./owners-card";
 
 // How the viewer owns Safes in this fund: the addresses that are theirs
@@ -555,7 +556,7 @@ function RowErrorBlock({ kind }: { kind: RowErrorKind }) {
 // rejection). A passkey owner signs in the signing dialog: the browser asks
 // the server for the transaction, decodes and hashes it itself, compares it
 // with what this card shows and signs only the hash it computed.
-function PasskeySignButton({
+export function PasskeySignButton({
   safeId,
   tx,
   threshold,
@@ -573,7 +574,25 @@ function PasskeySignButton({
   const t = useTranslations("fund.safes.tx");
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const actions = signTxActions(safeId);
+  const links = useSigningLinks();
+  const actions = signTxActions(safeId, links);
+  // Signing host on: Sign is a plain link (same tab) to the signing page.
+  const hostUrl = transactionUrlOf(links, tx.id);
+  if (links && hostUrl) {
+    return (
+      <>
+        <Button
+          nativeButton={false}
+          size="sm"
+          render={<a href={hostUrl} data-testid="sign-on-host" />}
+        >
+          <Fingerprint />
+          {t("sign")}
+        </Button>
+        <SigningHostNote links={links} kind="sign" />
+      </>
+    );
+  }
   return (
     <>
       <Button type="button" size="sm" onClick={() => setOpen(true)} data-testid="sign-open">
@@ -767,6 +786,9 @@ function RejectDialog({
   const [error, setError] = useState<string | null>(null);
   // The rejection exists but the proposer closed the signing dialog.
   const [unsigned, setUnsigned] = useState(false);
+  const [signUrl, setSignUrl] = useState<string | null>(null);
+  const links = useSigningLinks();
+  const tHost = useTranslations("fund.safes.signingHost");
   const tv = useTranslations("fund.safes.verify");
   const stepUp = useStepUp(hasPasskey);
   const { finish } = useProposeAndSign(safeId, passkey);
@@ -794,6 +816,7 @@ function RejectDialog({
       }
       if (outcome.unsigned) {
         setUnsigned(true);
+        setSignUrl(outcome.signUrl);
         return;
       }
       setOpen(false);
@@ -809,6 +832,7 @@ function RejectDialog({
         if (!n) {
           setError(null);
           setUnsigned(false);
+          setSignUrl(null);
         }
       }}
     >
@@ -828,7 +852,14 @@ function RejectDialog({
         {paired && oneSideDone && !unsigned && <OneSideDone />}
         {unsigned ? (
           <Alert variant="warning">
-            <AlertDescription>{tv("closedUnsigned")}</AlertDescription>
+            <AlertDescription>
+              {tv("closedUnsigned")}
+              {signUrl && links && (
+                <a href={signUrl} className="mt-1 block text-xs underline underline-offset-2" data-testid="sign-on-host-link">
+                  {tHost("signLink", { host: links.host })}
+                </a>
+              )}
+            </AlertDescription>
           </Alert>
         ) : (
           <p className="text-sm text-muted-foreground">

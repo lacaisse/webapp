@@ -179,7 +179,7 @@ async function send(rpcUrl, from, to, data, value = 0n) {
   await rpc(rpcUrl, "anvil_impersonateAccount", [from]);
   const hash = await rpc(rpcUrl, "eth_sendTransaction", [{ from, to, data, value: `0x${value.toString(16)}`, gas: "0x1E8480" }]);
   await rpc(rpcUrl, "anvil_stopImpersonatingAccount", [from]);
-  const receipt = await waitFor(`receipt ${hash}`, () => rpc(rpcUrl, "eth_getTransactionReceipt", [hash]), { timeoutMs: 30_000, everyMs: 200 });
+  const receipt = await waitFor(`receipt ${hash}`, () => rpc(rpcUrl, "eth_getTransactionReceipt", [hash]), { timeoutMs: 120_000, everyMs: 200 });
   if (receipt.status !== "0x1") throw new Error(`transaction ${hash} to ${to} reverted`);
   return hash;
 }

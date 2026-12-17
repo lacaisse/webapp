@@ -46,3 +46,48 @@ describe("isAllowedSigningRpId", () => {
     expect(isAllowedSigningRpId("caisse-test.localhost", "lacaisse.eu")).toBe(false);
   });
 });
+
+describe("signing host keys", () => {
+  it("a new key gets the signing host as rpID when it is on", async () => {
+    const { newSigningKeyRpId } = await import("./passkey-rp");
+    expect(newSigningKeyRpId({ appDomain: "lacaisse.eu", fundHost: "acme.lacaisse.eu", signingHost: "sign.lacaisse.eu" })).toBe(
+      "sign.lacaisse.eu",
+    );
+    expect(newSigningKeyRpId({ appDomain: "lacaisse.eu", fundHost: "acme.lacaisse.eu", signingHost: null })).toBe("lacaisse.eu");
+    expect(newSigningKeyRpId({ appDomain: "localhost", fundHost: "acme.localhost", signingHost: null })).toBe("acme.localhost");
+  });
+
+  it("rpIdCoversHost: the host itself or below it", async () => {
+    const { rpIdCoversHost } = await import("./passkey-rp");
+    expect(rpIdCoversHost("lacaisse.eu", "sign.lacaisse.eu")).toBe(true);
+    expect(rpIdCoversHost("sign.lacaisse.eu", "sign.lacaisse.eu")).toBe(true);
+    expect(rpIdCoversHost("sign.lacaisse.eu", "acme.lacaisse.eu")).toBe(false);
+    expect(rpIdCoversHost("lacaisse.eu", "evillacaisse.eu")).toBe(false);
+    expect(rpIdCoversHost("", "x")).toBe(false);
+  });
+
+  it("signingKeyPlace: on, only the signing host, old and new keys alike", async () => {
+    const { signingKeyPlace } = await import("./passkey-rp");
+    const on = { appDomain: "lacaisse.eu", fundHost: "acme.lacaisse.eu", signingHost: "sign.lacaisse.eu" };
+    for (const rowRpId of [null, "lacaisse.eu", "sign.lacaisse.eu"]) {
+      expect(signingKeyPlace({ ...on, rowRpId, onSigningHost: true }), String(rowRpId)).toBe("ok");
+      expect(signingKeyPlace({ ...on, rowRpId, onSigningHost: false }), String(rowRpId)).toBe("signing_moved");
+    }
+    expect(signingKeyPlace({ ...on, rowRpId: "other.lacaisse.eu", onSigningHost: true })).toBe("elsewhere");
+    // Dev: an old key is scoped to its fund host, which the signing host is not below.
+    expect(
+      signingKeyPlace({ appDomain: "localhost", fundHost: "acme.localhost", signingHost: "sign.localhost", rowRpId: null, onSigningHost: true }),
+    ).toBe("elsewhere");
+  });
+
+  it("signingKeyPlace: off, as before, but a signing-host key is refused clearly", async () => {
+    const { signingKeyPlace } = await import("./passkey-rp");
+    const off = { appDomain: "lacaisse.eu", fundHost: "acme.lacaisse.eu", signingHost: null, onSigningHost: false };
+    expect(signingKeyPlace({ ...off, rowRpId: null })).toBe("ok");
+    expect(signingKeyPlace({ ...off, rowRpId: "lacaisse.eu" })).toBe("ok");
+    expect(signingKeyPlace({ ...off, rowRpId: "sign.lacaisse.eu" })).toBe("elsewhere");
+    expect(
+      signingKeyPlace({ appDomain: "localhost", fundHost: "acme.localhost", signingHost: null, onSigningHost: false, rowRpId: "acme.localhost" }),
+    ).toBe("ok");
+  });
+});

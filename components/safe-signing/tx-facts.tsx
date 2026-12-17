@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import { AlertTriangle, ExternalLink } from "lucide-react";
+import { AlertTriangle, ExternalLink, HelpCircle } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { BREAD_CONTRACTS_BY_CHAIN } from "@/services/convert/assets";
 import { explorerAddressUrl } from "@/services/safe/config";
+import { verifyChain } from "@/services/safe/verify/chains";
 import { matchedCowOrder } from "@/services/safe/verify/check";
 import type { DecodedCall, DecodedSafeTx, RawSafeTx, TxContext } from "@/services/safe/verify/types";
 
@@ -18,6 +19,7 @@ import {
   nativeAmount,
   pinnedAmount,
   tokenAmount,
+  unitsToDecimal,
   type TokenAmount,
 } from "./amounts";
 
@@ -42,8 +44,29 @@ export type TxFactsProps = {
   technicalOpen?: boolean;
   // the Safe's threshold today, to show "2 → 1" and flag a weaker Safe
   currentThreshold?: number | null;
+  // Token names only from this code (the signing host): EURe, WXDAI, BREAD
+  // matched by chain and contract address, and the native coin. Any other
+  // token gets `unknownText` next to its amount and its contract address
+  // right below, never a symbol from the context. Absent: names as before.
+  pinnedTokens?: { unknownText: string };
+  // The signing host: a new owner (added or swapped in) is marked unknown
+  // unless `labels` names it, also when `labels` is empty or absent, and
+  // gets `compareHint` below it; payment recipients are not marked.
+  // `labelText` words the labels (else "Name in La Caisse: …"). Absent: as before.
+  ownerCheck?: { compareHint: string; labelText?: (label: string) => string };
   className?: string;
 };
+
+/** The symbol of a token pinned in this code for the chain, by contract address only. */
+export function pinnedTokenSymbol(chainId: number, token: string): string | null {
+  const chain = verifyChain(chainId);
+  if (!chain) return null;
+  const t = token.toLowerCase();
+  if (chain.eure && t === chain.eure.toLowerCase()) return "EURe";
+  if (chain.wxdai && t === chain.wxdai.toLowerCase()) return "WXDAI";
+  if (chain.bread && t === chain.bread.toLowerCase()) return "BREAD";
+  return null;
+}
 
 export function TxFacts({
   raw,
@@ -54,23 +77,28 @@ export function TxFacts({
   failed = false,
   technicalOpen = false,
   currentThreshold = null,
+  pinnedTokens,
+  ownerCheck,
   className,
 }: TxFactsProps) {
   const t = useTranslations("fund.safes.verify");
   const chainId = raw.chainId;
 
-  // `flag`: an address money or control goes to; with labels given, one
-  // nobody in La Caisse named is marked.
-  const address = (value: string, opts?: { label?: boolean; flag?: boolean }) => {
+  // `flag`: an address money ("recipient") or control ("owner") goes to;
+  // with labels given, one nobody in La Caisse named is marked. With
+  // `ownerCheck`, only new owners are marked, labels or not.
+  const address = (value: string, opts?: { label?: boolean; flag?: "recipient" | "owner" }) => {
     const label = opts?.label === false ? null : (labels?.[value.toLowerCase()] ?? null);
+    const marked = ownerCheck ? opts?.flag === "owner" && !label : Boolean(opts?.flag && labels && !label);
     return (
       <FullAddress
         value={value}
         href={explorerAddressUrl(chainId, value)}
         linkLabel={t("viewOnExplorer")}
         label={label}
-        labelText={(name) => t("label", { name })}
-        unknownText={opts?.flag && labels && !label ? t("unknownAddress") : null}
+        labelText={ownerCheck?.labelText ?? ((name) => t("label", { name }))}
+        unknownText={marked ? t("unknownAddress") : null}
+        note={ownerCheck && opts?.flag === "owner" ? ownerCheck.compareHint : null}
       />
     );
   };
@@ -88,7 +116,12 @@ export function TxFacts({
     </span>
   );
 
-  const amount = (a: TokenAmount) => <Amount value={a} t={t} />;
+  const amount = (a: TokenAmount & { unknownToken?: boolean }) =>
+    pinnedTokens && a.unknownToken ? (
+      <UnknownTokenAmount value={a} t={t} text={pinnedTokens.unknownText} address={address} />
+    ) : (
+      <Amount value={a} t={t} />
+    );
 
   const calls = decoded?.calls ?? [];
   const rawTechnical = (
@@ -128,6 +161,7 @@ export function TxFacts({
               address={address}
               amount={amount}
               threshold={threshold}
+              pinnedOnly={!!pinnedTokens}
             />
           </li>
         ))}
@@ -156,14 +190,16 @@ function CallFacts({
   address,
   amount,
   threshold,
+  pinnedOnly,
 }: {
   call: DecodedCall;
   index: number | null;
   raw: RawSafeTx;
   ctx: TxContext | null;
-  address: (value: string, opts?: { label?: boolean; flag?: boolean }) => ReactNode;
-  amount: (a: TokenAmount) => ReactNode;
+  address: (value: string, opts?: { label?: boolean; flag?: "recipient" | "owner" }) => ReactNode;
+  amount: (a: TokenAmount & { unknownToken?: boolean }) => ReactNode;
   threshold: (n: number) => ReactNode;
+  pinnedOnly: boolean;
 }) {
   const t = useTranslations("fund.safes.verify");
   const format = useFormatter();
@@ -173,13 +209,30 @@ function CallFacts({
   const bread = Object.hasOwn(BREAD_CONTRACTS_BY_CHAIN, chainId) ? BREAD_CONTRACTS_BY_CHAIN[chainId] : null;
   // An ERC-20 amount: from the context, else the chain's pinned 18-decimal
   // tokens (WXDAI, BREAD), else raw units.
-  const erc20 = (token: string, units: string): TokenAmount => {
+  const erc20 = (token: string, units: string): TokenAmount & { unknownToken?: boolean } => {
+    if (pinnedOnly) {
+      // Names only from this code; decimals of other tokens come from the
+      // chain through the context, their symbol never does.
+      const symbol = pinnedTokenSymbol(chainId, token);
+      const decimals = symbol ? verifyChain(chainId)?.pinnedDecimals.get(token.toLowerCase()) : undefined;
+      if (symbol && decimals !== undefined) {
+        return { units, human: unitsToDecimal(units, decimals), symbol, token };
+      }
+      return { ...tokenAmount(ctx, token, units), symbol: null, unknownToken: true };
+    }
     const a = tokenAmount(ctx, token, units);
     if (a.human !== null || !bread) return a;
     if (token.toLowerCase() === bread.wxdai.toLowerCase()) return pinnedAmount(units, "WXDAI", token);
     if (token.toLowerCase() === bread.bread.toLowerCase()) return pinnedAmount(units, "BREAD", token);
     return a;
   };
+  // The native coin's name comes from the chain table in amounts.ts; the
+  // context's (stored) one only when names may come from data.
+  const nativeCtx = pinnedOnly ? null : ctx;
+  // A token row next to the amount, unless the amount already shows the
+  // contract (an unknown token under pinned names).
+  const tokenRow = (a: { unknownToken?: boolean }, token: string): [string, ReactNode][] =>
+    pinnedOnly && a.unknownToken ? [] : [[t("fields.token"), address(token)]];
   const isSafe = (a: string) => a.toLowerCase() === raw.safeAddress.toLowerCase();
   const contract = (a: string | undefined): [string, ReactNode][] => (a ? [[t("fields.contract"), address(a)]] : []);
   const head = (text: ReactNode, danger = false) => (
@@ -201,13 +254,13 @@ function CallFacts({
 
   switch (call.type) {
     case "native_transfer": {
-      const a = nativeAmount(chainId, ctx, call.value);
+      const a = nativeAmount(chainId, nativeCtx, call.value);
       return (
         <>
           {head(t("calls.send"))}
           {fields([
             [t("fields.amount"), amount(a)],
-            [t("fields.recipient"), address(call.to, { flag: true })],
+            [t("fields.recipient"), address(call.to, { flag: "recipient" })],
           ])}
         </>
       );
@@ -219,8 +272,8 @@ function CallFacts({
           {head(t("calls.send"))}
           {fields([
             [t("fields.amount"), amount(a)],
-            [t("fields.token"), address(call.token)],
-            [t("fields.recipient"), address(call.to, { flag: true })],
+            ...tokenRow(a, call.token),
+            [t("fields.recipient"), address(call.to, { flag: "recipient" })],
           ])}
         </>
       );
@@ -232,7 +285,7 @@ function CallFacts({
           {head(t("calls.approve"))}
           {fields([
             [t("fields.amount"), amount(a)],
-            [t("fields.token"), address(call.token)],
+            ...tokenRow(a, call.token),
             [t("fields.spender"), address(call.spender)],
           ])}
         </>
@@ -243,7 +296,7 @@ function CallFacts({
         <>
           {head(t("calls.addOwner"))}
           {fields([
-            [t("fields.newOwner"), address(call.owner, { flag: true })],
+            [t("fields.newOwner"), address(call.owner, { flag: "owner" })],
             [t("fields.threshold"), threshold(call.threshold)],
           ])}
         </>
@@ -264,7 +317,7 @@ function CallFacts({
           {head(t("calls.swapOwner"))}
           {fields([
             [t("fields.removedOwner"), address(call.oldOwner)],
-            [t("fields.newOwner"), address(call.newOwner, { flag: true })],
+            [t("fields.newOwner"), address(call.newOwner, { flag: "owner" })],
           ])}
         </>
       );
@@ -292,7 +345,7 @@ function CallFacts({
                   {t("thisSafe")}
                 </span>
               ) : (
-                address(order.receiver, { flag: true })
+                address(order.receiver, { flag: "recipient" })
               ),
             ],
             [
@@ -325,7 +378,7 @@ function CallFacts({
       return (
         <>
           {head(t("calls.wrap"))}
-          {fields([[t("fields.amount"), amount(nativeAmount(chainId, ctx, call.value))], ...contract(bread?.wxdai)])}
+          {fields([[t("fields.amount"), amount(nativeAmount(chainId, nativeCtx, call.value))], ...contract(bread?.wxdai)])}
         </>
       );
     case "bread_mint":
@@ -333,7 +386,7 @@ function CallFacts({
         <>
           {head(t("calls.mintBread"))}
           {fields([
-            [t("fields.amount"), amount(nativeAmount(chainId, ctx, call.value))],
+            [t("fields.amount"), amount(nativeAmount(chainId, nativeCtx, call.value))],
             [t("fields.receiver"), address(call.receiver)],
             ...contract(bread?.bread),
           ])}
@@ -459,6 +512,7 @@ function FullAddress({
   label,
   labelText,
   unknownText,
+  note = null,
 }: {
   value: string;
   href: string;
@@ -466,6 +520,7 @@ function FullAddress({
   label: string | null;
   labelText: (name: string) => string;
   unknownText: string | null;
+  note?: string | null;
 }) {
   return (
     <span className="block min-w-0">
@@ -490,6 +545,7 @@ function FullAddress({
           {unknownText}
         </Badge>
       )}
+      {note && <span className="mt-0.5 block text-muted-foreground" data-testid="owner-compare-hint">{note}</span>}
     </span>
   );
 }
@@ -508,6 +564,31 @@ function Amount({ value, t }: { value: TokenAmount; t: T }) {
       <span className="block font-mono break-all text-muted-foreground">
         {t("rawUnits", { units: value.units })}
       </span>
+    </span>
+  );
+}
+
+/** An amount of a token this code does not name (pinned names only): units, the mark, the contract. */
+function UnknownTokenAmount({
+  value,
+  t,
+  text,
+  address,
+}: {
+  value: TokenAmount;
+  t: T;
+  text: string;
+  address: (value: string) => ReactNode;
+}) {
+  return (
+    <span className="block min-w-0" data-testid="unknown-token">
+      {value.human !== null && <span className="text-sm font-medium tabular-nums">{value.human}</span>}
+      <span className="block font-mono break-all text-muted-foreground">{t("rawUnits", { units: value.units })}</span>
+      <span className="mt-1 flex items-start gap-1 rounded-md bg-muted px-1.5 py-1 font-medium text-foreground">
+        <HelpCircle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+        <span>{text}</span>
+      </span>
+      {value.token && <span className="mt-0.5 block">{address(value.token)}</span>}
     </span>
   );
 }

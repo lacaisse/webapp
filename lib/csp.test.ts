@@ -107,3 +107,55 @@ describe("securityHeaders", () => {
     ]);
   });
 });
+
+describe("the signing profile", () => {
+  const NONCE = "bm9uY2Vub25jZW5vbmNlMQ==";
+
+  it("closes everything not named", async () => {
+    const { signingPolicy } = await import("./csp");
+    const p = signingPolicy({ nonce: NONCE, dev: false });
+    expect(p).toBe(
+      [
+        "default-src 'none'",
+        `script-src 'self' 'nonce-${NONCE}' 'strict-dynamic'`,
+        "style-src 'self'",
+        "font-src 'self'",
+        "connect-src 'self'",
+        "img-src 'self' data:",
+        "manifest-src 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+        "base-uri 'none'",
+        "object-src 'none'",
+      ].join("; "),
+    );
+    expect(p).not.toContain("unsafe");
+    expect(signingPolicy({ nonce: NONCE, dev: true })).toContain("'unsafe-eval'");
+  });
+
+  it("is enforced with X-Frame-Options DENY", () => {
+    const h = cspHeaders({ nonce: NONCE, dev: false, profile: "signing", frameAncestors: ["https://x.example"], reportOnly: false });
+    expect(h.response["Content-Security-Policy"]).toContain("default-src 'none'");
+    expect(h.response["Content-Security-Policy"]).toContain("frame-ancestors 'none'");
+    expect(h.response["Content-Security-Policy"]).not.toContain("x.example");
+    expect(h.response["X-Frame-Options"]).toBe("DENY");
+    expect(h.request).toContain(`'nonce-${NONCE}'`);
+  });
+
+  it("report-only never loosens framing", () => {
+    const h = cspHeaders({ nonce: NONCE, dev: false, profile: "signing", frameAncestors: [], reportOnly: true });
+    expect(h.response["Content-Security-Policy"]).toBeUndefined();
+    expect(h.response["Content-Security-Policy-Report-Only"]).toContain(`'nonce-${NONCE}'`);
+    expect(h.response["X-Frame-Options"]).toBe("DENY");
+  });
+
+  it("sends COOP, no referrer, and passkeys for itself only", async () => {
+    const { signingHostHeaders } = await import("./csp");
+    const h = signingHostHeaders();
+    expect(h["Cross-Origin-Opener-Policy"]).toBe("same-origin");
+    expect(h["Referrer-Policy"]).toBe("no-referrer");
+    expect(h["X-Frame-Options"]).toBe("DENY");
+    expect(h["Permissions-Policy"]).toContain("publickey-credentials-get=(self)");
+    expect(h["Permissions-Policy"]).toContain("publickey-credentials-create=(self)");
+  });
+});

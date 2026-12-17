@@ -145,6 +145,24 @@ For a deployment that moves to the hardened schema (row-level security, `SAFE_AL
 Before rolling back to an earlier version, delete the `Email` rows of type `SAFE_ALERT`
 (`DELETE FROM "Email" WHERE type = 'SAFE_ALERT';`): earlier code cannot read them.
 
+### Signing host
+
+Optional: Safe signing passkeys then live on one host (for example `sign.lacaisse.eu`), see
+[docs/container.md](./docs/container.md#signing-host) and
+[docs/safe-passkeys.md](./docs/safe-passkeys.md). Switching it on:
+
+1. Check that no fund uses the name (`sign` is reserved, but look at custom domains too).
+2. Set up DNS and the certificate (or the Vercel domain) for the name.
+3. Merge and deploy first, with `SIGNING_HOST` unset.
+4. Then set `SIGNING_HOST` in production only and redeploy.
+5. Check `/` on the new host, the login, one signature with an existing key and one new key.
+
+**Never unset or change the name once a key was registered on it.** Those keys cannot sign
+until the name is back. The other owners can act only if enough of them to reach the threshold
+have keys that do not depend on that name; otherwise the Safe is blocked until it is back. So
+keep at least one owner outside the signing host on every Safe with real funds, such as a
+hardware wallet, and enough such owners to reach the threshold where you can.
+
 ### Checks
 
 The same checks that gate every pull request can be run locally:

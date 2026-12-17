@@ -49,3 +49,43 @@ describe("signingUrl", () => {
     expect(signingUrl("/")).toBe("http://sign.localhost:3001/");
   });
 });
+
+describe("signing host helpers", () => {
+  it("refuses the auth host and reserved names as the signing host", async () => {
+    vi.stubEnv("APP_DOMAIN", "lacaisse.eu");
+    for (const v of ["auth.lacaisse.eu", "www.lacaisse.eu", "api.lacaisse.eu", "admin.lacaisse.eu", "app.lacaisse.eu"]) {
+      vi.stubEnv("SIGNING_HOST", v);
+      expect(signingHost(), v).toBeNull();
+    }
+  });
+
+  it("matches a Host header in any case, with a port or a trailing dot", async () => {
+    const { isSigningHostHeader, bareHostName } = await import("./signing");
+    vi.stubEnv("APP_DOMAIN", "lacaisse.eu");
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    for (const h of ["sign.lacaisse.eu", "SIGN.LaCaisse.eu", "sign.lacaisse.eu:443", "sign.lacaisse.eu.", "Sign.lacaisse.eu.:8443"]) {
+      expect(isSigningHostHeader(h), h).toBe(true);
+    }
+    for (const h of ["lacaisse.eu", "acme.lacaisse.eu", "sign.lacaisse.eu.evil.example", "xsign.lacaisse.eu", "", null]) {
+      expect(isSigningHostHeader(h), String(h)).toBe(false);
+    }
+    expect(bareHostName("[::1]:3000")).toBe("[::1]:3000");
+    vi.stubEnv("SIGNING_HOST", "");
+    expect(isSigningHostHeader("sign.lacaisse.eu")).toBe(false);
+  });
+
+  it("builds the origin and the page URLs from configuration", async () => {
+    const { signingOrigin, transactionSigningUrl, keySigningUrl } = await import("./signing");
+    vi.stubEnv("APP_DOMAIN", "lacaisse.eu");
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    vi.stubEnv("NODE_ENV", "production");
+    expect(signingOrigin()).toBe("https://sign.lacaisse.eu");
+    expect(transactionSigningUrl("cmabc")).toBe("https://sign.lacaisse.eu/t/cmabc");
+    expect(keySigningUrl("0b6f1c2e-1111")).toBe("https://sign.lacaisse.eu/key/0b6f1c2e-1111");
+    expect(transactionSigningUrl("../x")).toBeNull();
+    expect(keySigningUrl("a/b")).toBeNull();
+    vi.stubEnv("SIGNING_HOST", "");
+    expect(signingOrigin()).toBeNull();
+    expect(transactionSigningUrl("cmabc")).toBeNull();
+  });
+});

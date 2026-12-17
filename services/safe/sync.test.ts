@@ -65,7 +65,7 @@ vi.mock("@/services/transaction-annotation/annotate", () => ({
 }));
 
 import { sealWith, type SealedSafe } from "./address-seal-core";
-import { contractSignature } from "./passkey-signature";
+import { contractSignature, encodeWebAuthnSignature } from "./passkey-signature";
 import { safeAddressFor, sortSafeOwners } from "./safe-address";
 import { fake, resetFake } from "./test-fake-prisma";
 import { getPairs } from "./paired";
@@ -172,6 +172,16 @@ function passkeyOf(userId: string, address: string, over: Record<string, unknown
   };
 }
 
+/** A passkey module signature (the contract signature's dynamic part) made on `origin`. */
+function webauthnPart(origin: string, fields?: string): `0x${string}` {
+  return encodeWebAuthnSignature({
+    authenticatorData: `0x${"ab".repeat(32)}0500000001`,
+    clientDataFields: fields ?? `"origin":"${origin}","crossOrigin":false`,
+    r: BigInt(1),
+    s: BigInt(2),
+  });
+}
+
 describe("passkey owners in sync", () => {
   it("adds a chain owner held by a member's passkey signer as PASSKEY", async () => {
     db.fundPasskeySigner.push(passkeyOf("u-p", P));
@@ -182,24 +192,30 @@ describe("passkey owners in sync", () => {
   });
 
   it("imports a contract-signature confirmation only when the owner contract accepts it", async () => {
+    vi.stubEnv("APP_DOMAIN", "lacaisse.eu");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SIGNING_HOST", "");
+    db.fund.push({ id: FUND_ID, domain: "acme.lacaisse.eu" });
     db.fundPasskeySigner.push(passkeyOf("u-p", P));
     db.fundSafeOwner.push({ id: "o-p", safeId: SAFE_ID, address: P, kind: "PASSKEY", signerId: null, passkeyId: "pk-u-p", label: null, removedAt: null });
     chain([A, X, P], 3, 0);
     const tx = addTx({ safeTxHash: EXT_HASH });
-    const sig = contractSignature(P, "0xabcdef");
+    const dyn = webauthnPart("https://acme.lacaisse.eu");
+    const sig = contractSignature(P, dyn);
     txService.listPendingTransactions.mockResolvedValue([
       { safeTxHash: EXT_HASH, confirmations: [{ owner: P, signature: sig, signatureType: "CONTRACT_SIGNATURE" }] },
     ]);
     relayer.verifyContractSignature.mockResolvedValueOnce(false);
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
     expect(db.fundSafeSignature.filter((s) => s.transactionId === tx.id)).toHaveLength(0);
-    expect(relayer.verifyContractSignature).toHaveBeenCalledWith({ chainId: 100, owner: P, hash: EXT_HASH, signature: "0xabcdef" });
+    expect(relayer.verifyContractSignature).toHaveBeenCalledWith({ chainId: 100, owner: P, hash: EXT_HASH, signature: dyn });
     expect(recoverSafeTxSigner).not.toHaveBeenCalled();
 
     relayer.verifyContractSignature.mockResolvedValueOnce(true);
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
     const stored = db.fundSafeSignature.find((s) => s.transactionId === tx.id);
     expect(stored).toMatchObject({ ownerAddress: P, source: "SAFE_WALLET", signature: sig });
+    vi.unstubAllEnvs();
   });
 
   it("retires a legacy key once its migration swap executed, and erases it once no Safe at all lists it", async () => {
@@ -770,4 +786,108 @@ describe("sync checks the Safe's address against its seal (R2-1)", () => {
       expect.objectContaining({ event: "config_drift", warning: expect.stringMatching(/^address:/) }),
     );
   });
+});
+
+describe("sync and the origin of imported passkey confirmations", () => {
+  const PK = getAddress("0x2222222222222222222222222222222222222222");
+
+  beforeEach(() => {
+    vi.stubEnv("APP_DOMAIN", "lacaisse.eu");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SIGNING_HOST", "");
+    db.fund.push({ id: FUND_ID, domain: "acme.lacaisse.eu" });
+    db.fundPasskeySigner.push(passkeyOf("u-p", PK));
+    db.fundSafeOwner.push({ id: "o-p", safeId: SAFE_ID, address: PK, kind: "PASSKEY", signerId: null, passkeyId: "pk-u-p", label: null, removedAt: null });
+    chain([A, X, PK], 3, 0);
+    relayer.verifyContractSignature.mockResolvedValue(true);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function importOne(owner: string, dynamicPart: `0x${string}`) {
+    const tx = addTx({ safeTxHash: EXT_HASH });
+    txService.listPendingTransactions.mockResolvedValue([
+      { safeTxHash: EXT_HASH, confirmations: [{ owner, signature: contractSignature(owner as `0x${string}`, dynamicPart), signatureType: "CONTRACT_SIGNATURE" }] },
+    ]);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    return db.fundSafeSignature.filter((s) => s.transactionId === tx.id);
+  }
+
+  it("off: imports one made on the fund's own origin", async () => {
+    expect(await importOne(PK, webauthnPart("https://acme.lacaisse.eu"))).toHaveLength(1);
+  });
+
+  it("skips one made on another fund's host, the auth host, the apex or the signing host while it is off", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const origin of [
+      "https://other.lacaisse.eu",
+      "https://auth.lacaisse.eu",
+      "https://lacaisse.eu",
+      "https://sign.lacaisse.eu",
+      "http://acme.lacaisse.eu",
+      "https://acme.lacaisse.eu:8443",
+    ]) {
+      resetTxs();
+      expect(await importOne(PK, webauthnPart(origin)), origin).toHaveLength(0);
+    }
+    expect(relayer.verifyContractSignature).not.toHaveBeenCalled();
+    expect(warn.mock.calls.some((c) => String(c[0]).includes("not made on the expected origin"))).toBe(true);
+    // Ids only in the log line: no origin, no signature.
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("other.lacaisse.eu");
+  });
+
+  it("skips malformed signatures without failing the sync", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const good = webauthnPart("https://acme.lacaisse.eu");
+    const bad: `0x${string}`[] = [
+      "0xabcdef",
+      `${good}00`, // trailing bytes
+      webauthnPart("", `"origin":"https://acme.lacaisse.eu","crossOrigin":true`),
+      webauthnPart("", `"origin":"https://acme.lacaisse.eu","crossOrigin":false,"origin":"https://evil.example"`),
+      webauthnPart("", `"crossOrigin":false,"origin":"https://acme.lacaisse.eu"`),
+      webauthnPart("", `"origin":"https://acme.lacaisse.eu","crossOrigin":false,"topOrigin":"https://evil.example"`),
+      webauthnPart("", `"origin":"https://acme.lacaisse.eu",`),
+    ];
+    for (const d of bad) {
+      resetTxs();
+      expect(await importOne(PK, d), d.slice(0, 20)).toHaveLength(0);
+    }
+    const res = await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(res.errors).toBe(0);
+  });
+
+  it("on: takes only the signing host's origin", async () => {
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await importOne(PK, webauthnPart("https://acme.lacaisse.eu"))).toHaveLength(0);
+    resetTxs();
+    expect(await importOne(PK, webauthnPart("https://sign.lacaisse.eu"))).toHaveLength(1);
+  });
+
+  it("keeps a passkey signature we stored before a switch, and imports nothing over it", async () => {
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    const tx = addTx({ safeTxHash: EXT_HASH });
+    const ours = contractSignature(PK, webauthnPart("https://acme.lacaisse.eu"));
+    db.fundSafeSignature.push({ id: "s-ours", transactionId: tx.id, ownerAddress: PK, signature: ours, source: "LACAISSE" });
+    txService.listPendingTransactions.mockResolvedValue([
+      { safeTxHash: EXT_HASH, confirmations: [{ owner: PK, signature: ours, signatureType: "CONTRACT_SIGNATURE" }] },
+    ]);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(db.fundSafeSignature.filter((s) => s.transactionId === tx.id)).toEqual([
+      expect.objectContaining({ id: "s-ours", signature: ours }),
+    ]);
+  });
+
+  it("leaves external owners as they were: a contract owner is judged by its contract only", async () => {
+    vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+    const rows = await importOne(X, "0xabcdef");
+    expect(rows).toHaveLength(1);
+    expect(relayer.verifyContractSignature).toHaveBeenCalledWith({ chainId: 100, owner: X, hash: EXT_HASH, signature: "0xabcdef" });
+  });
+
+  function resetTxs() {
+    db.fundSafeTransaction.length = 0;
+    db.fundSafeSignature.length = 0;
+  }
 });

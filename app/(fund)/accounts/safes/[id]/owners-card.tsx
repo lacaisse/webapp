@@ -80,6 +80,7 @@ export type OwnerRow = {
   isFormerMember: boolean;
   backedUp: boolean | null; // PASSKEY: synced to a backup (last ceremony's flags)
   passkeyReplaced: boolean; // PASSKEY: credential replaced, swap pending
+  olderKey?: boolean; // PASSKEY: made before the signing host (only while it is on)
 };
 
 export type MemberOption = {
@@ -137,6 +138,7 @@ export function OwnersCard({
   const t = useTranslations("fund.safes.owners");
   const tSafes = useTranslations("fund.safes");
   const tPasskey = useTranslations("fund.safes.passkey");
+  const tSigningHost = useTranslations("fund.safes.signingHost");
   // Who holds the external wallets (not part of the page's owner rows). Null
   // until read: an owner without one shows as "not recorded" only after that.
   const [holders, setHolders] = useState<Holders | null>(null);
@@ -218,6 +220,11 @@ export function OwnersCard({
                           <AlertTriangle className="size-3" />
                         )}
                         {o.backedUp ? tPasskey("backedUp") : tPasskey("deviceOnly")}
+                      </Badge>
+                    )}
+                    {o.kind === "PASSKEY" && o.olderKey && (
+                      <Badge variant="outline" title={tSigningHost("olderKeyHint")} data-testid="older-key">
+                        {tSigningHost("olderKey")}
                       </Badge>
                     )}
                   </div>
@@ -382,6 +389,7 @@ function ChangeDialogBody({
         txHash={flow.result.txHash}
         threshold={threshold}
         unsigned={flow.result.unsigned}
+        signUrl={flow.result.signUrl}
         error={flow.result.error}
       />
     );

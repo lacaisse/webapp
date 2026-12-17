@@ -38,7 +38,7 @@ import {
   type HistoryVerdict,
   type SignerKey,
 } from "@/services/safe/activation-relayer";
-import { toRoutableFundHost } from "@/services/fund/host";
+import { getFundUrl, toRoutableFundHost } from "@/services/fund/host";
 import { notifySafe } from "@/services/safe/alerts";
 import { CELO_CHAIN_ID, GNOSIS_CHAIN_ID } from "@/services/safe/config";
 import { passkeyRowRpId } from "@/services/safe/passkey-rp";
@@ -1005,6 +1005,10 @@ export async function prepareActivationSigning(a: {
       rpId: keyRpId(passkey, fundDomain),
     },
     fundDomain,
+    fundId: a.fundId,
+    safeId: row.id,
+    // An ACTIVATING row has no page of its own: the Gnosis page's Celo view.
+    backUrl: `${getFundUrl(fundDomain)}/accounts/safes/${encodeURIComponent(primary.id)}?chain=celo`,
   };
 }
 

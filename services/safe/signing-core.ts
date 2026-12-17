@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import "server-only";
 
-// Host-neutral signing core: used by the fund pages today and by the signing
-// host later. Reads no host or fund header: the fund is the one the
+// Host-neutral signing core: used by the fund pages and by the signing host
+// (services/host/signing.ts). Reads no host or fund header: the fund is the one the
 // transaction's Safe belongs to, and both functions check for themselves that
 // the user is an ADMIN (or OWNER) of that fund, the Safe is active, the
 // transaction is PENDING and its stored fields decode to what the proposal
@@ -11,21 +11,38 @@ import "server-only";
 // the Safe), and the assertion must be made with exactly that credential.
 // Signing proves possession of the key for this transaction only: it is
 // never recorded as a re-authentication (no step-up proof is minted here).
+//
+// Where: the caller names the origin it serves (`expectedOrigin`, from
+// configuration, never from the request). While SIGNING_HOST is set, only
+// the signing origin is accepted (else `signing_moved`, with the way there
+// from services/host/signing.ts), for old keys too; a key whose rpID does
+// not fit the place is refused with `signing_key_elsewhere`
+// (passkey-rp.ts::signingKeyPlace).
+//
+// The signing host's key page uses the registration functions at the end:
+// they take the fund explicitly and check the membership themselves.
 
 import { getAddress } from "viem";
 
 import { hasMinFundRole } from "@/services/auth/roles";
 import type { FundSafeTxKind } from "@/services/db/generated/enums";
 import { prisma } from "@/services/db/prisma";
-import { toRoutableFundHost } from "@/services/fund/host";
+import { getFundUrl, toRoutableFundHost } from "@/services/fund/host";
+import { signingHost, signingOrigin } from "@/services/host/signing";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
 import { encodeWebAuthnSignature } from "@/services/safe/passkey-signature";
-import { passkeyRowRpId } from "@/services/safe/passkey-rp";
+import { passkeyRowRpId, signingKeyPlace } from "@/services/safe/passkey-rp";
 import {
+  beginSigningPasskeyRegistration,
   checkPasskeySigner,
+  ensurePasskeySignerDeployed,
+  findActivePasskeySigner,
+  finishSigningPasskeyRegistration,
   passkeyForSafe,
+  replacementQuorumRisks,
   verifyPasskeySignerAssertion,
   type PasskeySignerRow,
+  type QuorumRisk,
 } from "@/services/safe/passkey-signers";
 import {
   requireMatchCurrent,
@@ -33,7 +50,7 @@ import {
   signTransactionWithPasskey,
 } from "@/services/safe/proposals";
 import { requireSafeAddressNotDiffering } from "@/services/safe/address-seal";
-import { PasskeyAssertionResponseSchema } from "@/services/safe/schemas";
+import { FinishPasskeyRegistrationSchema, PasskeyAssertionResponseSchema } from "@/services/safe/schemas";
 import { SafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
 import { checkSafeTx } from "@/services/safe/verify/check";
 import { txContextFor } from "@/services/safe/verify/context";
@@ -50,9 +67,47 @@ export type SignableTx = {
   currentThreshold: number; // the Safe's threshold now (cached from chain by sync)
   key: SigningPasskeyHandle; // the handle's rpId comes from the row
   fundDomain: string;
+  fundId: string;
+  safeId: string;
+  /** The way back: the Safe's page on the fund's own host, built from Fund.domain. */
+  backUrl: string;
 };
 
-type Loaded = SignableTx & { fundId: string; safeId: string; row: PasskeySignerRow };
+type Loaded = SignableTx & { row: PasskeySignerRow };
+
+/**
+ * The origin a signing-host caller passes as `expectedOrigin`, from
+ * configuration; null while SIGNING_HOST is unset.
+ */
+export function signingHostOrigin(): string | null {
+  return signingOrigin();
+}
+
+/** The Safe's page on the fund's own host (the way back from the signing host). */
+export function fundSafeUrl(fundDomain: string, safeId: string): string {
+  return `${getFundUrl(fundDomain)}/accounts/safes/${encodeURIComponent(safeId)}`;
+}
+
+/** Where the caller serves, as passkey-rp.ts::signingKeyPlace needs it. */
+function onSigningHost(expectedOrigin: string): boolean {
+  const origin = signingOrigin();
+  return !!origin && expectedOrigin === origin;
+}
+
+/** Refuse a key that may not be used at the caller's place (see the header). */
+function requireKeyPlace(rowRpId: string | null, fundHost: string, expectedOrigin: string): void {
+  const place = signingKeyPlace({
+    rowRpId,
+    appDomain: appDomain(),
+    fundHost,
+    signingHost: signingHost(),
+    onSigningHost: onSigningHost(expectedOrigin),
+  });
+  if (place === "signing_moved") throw new SafeError("signing_moved", "Signing happens on the signing host");
+  if (place === "elsewhere") {
+    throw new SafeError("signing_key_elsewhere", "This signing key cannot be used at this address");
+  }
+}
 
 function appDomain(): string {
   return process.env.APP_DOMAIN ?? "localhost";
@@ -84,7 +139,13 @@ function rawOf(tx: {
   }
 }
 
-async function load(a: { userId: string; transactionId: string; fundId?: string }): Promise<Loaded> {
+async function load(a: {
+  userId: string;
+  transactionId: string;
+  expectedOrigin: string;
+  fundId?: string;
+}): Promise<Loaded> {
+  if (!a.expectedOrigin) throw new SafeError("invalid_state", "No expected origin");
   const tx = await prisma.fundSafeTransaction.findUnique({
     where: { id: a.transactionId },
     select: {
@@ -167,8 +228,10 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
   await requireMatchCurrent(fundId, tx);
   await requireNotLoneOwnerChange(fundId, tx);
 
+  const routableHost = toRoutableFundHost(tx.safe.fund.domain, appDomain());
   const row = await passkeyForSafe({ fundId, safeId: tx.safe.id, userId: a.userId });
   if (!row) throw new SafeError("passkey_missing", "None of your signing keys owns this Safe");
+  requireKeyPlace(row.rpId, routableHost, a.expectedOrigin);
   const signer = await checkPasskeySigner(row, tx.safe.chainId);
   if (!signer.ok) {
     throw new SafeError("signer_mismatch", `Signing key ${row.id} failed validation (${signer.reason})`);
@@ -178,7 +241,6 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
     throw new SafeError("already_signed", "Already signed");
   }
 
-  const routableHost = toRoutableFundHost(tx.safe.fund.domain, appDomain());
   return {
     fundId,
     safeId: tx.safe.id,
@@ -199,13 +261,20 @@ async function load(a: { userId: string; transactionId: string; fundId?: string 
       rpId: passkeyRowRpId(row.rpId, appDomain(), routableHost),
     },
     fundDomain: tx.safe.fund.domain,
+    backUrl: fundSafeUrl(tx.safe.fund.domain, tx.safe.id),
   };
 }
 
-/** Everything the browser needs to show, re-hash and sign one transaction. */
+/**
+ * Everything the browser needs to show, re-hash and sign one transaction.
+ * `expectedOrigin` is the origin the caller serves (fundExpectedOrigin on a
+ * fund host, signingHostOrigin() on the signing host); `fundId` only narrows
+ * the scope when the caller has one.
+ */
 export async function prepareSigning(a: {
   userId: string;
   transactionId: string;
+  expectedOrigin: string;
   fundId?: string;
 }): Promise<SignableTx> {
   const t = await load(a);
@@ -219,6 +288,9 @@ export async function prepareSigning(a: {
     currentThreshold: t.currentThreshold,
     key: t.key,
     fundDomain: t.fundDomain,
+    fundId: t.fundId,
+    safeId: t.safeId,
+    backUrl: t.backUrl,
   };
 }
 
@@ -234,10 +306,9 @@ export async function submitSignature(a: {
   response: unknown;
   expectedOrigin: string;
   fundId?: string;
-}): Promise<{ executed: boolean; txHash: Hex | null }> {
+}): Promise<{ executed: boolean; txHash: Hex | null; backUrl: string }> {
   const parsed = PasskeyAssertionResponseSchema.safeParse(a.response);
   if (!parsed.success) throw new SafeError("invalid_signature", "Malformed passkey assertion");
-  if (!a.expectedOrigin) throw new SafeError("invalid_state", "No expected origin");
 
   const tx = await load(a);
   if (parsed.data.id !== tx.row.credentialId || parsed.data.rawId !== tx.row.credentialId) {
@@ -259,6 +330,161 @@ export async function submitSignature(a: {
     userId: a.userId,
     dynamicPart: encodeWebAuthnSignature(verified.signature),
   });
-  return { executed: res.executed, txHash: res.txHash };
+  return { executed: res.executed, txHash: res.txHash, backUrl: tx.backUrl };
 }
 
+
+// ---------------------------------------------------------------------------
+// Signing key registration on the signing host (`/key/<fundId>`)
+// ---------------------------------------------------------------------------
+
+export type SigningKeyView = {
+  id: string;
+  address: string;
+  rpId: string; // what it is verified against (the row's, else the old default)
+  usableHere: boolean; // false: the signing host cannot use it, it needs replacing
+  deployed: boolean;
+  createdAt: string; // ISO
+};
+
+export type KeyRegistrationContext = {
+  fundId: string;
+  fundName: string;
+  fundDomain: string;
+  chainId: number;
+  /** The rpID a key registered now gets: the signing host. */
+  rpId: string;
+  /** The caller's active key for this fund, if any (then only a replacement is possible). */
+  activeKey: SigningKeyView | null;
+  /** The fund's Safe list on its own host (the way back). */
+  backUrl: string;
+};
+
+/** The fund, if the user is its ADMIN or OWNER; the same answer as a missing fund otherwise. */
+async function requireFundAdmin(userId: string, fundId: string) {
+  const fund = await prisma.fund.findUnique({
+    where: { id: fundId },
+    select: { id: true, name: true, domain: true, tokenChainId: true },
+  });
+  if (!fund) throw new SafeError("not_found", "Fund not found");
+  const membership = await prisma.fundMember.findUnique({
+    where: { userId_fundId: { userId, fundId } },
+    select: { role: true },
+  });
+  if (!membership || !hasMinFundRole(membership.role, "ADMIN")) {
+    throw new SafeError("not_found", "Fund not found");
+  }
+  return fund;
+}
+
+/** Registration happens only on the signing host, and only while it is set. */
+function requireSigningHost(): { host: string; origin: string } {
+  const host = signingHost();
+  const origin = signingOrigin();
+  if (!host || !origin) throw new SafeError("invalid_state", "The signing host is not configured");
+  return { host, origin };
+}
+
+/** What the key page shows before it starts: the fund, the key a new one would replace. */
+export async function keyRegistrationContext(a: { userId: string; fundId: string }): Promise<KeyRegistrationContext> {
+  const { host } = requireSigningHost();
+  const fund = await requireFundAdmin(a.userId, a.fundId);
+  const active = await findActivePasskeySigner(fund.id, a.userId);
+  const fundHost = toRoutableFundHost(fund.domain, appDomain());
+  return {
+    fundId: fund.id,
+    fundName: fund.name,
+    fundDomain: fund.domain,
+    chainId: fund.tokenChainId,
+    rpId: host,
+    activeKey: active
+      ? {
+          id: active.id,
+          address: active.address,
+          rpId: passkeyRowRpId(active.rpId, appDomain(), fundHost),
+          usableHere:
+            signingKeyPlace({
+              rowRpId: active.rpId,
+              appDomain: appDomain(),
+              fundHost,
+              signingHost: host,
+              onSigningHost: true,
+            }) === "ok",
+          deployed: active.deployedAt !== null,
+          createdAt: active.createdAt.toISOString(),
+        }
+      : null,
+    backUrl: `${getFundUrl(fund.domain)}/accounts`,
+  };
+}
+
+/**
+ * Start registering (or replacing) the user's signing key for `fundId` on the
+ * signing host: rpID = the signing host. The caller (a server action) asks
+ * for step-up first. Replacing while a Safe would drop below its threshold
+ * needs `acknowledgeQuorum` (else `replace_below_quorum`, see
+ * keyReplacementRisks).
+ */
+export async function startKeyRegistration(a: {
+  userId: string;
+  fundId: string;
+  replace: boolean;
+  acknowledgeQuorum?: boolean;
+}): Promise<Awaited<ReturnType<typeof beginSigningPasskeyRegistration>>> {
+  const { host } = requireSigningHost();
+  const fund = await requireFundAdmin(a.userId, a.fundId);
+  const user = await prisma.user.findUnique({ where: { id: a.userId }, select: { id: true, email: true } });
+  if (!user) throw new SafeError("not_found", "Fund not found");
+  return beginSigningPasskeyRegistration({
+    fund: { id: fund.id, name: fund.name },
+    user,
+    rpID: host,
+    replace: a.replace,
+    acknowledgeQuorum: a.acknowledgeQuorum === true,
+  });
+}
+
+/** Verify the attestation against the signing origin and store the key (then deploy its signer). */
+export async function finishKeyRegistration(a: {
+  userId: string;
+  fundId: string;
+  challengeId: string;
+  response: unknown;
+}): Promise<{ address: string; deployed: boolean; backupEligible: boolean; backupState: boolean; deployError: string | null }> {
+  const { host, origin } = requireSigningHost();
+  const fund = await requireFundAdmin(a.userId, a.fundId);
+  const parsed = FinishPasskeyRegistrationSchema.safeParse({ challengeId: a.challengeId, response: a.response });
+  if (!parsed.success) throw new SafeError("invalid_signature", "Malformed registration response");
+  const res = await finishSigningPasskeyRegistration({
+    fundId: fund.id,
+    userId: a.userId,
+    chainId: fund.tokenChainId,
+    challengeId: parsed.data.challengeId,
+    response: parsed.data.response,
+    expectedOrigin: origin,
+    rpID: host,
+  });
+  return {
+    address: res.row.address,
+    deployed: res.deployed,
+    backupEligible: res.row.backupEligible,
+    backupState: res.row.backupState,
+    deployError: res.deployError,
+  };
+}
+
+/** The Safes a replacement of the user's key for `fundId` would leave below their threshold. */
+export async function keyReplacementRisks(a: { userId: string; fundId: string }): Promise<QuorumRisk[]> {
+  const fund = await requireFundAdmin(a.userId, a.fundId);
+  return replacementQuorumRisks({ fundId: fund.id, userId: a.userId });
+}
+
+/** Deploy (or re-check) the signer contract of the user's active key for `fundId` (after a failed deployment). */
+export async function deployKeySigner(a: { userId: string; fundId: string }): Promise<{ address: string }> {
+  requireSigningHost();
+  const fund = await requireFundAdmin(a.userId, a.fundId);
+  const row = await findActivePasskeySigner(fund.id, a.userId);
+  if (!row) throw new SafeError("passkey_missing", "No signing key for this fund");
+  const deployed = await ensurePasskeySignerDeployed(row, fund.tokenChainId);
+  return { address: deployed.address };
+}

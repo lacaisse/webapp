@@ -174,3 +174,187 @@ describe("proxy matcher", () => {
     }
   });
 });
+
+describe("proxy and the signing host (SIGNING_HOST)", () => {
+  const SIGN = "https://sign.lacaisse.eu";
+  const HOSTS = {
+    apex: "https://lacaisse.eu",
+    auth: "https://auth.lacaisse.eu",
+    fund: "https://acme.lacaisse.eu",
+    reserved: "https://www.lacaisse.eu",
+    unknown: "https://nofund.lacaisse.eu",
+  };
+  const rewriteOf = (res: NextResponse) => res.headers.get("x-middleware-rewrite");
+  const passed = (res: NextResponse) => res.headers.get("x-middleware-next") === "1";
+
+  const ALLOWED: [string, string, Record<string, string>, string | null][] = [
+    ["GET", "/", {}, "/signing"],
+    ["HEAD", "/", {}, "/signing"],
+    ["GET", "/t/cmabc123", {}, "/signing/t/cmabc123"],
+    ["GET", "/t/cmabc123/", {}, "/signing/t/cmabc123"],
+    ["POST", "/t/cmabc123", { "next-action": "abc" }, "/signing/t/cmabc123"],
+    ["GET", "/key/f1", {}, "/signing/key/f1"],
+    ["POST", "/key/f1", { "next-action": "abc" }, "/signing/key/f1"],
+    ["GET", "/recover", {}, "/signing/recover"],
+    ["GET", "/auth/exchange?code=x", {}, null],
+    ["GET", "/auth/logout", {}, null],
+    ["POST", "/auth/logout", {}, null],
+    ["GET", "/api/auth/get-session", {}, null],
+    ["GET", "/api/auth/passkey/generate-authenticate-options", {}, null],
+    ["POST", "/api/auth/passkey/verify-authentication", {}, null],
+  ];
+  const REFUSED: [string, string, Record<string, string>][] = [
+    ["GET", "/dashboard", {}],
+    ["GET", "/login", {}],
+    ["GET", "/signing", {}],
+    ["GET", "/signing/t/cmabc123", {}],
+    ["GET", "/api/mcp", {}],
+    ["POST", "/api/mcp", {}],
+    ["GET", "/api/health", {}],
+    ["GET", "/api/internal/hostname-allowed?hostname=x", {}],
+    ["POST", "/api/maintenance/reencrypt-app-cred", {}],
+    ["GET", "/api/cron/safe-sync", {}],
+    ["POST", "/api/citizenpay/events", {}],
+    ["POST", "/api/auth/sign-in/email", {}],
+    ["POST", "/api/auth/passkey/verify-registration", {}],
+    ["GET", "/.well-known/webauthn", {}],
+    ["GET", "/.well-known/oauth-protected-resource", {}],
+    ["POST", "/t/cmabc123", {}],
+    ["POST", "/", { "next-action": "abc" }],
+    ["OPTIONS", "/t/cmabc123", {}],
+    ["OPTIONS", "/api/auth/passkey/verify-authentication", {}],
+    ["PUT", "/key/f1", { "next-action": "abc" }],
+    ["GET", "/t/%63mabc", {}],
+    ["GET", "/t/../dashboard", {}],
+    ["GET", "//t/cmabc", {}],
+    ["GET", "/embed/x", {}],
+  ];
+
+  describe("on", () => {
+    beforeEach(() => vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu"));
+
+    it("serves the allowed paths on the signing host, without a fund lookup", async () => {
+      for (const [method, path, headers, target] of ALLOWED) {
+        const res = await proxy(req(`${SIGN}${path}`, { method, headers }));
+        expect(res.status, `${method} ${path}`).toBe(200);
+        if (target) expect(new URL(rewriteOf(res)!).pathname, `${method} ${path}`).toBe(target);
+        else expect(passed(res), `${method} ${path}`).toBe(true);
+        expect(forwarded(res)["x-host-type"], `${method} ${path}`).toBe("sign");
+      }
+      expect(findUnique).not.toHaveBeenCalled();
+    });
+
+    it("keeps the public path and query for the DAL's return_to", async () => {
+      const res = await proxy(req(`${SIGN}/t/cmabc?x=1`));
+      expect(forwarded(res)["x-pathname"]).toBe("/t/cmabc");
+      expect(forwarded(res)["x-search"]).toBe("?x=1");
+      expect(rewriteOf(res)).toContain("/signing/t/cmabc?x=1");
+    });
+
+    it("answers 404 to everything else on the signing host", async () => {
+      for (const [method, path, headers] of REFUSED) {
+        const res = await proxy(req(`${SIGN}${path}`, { method, headers }));
+        expect(res.status, `${method} ${path}`).toBe(404);
+        expect(rewriteOf(res), `${method} ${path}`).toBeNull();
+      }
+      expect(findUnique).not.toHaveBeenCalled();
+    });
+
+    it("recognises the host in upper case, with a port or a trailing dot", async () => {
+      for (const host of ["SIGN.LaCaisse.eu", "sign.lacaisse.eu:443", "sign.lacaisse.eu."]) {
+        const ok = await proxy(req(`${SIGN}/t/abc`, { headers: { host } }));
+        expect(forwarded(ok)["x-host-type"], host).toBe("sign");
+        const nf = await proxy(req(`${SIGN}/dashboard`, { headers: { host } }));
+        expect(nf.status, host).toBe(404);
+      }
+    });
+
+    it("sends the closed policy and the signing headers on every answer", async () => {
+      for (const path of ["/t/abc", "/dashboard", "/api/auth/get-session"]) {
+        const res = await proxy(req(`${SIGN}${path}`));
+        const csp = res.headers.get("content-security-policy")!;
+        expect(csp, path).toContain("default-src 'none'");
+        expect(csp, path).toContain("frame-ancestors 'none'");
+        expect(csp, path).toContain("base-uri 'none'");
+        expect(csp, path).toContain("form-action 'self'");
+        expect(res.headers.get("x-frame-options"), path).toBe("DENY");
+        expect(res.headers.get("cross-origin-opener-policy"), path).toBe("same-origin");
+        expect(res.headers.get("referrer-policy"), path).toBe("no-referrer");
+        expect(res.headers.get("permissions-policy"), path).toContain("publickey-credentials-get=(self)");
+      }
+      const page = await proxy(req(`${SIGN}/t/abc`));
+      const nonce = nonceOf(page.headers.get("content-security-policy"));
+      expect(nonce).toBeTruthy();
+      expect(nonceOf(forwarded(page)["content-security-policy"])).toBe(nonce);
+    });
+
+    it("report-only keeps framing refused and the nonce visible", async () => {
+      vi.stubEnv("CSP_REPORT_ONLY", "1");
+      const res = await proxy(req(`${SIGN}/t/abc`));
+      expect(res.headers.get("content-security-policy")).toBeNull();
+      expect(res.headers.get("content-security-policy-report-only")).toContain("default-src 'none'");
+      expect(res.headers.get("x-frame-options")).toBe("DENY");
+      expect(nonceOf(res.headers.get("content-security-policy-report-only"))).toBeTruthy();
+    });
+
+    it("does not let a client claim the sign host type elsewhere", async () => {
+      const res = await proxy(req(`${HOSTS.fund}/dashboard`, { headers: { "x-host-type": "sign" } }));
+      expect(forwarded(res)["x-host-type"]).toBe("fund");
+    });
+
+    it("404s the route group on every other host, in any spelling", async () => {
+      for (const base of Object.values(HOSTS)) {
+        for (const path of ["/signing", "/signing/t/abc", "/Signing/key/f1", "/%73igning/t/abc", "//signing/x"]) {
+          const res = await proxy(req(`${base}${path}`));
+          expect(res.status, `${base}${path}`).toBe(404);
+        }
+      }
+    });
+
+    it("leaves the other hosts as they were", async () => {
+      const apex = await proxy(req(`${HOSTS.apex}/t/abc`));
+      expect(rewriteOf(apex)).toBeNull();
+      expect(forwarded(apex)["x-host-type"]).toBe("apex");
+      const fund = await proxy(req(`${HOSTS.fund}/dashboard`));
+      expect(forwarded(fund)["x-host-type"]).toBe("fund");
+      expect(fund.headers.get("content-security-policy")).not.toContain("default-src");
+      const auth = await proxy(req(`${HOSTS.auth}/login`));
+      expect(forwarded(auth)["x-host-type"]).toBe("auth");
+      const health = await proxy(req(`${HOSTS.apex}/api/health`));
+      expect(health.status).toBe(200);
+    });
+  });
+
+  describe("off", () => {
+    beforeEach(() => vi.stubEnv("SIGNING_HOST", ""));
+
+    it("treats sign.<apex> as a reserved apex-like host, as before", async () => {
+      for (const [method, path, headers] of [...ALLOWED, ...REFUSED].filter(([, p]) => !p.includes("signing"))) {
+        const res = await proxy(req(`${SIGN}${path}`, { method, headers }));
+        expect(forwarded(res)["x-host-type"], `${method} ${path}`).toBe(path.startsWith("/api/health") || path.startsWith("/api/internal") || path.startsWith("/api/maintenance") ? undefined : "apex");
+        expect(rewriteOf(res) ?? "", `${method} ${path}`).not.toContain("/signing");
+        expect(res.headers.get("content-security-policy") ?? "", `${method} ${path}`).not.toContain("default-src");
+      }
+    });
+
+    it("still 404s the route group everywhere", async () => {
+      for (const base of [SIGN, ...Object.values(HOSTS)]) {
+        expect((await proxy(req(`${base}/signing/t/abc`))).status, base).toBe(404);
+      }
+    });
+
+    it("gives the other hosts the same answers as with it on", async () => {
+      for (const base of Object.values(HOSTS)) {
+        for (const path of ["/", "/dashboard", "/t/abc", "/api/auth/get-session", "/join"]) {
+          const off = await proxy(req(`${base}${path}`));
+          vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+          const on = await proxy(req(`${base}${path}`));
+          vi.stubEnv("SIGNING_HOST", "");
+          expect(on.status, `${base}${path}`).toBe(off.status);
+          expect(rewriteOf(on), `${base}${path}`).toBe(rewriteOf(off));
+          expect(forwarded(on)["x-host-type"], `${base}${path}`).toBe(forwarded(off)["x-host-type"]);
+        }
+      }
+    });
+  });
+});

@@ -179,6 +179,7 @@ export function ProposeTransferDialog({
               txHash={result.txHash}
               threshold={threshold}
               unsigned={result.unsigned}
+              signUrl={result.signUrl}
               error={result.error}
             />
           ) : (

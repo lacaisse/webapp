@@ -4,6 +4,7 @@ import { connection, NextResponse, type NextRequest } from "next/server";
 import { containerOnly, cronGate } from "@/services/cron/guard";
 import { prisma } from "@/services/db/prisma";
 import { classifyHostname } from "@/services/host/hostname-allowed";
+import { signingHost } from "@/services/host/signing";
 
 // On-demand TLS permission for the self-hosted platform (docs/container.md):
 // the runner asks `GET /api/internal/hostname-allowed?hostname=<fqdn>` with
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
   if (params.length !== 1) return answer(400);
 
   const appDomain = process.env.APP_DOMAIN ?? "localhost";
-  const decision = classifyHostname(params[0]!, appDomain);
+  const decision = classifyHostname(params[0]!, appDomain, signingHost());
   switch (decision.kind) {
     case "invalid":
       return answer(400);

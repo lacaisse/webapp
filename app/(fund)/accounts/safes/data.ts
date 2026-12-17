@@ -38,6 +38,8 @@ import {
   type TxMismatch,
 } from "@/services/safe/verify/types";
 
+import { signingHost } from "@/services/host/signing";
+
 import { getAccountOptions } from "../data";
 import { isDeployedAddress, parseSummary, shortAddress, TX_MISMATCH_PREFIX } from "./format";
 
@@ -233,6 +235,10 @@ export type SafeOwnerView = {
   // PASSKEY owner whose credential the member replaced (lost device): the
   // migration banner offers the swap to the new one.
   passkeyReplaced: boolean;
+  // While the signing host is on: a PASSKEY owner whose key was made for
+  // another RP ID (before the switch). It still signs; it has the signing
+  // host's protection once moved and swapped.
+  passkeyOlderKey: boolean;
   addedAt: string;
 };
 
@@ -403,6 +409,7 @@ export const getSafe = cache(
                 backupState: true,
                 backupEligible: true,
                 replacedAt: true,
+                rpId: true,
                 user: { select: { name: true, email: true, image: true } },
               },
             },
@@ -437,6 +444,7 @@ export const getSafe = cache(
           ).map((m) => m.userId),
     );
 
+    const host = signingHost();
     const owners: SafeOwnerView[] = safe.owners.map((o) => {
       const person = o.kind === "PASSKEY" ? o.passkey : o.signer;
       const user = person?.user ?? null;
@@ -456,6 +464,7 @@ export const getSafe = cache(
         backedUp: o.kind === "PASSKEY" ? (o.passkey?.backupState ?? null) : null,
         backupEligible: o.kind === "PASSKEY" ? (o.passkey?.backupEligible ?? null) : null,
         passkeyReplaced: o.kind === "PASSKEY" && Boolean(o.passkey?.replacedAt),
+        passkeyOlderKey: isOlderKey(o.kind, o.passkey ?? null, host),
         addedAt: o.addedAt.toISOString(),
       };
     });
@@ -596,6 +605,8 @@ export type SigningPasskeyStatus = {
   backupState: boolean;
   createdAt: string;
   lastUsedAt: string | null;
+  // The rpID the key was registered for (null: before it was recorded).
+  rpId: string | null;
   // Addresses of this member's replaced passkeys that still own an
   // unarchived Safe of the fund (lost-device swaps pending).
   staleOwnerSafes: { id: string; name: string }[];
@@ -616,6 +627,7 @@ export const getSigningPasskeyStatus = cache(
         backupState: true,
         createdAt: true,
         lastUsedAt: true,
+        rpId: true,
       },
     });
     if (!row) return null;
@@ -649,6 +661,7 @@ export const getSigningPasskeyStatus = cache(
       backupState: row.backupState,
       createdAt: row.createdAt.toISOString(),
       lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+      rpId: row.rpId,
       staleOwnerSafes,
     };
   },
@@ -946,4 +959,18 @@ export async function getCeloRecipientOptions(fundId: string): Promise<Recipient
       label: r.primary!.name,
       kind: "ACCOUNT",
     }));
+}
+
+/**
+ * A PASSKEY owner's key made before the signing host (its RP ID is not the
+ * signing host), while the signing host is on. Also when it was replaced:
+ * it controls the Safe until the owner swap has executed.
+ */
+export function isOlderKey(
+  kind: string,
+  passkey: { rpId: string | null } | null,
+  host: string | null,
+): boolean {
+  if (!host || kind !== "PASSKEY" || !passkey) return false;
+  return (passkey.rpId ?? "").toLowerCase() !== host.toLowerCase();
 }

@@ -371,6 +371,18 @@
       }
     },
     "safes": {
+      "signingHost": {
+        "signOn": "U ondertekent op {host}",
+        "registerOn": "U registreert uw sleutel op {host}",
+        "signLink": "Ondertekenen op {host}",
+        "moveKey": "Verplaats deze sleutel naar {host}",
+        "moveKeyHint": "Uw huidige sleutel blijft werken. Hij heeft de bescherming van het ondertekenadres pas als hij verplaatst is en de eigenaarswijziging op elke Safe is uitgevoerd.",
+        "moveKeyBlocked": "Uw huidige sleutel is daar niet bruikbaar: vervang hem om te kunnen blijven ondertekenen.",
+        "keyTabHint": "De sleutelpagina op {host} opent in een nieuw tabblad, zodat wat u hier typte blijft staan.",
+        "keyTabOpened": "Rond af op {host} in het andere tabblad en kom terug: uw sleutel verschijnt hier.",
+        "olderKey": "oudere sleutel",
+        "olderKeyHint": "Gemaakt vóór het ondertekenadres. Hij werkt nog, en heeft de bescherming van dat adres zodra hij verplaatst is en de eigenaarswijziging is uitgevoerd."
+      },
       "relayerMissing": "De relayer van La Caisse is niet ingesteld, dus Safes kunnen nog niet worden aangemaakt of uitgevoerd. Vraag het platformteam om hem in te stellen.",
       "balancesError": "Kon de on-chain saldi niet laden. Probeer het zo opnieuw.",
       "openInSafeWallet": "Openen in Safe'{Wallet}'",
@@ -948,6 +960,7 @@
         "price_refused": "De voorgestelde prijs wijkt te veel af van de marktkoers. Probeer het later opnieuw.",
         "conversion_open": "Er loopt nog een conversie op deze Safe. Rond die eerst af.",
         "signing_moved": "Transacties worden nu op de ondertekeningspagina ondertekend. Open die vanuit de transactie.",
+        "signing_key_elsewhere": "Deze ondertekeningssleutel hoort bij een ander ondertekeningsadres en kan hier niet worden gebruikt. Vervang hem door een nieuwe sleutel.",
         "rate_limited": "Limiet bereikt. Probeer het later opnieuw (het aantal nieuwe Safes per dag is beperkt).",
         "holderRequired": "Geef aan wie deze sleutel beheert.",
         "holderNameTooLong": "De naam is te lang (max. 80 tekens).",
@@ -5626,6 +5639,165 @@
       "confirming": "Bevestigen…",
       "wrongAccount": "U bent ingelogd als {email}, maar deze bevestigingslink hoort bij een andere login. Log uit en open de link opnieuw.",
       "signOut": "Uitloggen"
+    }
+  },
+  "signing": {
+    "meta": {
+      "title": "Ondertekenpagina — La caisse"
+    },
+    "shell": {
+      "app": "La caisse · ondertekenen",
+      "hostLine": "U bent op <b>{host}</b>",
+      "hostHint": "Ondertekensleutels en handtekeningen voor La caisse-fondsen worden alleen op dit adres gemaakt.",
+      "language": "Taal"
+    },
+    "home": {
+      "title": "Ondertekenpagina",
+      "body": "Op deze pagina ondertekenen teamleden van een La caisse-fonds de transacties van de Safes van hun fonds en beheren ze hun ondertekensleutel.",
+      "howTo": "U komt hier via de pagina van uw fonds: open daar een transactie en kies Ondertekenen. Op deze pagina alleen is er niets te doen."
+    },
+    "common": {
+      "from": "Gevraagd door <b>{domain}</b>",
+      "back": "Terug naar {domain}",
+      "backGeneric": "Ga terug naar de pagina van uw fonds om verder te gaan.",
+      "retry": "Opnieuw proberen",
+      "networkTitle": "Verbindingsprobleem",
+      "networkBody": "De server kon niet worden bereikt. Controleer uw verbinding en probeer het opnieuw.",
+      "errorTitle": "Er ging iets mis",
+      "reload": "Deze pagina kon niet worden geladen. Laad ze over een ogenblik opnieuw.",
+      "signedInAs": "Aangemeld als <b>{email}</b>"
+    },
+    "tx": {
+      "title": "Transactie nr. {nonce} ondertekenen",
+      "titleLoading": "Een transactie ondertekenen",
+      "checking": "De transactie wordt in uw browser gecontroleerd…",
+      "intro": "Uw browser heeft de ruwe velden van deze transactie gedecodeerd en de hash zelf berekend. Lees wat ze doet voordat u ondertekent.",
+      "emailHint": "Een e-mailadres naast een adres hoort bij het teamlid uit wiens eigen ondertekensleutel dat adres berekend is.",
+      "signing": "Wachten op uw passkey…",
+      "cancelled": "Het passkeyvenster werd gesloten. Er is niets ondertekend. U kunt opnieuw ondertekenen.",
+      "ceremonyFailed": "De passkey heeft niet ondertekend. Probeer het opnieuw.",
+      "unknownToken": "Token onbekend voor deze pagina: vergelijk het contractadres hieronder met het adres dat u verwacht.",
+      "blocked": {
+        "title": "Niet ondertekenen",
+        "server": "De ruwe velden van deze transactie komen niet overeen met het voorstel. Niemand kan ze ondertekenen en ze wordt niet uitgevoerd. Op de pagina van uw fonds kan ze worden afgewezen of ingetrokken."
+      },
+      "signed": {
+        "title": "Ondertekend",
+        "body": "Uw handtekening is opgeslagen. De transactie wordt uitgevoerd zodra genoeg eigenaars ze hebben ondertekend."
+      },
+      "executed": {
+        "title": "Ondertekend en uitgevoerd",
+        "body": "Uw handtekening heeft de transactie voltooid. Ze is naar het netwerk gestuurd.",
+        "txHash": "Hash van de transactie op het netwerk",
+        "pending": "Ze wordt naar het netwerk gestuurd. De hash verschijnt op de pagina van uw fonds."
+      },
+      "states": {
+        "notFound": {
+          "title": "Transactie niet gevonden",
+          "body": "Deze transactie bestaat niet of u hebt er geen toegang toe. Controleer of u met het juiste account bent aangemeld."
+        },
+        "alreadySigned": {
+          "title": "Al ondertekend",
+          "body": "U hebt deze transactie al ondertekend. Hier is niets meer te doen."
+        },
+        "notPending": {
+          "title": "Wacht niet meer op handtekeningen",
+          "body": "Deze transactie is uitgevoerd, afgewezen of ingetrokken, of haar Safe is niet meer actief. Er is niets te ondertekenen."
+        },
+        "noKey": {
+          "title": "Geen ondertekensleutel op deze Safe",
+          "body": "Geen van uw ondertekensleutels is eigenaar van deze Safe. Registreer een sleutel en vraag de andere eigenaars om hem aan de Safe toe te voegen."
+        },
+        "keyElsewhere": {
+          "title": "Uw ondertekensleutel kan hier niet worden gebruikt",
+          "body": "Uw ondertekensleutel voor dit fonds hoort bij een ander ondertekenadres. Vervang hem door een sleutel voor dit adres; de andere eigenaars wisselen hem daarna in de Safe."
+        },
+        "addressMismatch": {
+          "title": "Het adres van de Safe klopt niet",
+          "body": "Het adres van deze Safe komt niet overeen met wat ervoor werd vastgelegd. Er kan niets op worden ondertekend of uitgevoerd. Breng de andere eigenaars op de hoogte."
+        },
+        "keyInvalid": {
+          "title": "Uw ondertekensleutel heeft de controle niet doorstaan",
+          "body": "Uw ondertekensleutel komt niet overeen met zijn ondertekenaarsadres. Ondertekenen ermee is geblokkeerd. Vervang hem door een nieuwe sleutel."
+        },
+        "unavailable": {
+          "title": "Kon nu niet worden gecontroleerd",
+          "body": "Iets wat nodig is om deze transactie te controleren kon niet worden geladen. Probeer het over een ogenblik opnieuw."
+        }
+      },
+      "compareOwner": "Vergelijk dit adres met de persoon die de sleutel heeft, telefonisch of persoonlijk, voordat u ondertekent.",
+      "memberLabel": "Teamlid: {email}",
+      "memberLabelReplaced": "Teamlid: {email} (vervangen sleutel)"
+    },
+    "key": {
+      "titleRegister": "Uw ondertekensleutel aanmaken",
+      "titleReplace": "Uw ondertekensleutel vervangen",
+      "intro": "Uw ondertekensleutel ondertekent de Safe-transacties van het fonds op {domain}. Het is een passkey op uw toestel of in uw wachtwoordbeheerder, alleen hiervoor gemaakt.",
+      "onlyHere": "De sleutel werkt alleen op dit adres, <b>{host}</b>. De pagina's van uw fonds sturen u hierheen telkens als u ondertekent.",
+      "loss": "Als u deze ondertekensleutel verliest, kan dat alleen met de andere eigenaars worden hersteld: alleen zij kunnen een nieuwe sleutel in elke Safe zetten.",
+      "replaceExplain": "Vervangen maakt een nieuwe sleutel. Uw oude sleutel blijft ondertekenen tot de eigenaarswijziging die hem door de nieuwe vervangt op elke Safe is uitgevoerd.",
+      "current": {
+        "title": "Uw huidige sleutel",
+        "address": "Ondertekenaarsadres",
+        "registered": "Geregistreerd op {date}",
+        "notDeployed": "Het ondertekenaarscontract is nog niet uitgerold.",
+        "usable": "Deze sleutel werkt op dit adres. Vervang hem alleen als u het toestel kwijt bent of hem niet meer vertrouwt."
+      },
+      "oldAddress": {
+        "title": "Een oudere sleutel",
+        "body": "Uw huidige sleutel werd gemaakt voor {rpId}. Hij blijft hier werken. Hij heeft de bescherming van dit ondertekenadres pas als hij vervangen is door een sleutel voor dit adres en de eigenaarswijziging op elke Safe is uitgevoerd."
+      },
+      "elsewhere": {
+        "title": "Uw huidige sleutel kan hier niet worden gebruikt",
+        "body": "Hij werd gemaakt voor {rpId}. Vervang hem door een sleutel voor dit adres om weer te kunnen ondertekenen."
+      },
+      "register": "Ondertekensleutel aanmaken",
+      "replace": "Ondertekensleutel vervangen",
+      "replaceRecommended": "Vervangen door een sleutel voor dit adres",
+      "waiting": "Wachten op uw passkey…",
+      "cancelled": "Het passkeyvenster werd gesloten. Er is geen sleutel aangemaakt.",
+      "ceremonyFailed": "De passkey kon niet worden aangemaakt. Probeer het opnieuw.",
+      "quorum": {
+        "loading": "Nagaan welke Safes van uw sleutel afhangen…",
+        "title": "Sommige Safes zouden te weinig sleutels hebben",
+        "body": "Vervangen telt uw huidige sleutel als verloren. Met alleen de sleutels van de andere eigenaars zouden deze Safes minder bruikbare sleutels hebben dan nodige handtekeningen:",
+        "safe": "Safe <b>{address}</b>: {usable} bruikbaar van {threshold} nodig",
+        "consequence": "Als de andere eigenaars de drempel niet halen, kan niemand de middelen van deze Safes nog verplaatsen, zelfs niet om uw nieuwe sleutel erin te zetten.",
+        "confirm": "Ik begrijp het en wil mijn sleutel toch vervangen"
+      },
+      "done": {
+        "titleRegister": "Ondertekensleutel aangemaakt",
+        "titleReplace": "Nieuwe ondertekensleutel aangemaakt",
+        "address": "Uw ondertekenaarsadres, het eigenaarsadres dat Safes voor u vermelden:",
+        "replaceNext": "Op elke Safe stelt een eigenaar nu de wijziging voor die uw oude sleutel door deze vervangt, en de andere eigenaars ondertekenen ze. Tot ze is uitgevoerd, telt uw oude sleutel nog als eigenaar.",
+        "backedUp": "Uw passkey wordt gesynchroniseerd door uw wachtwoordbeheerder of account, dus een nieuw toestel kan hem gebruiken.",
+        "deviceOnly": "Deze passkey blijft alleen op dit toestel. Als u het toestel verliest, hebt u de andere eigenaars nodig om hem te vervangen.",
+        "moveNext": "Op elke Safe stelt een eigenaar nu de wijziging voor die uw huidige sleutel door deze vervangt, en de eigenaars ondertekenen ze. Uw huidige sleutel telt tot dan als eigenaar, dus u kunt ermee ondertekenen."
+      },
+      "deploy": {
+        "failedTitle": "Het ondertekenaarscontract kon niet worden uitgerold",
+        "retry": "Opnieuw uitrollen",
+        "deploying": "Bezig met uitrollen…"
+      },
+      "notFound": {
+        "title": "Niet gevonden",
+        "body": "Dit fonds bestaat niet of u bent er geen beheerder van. Controleer of u met het juiste account bent aangemeld."
+      },
+      "choice": {
+        "legend": "Wat wilt u doen?",
+        "move": "Overstappen op een sleutel voor dit adres",
+        "moveHint": "Uw huidige sleutel werkt nog. Aanbevolen.",
+        "lost": "Een verloren sleutel vervangen",
+        "lostHint": "Uw huidige sleutel is verloren, of u vertrouwt hem niet meer."
+      },
+      "moveExplain": "U maakt een nieuwe sleutel voor dit adres. Uw huidige sleutel blijft ondertekenen tot de eigenaarswijziging op elke Safe is uitgevoerd, dus u kunt die wijziging er zelf mee ondertekenen.",
+      "move": "Overstappen op een sleutel voor dit adres",
+      "moveQuorum": {
+        "title": "Houd uw huidige sleutel tot de wijziging klaar is",
+        "body": "Deze Safes hebben uw huidige sleutel nog nodig om hun drempel te halen tot de eigenaarswijziging is uitgevoerd:",
+        "safe": "Safe <b>{address}</b>: {threshold} handtekeningen nodig",
+        "confirm": "Ik houd mijn huidige sleutel en onderteken er de eigenaarswijziging op elke Safe mee"
+      }
     }
   }
 }
