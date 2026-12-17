@@ -16,6 +16,7 @@ virtual authenticator. Real Safe contracts, real receipts. Not part of `npm test
 E2E_FOUNDRY=/path/to/foundry scripts/celo-e2e/up.sh     # forks, database, seed, app
 source /tmp/lc3-e2e/env.sh && node scripts/celo-e2e/walk.mjs   # scenarios A and B, checks on both chains
 node scripts/celo-e2e/pairs.mjs                          # paired signer changes on B (after walk.mjs)
+node scripts/celo-e2e/gnosis-only.mjs                    # "Change on Gnosis only" (after pairs.mjs)
 scripts/celo-e2e/down.sh                                 # stops everything, deletes /tmp/lc3-e2e
 # down.sh stops only the processes in $E2E_DIR/pids and deletes $E2E_DIR only if it is under
 # /tmp and holds the rig's marker file (.celo-e2e-rig, written by up.sh). The tsx scripts
@@ -48,7 +49,19 @@ sign). Each step is read back on both forks and in the database (`rows.mts`):
 - 7: Gnosis runs and the Celo side is withdrawn: the drift warning appears, "Match Celo to Gnosis" on the Celo page at
   390 px, two approvals, the warning is gone.
 
-`--safe=<name>` runs it on another account active on both. `E2E_SHOT_PREFIX` changes the screenshot prefix
+`gnosis-only.mjs` makes its own account "Celo E2E G" (Owner, Admin2, Admin3; 2 to sign) through the services, activates
+it, and tries the choice the page offers when a signer change cannot go on both networks:
+
+- a: the chains differ (a pair adding Admin4 runs on Gnosis, its Celo half is rejected). Removing Admin3 is refused as
+  a pair (`pair-blocked-chains_differ`); "Change on Gnosis only" opens the signing dialog marked "Gnosis only"; two
+  approvals; Gnosis changes and Celo does not (one row, `scope: gnosis_only`, no pairId); the Celo page asks to match;
+  the match makes them equal.
+- b: Admin6 registers a new signing passkey (no contract on Celo) and the relayer has no CELO: adding Admin6 gives
+  `pair-blocked-celo_signer`; Gnosis only works; the match first says the relayer lacks CELO, then works once funded.
+
+Screenshots `/tmp/<prefix>-G*.png`. A Celo RPC that is down (`celo_unreadable`) is tried with the `celoDown` fault below.
+
+`--safe=<name>` runs pairs.mjs on another account active on both. `E2E_SHOT_PREFIX` changes the screenshot prefix
 (`/tmp/<prefix>-P<step>-*.png`). The relayer's CELO is set with `anvil_setBalance` on the local Celo fork only.
 
 ## Nothing leaves the machine

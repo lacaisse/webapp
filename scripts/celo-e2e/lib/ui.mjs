@@ -275,7 +275,8 @@ export async function signInDialog(p) {
   const end = Date.now() + 180_000;
   while (Date.now() < end) {
     if (!(await dialog.isVisible().catch(() => false))) return { ok: true };
-    const alert = dialog.locator("[role=alert]");
+    // The "Gnosis only" notice is an alert too, not an error.
+    const alert = dialog.locator('[role=alert]:not([data-testid="sign-gnosis-only"])');
     if (await alert.count()) {
       const t = (await alert.first().textContent())?.trim();
       if (t) return { error: t };
@@ -352,7 +353,7 @@ export async function signTopDialog(p, timeout = 180_000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
     if ((await btn.count()) === 0) return { ok: true };
-    const alert = dialog.locator("[role=alert]").filter({ hasNotText: /^$/ });
+    const alert = dialog.locator('[role=alert]:not([data-testid="sign-gnosis-only"])').filter({ hasNotText: /^$/ });
     if (await alert.count()) {
       const t = (await alert.first().textContent())?.trim();
       if (t && !/Proposed\./.test(t)) return { error: t };
