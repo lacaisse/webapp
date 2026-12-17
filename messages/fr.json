@@ -429,7 +429,7 @@
           "reading": "Lecture du Safe sur la chaîne…",
           "address": "Adresse",
           "ownersOnChain": "Propriétaires sur la chaîne ({threshold} sur {count} pour signer)",
-          "check": "J'ai comparé l'adresse ainsi, ainsi que les propriétaires et le seuil, et ils sont identiques.",
+          "check": "J'ai comparé l'adresse de cette façon, puis les propriétaires et le seuil : ils sont identiques.",
           "confirm": "Confirmer l'adresse"
         }
       },

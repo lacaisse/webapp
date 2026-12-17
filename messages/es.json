@@ -407,7 +407,7 @@
           "reading": "Leyendo el Safe en la cadena…",
           "address": "Dirección",
           "ownersOnChain": "Propietarios en la cadena ({threshold} de {count} para firmar)",
-          "check": "He comparado así la dirección, los propietarios y el umbral, y son iguales.",
+          "check": "He comparado la dirección de esta forma, y luego los propietarios y el umbral: son iguales.",
           "confirm": "Confirmar la dirección"
         }
       },

@@ -412,7 +412,7 @@
           "reading": "De Safe wordt op de chain gelezen…",
           "address": "Adres",
           "ownersOnChain": "Eigenaars op de chain ({threshold} van {count} om te ondertekenen)",
-          "check": "Ik heb het adres zo vergeleken, net als de eigenaars en de drempel, en ze zijn gelijk.",
+          "check": "Ik heb het adres zo vergeleken, daarna de eigenaars en de drempel: ze zijn gelijk.",
           "confirm": "Adres bevestigen"
         }
       },

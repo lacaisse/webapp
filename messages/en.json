@@ -429,7 +429,7 @@
           "reading": "Reading the Safe on the chain…",
           "address": "Address",
           "ownersOnChain": "Owners on the chain ({threshold} of {count} to sign)",
-          "check": "I compared the address this way, and the owners and the threshold, and they are the same.",
+          "check": "I compared the address this way, then the owners and the threshold: they are the same.",
           "confirm": "Confirm the address"
         }
       },
