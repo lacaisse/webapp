@@ -41,9 +41,9 @@ import {
   passkeySignerRowMismatch,
   type PasskeySignerRow,
 } from "./passkey-signers";
-import { proveSafeAddress, requireSafeAddressNotDiffering } from "./safe-address";
+import { requireSafeAddressNotDiffering, safeAddressProof, sealSafeAddress } from "./address-seal";
 import { txContextFor } from "./verify/context";
-import { withdrawRight, type WithdrawRight } from "./withdraw-rule";
+import { onlyProposerSigned, withdrawRight, type WithdrawRight } from "./withdraw-rule";
 import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "./verify/context-rule";
 import { checkSafeTx, type RawSafeTx, type TxCheck, type TxContext, type TxMismatch } from "./verify/types";
 import { onConversionProposalGone, onConversionTxExecuted } from "@/services/convert/progress";
@@ -572,6 +572,23 @@ async function deployAndActivate(a: {
     throw new SafeError("invalid_state", `The deployed Safe ${difference}`);
   }
 
+  // The server's seal over what was just deployed and read back
+  // (address-seal.ts). Without a key the Safe stays unsealed: the page then
+  // asks to compare its address.
+  let addressSeal: string | null = null;
+  try {
+    addressSeal = sealSafeAddress({
+      id: a.safeId,
+      fundId: a.fundId,
+      chainId: a.chainId,
+      address,
+      setupOwners: a.owners,
+      setupThreshold: a.threshold,
+    });
+  } catch (e) {
+    console.error("[safe] address not sealed", a.safeId, errorMessageOf(e));
+  }
+
   await prisma.fundSafe.update({
     where: { id: a.safeId },
     data: {
@@ -580,6 +597,7 @@ async function deployAndActivate(a: {
       // Exactly the setup just deployed and read back.
       setupOwners: a.owners,
       setupThreshold: a.threshold,
+      addressSeal,
       deployTxHash: sent ?? undefined,
       errorMessage: null,
       lastSyncedAt: new Date(),
@@ -703,7 +721,7 @@ async function revalidateStoredSetup(
 
 // Review S7: renaming or archiving a Safe is for someone who answers for it
 // — a current owner (their signer is on it) or a fund OWNER — not any ADMIN.
-async function requireSafeSteward(a: {
+export async function requireSafeSteward(a: {
   fundId: string;
   safeId: string;
   userId: string;
@@ -1574,12 +1592,15 @@ export async function withdrawProposal(a: {
   userId: string;
   isFundOwner: boolean;
 }): Promise<{ mirrored: boolean }> {
-  const { safe, tx } = await loadWithdrawable(a);
+  const { safe, tx, right } = await loadWithdrawable(a);
   const res = await prisma.fundSafeTransaction.deleteMany({
     where: {
       id: tx.id,
       safe: { fundId: a.fundId },
       status: { in: ["PENDING", "FAILED"] },
+      // Not the proposer: only while nobody else has signed, checked in the
+      // delete itself so a signature arriving meanwhile wins.
+      ...(right === "proposer" ? {} : onlyProposerSigned(tx.proposedById)),
     },
   });
   if (res.count === 0) throw new SafeError("invalid_state", "Transaction already changed");
@@ -1902,8 +1923,8 @@ export async function tryExecute(a: {
   // guard, another singleton — review S6) is shown, never driven: the
   // relayer stops executing until sync sees it clean again.
   if (safe.configWarning) return { executed: false, txHash: null, reason: "config" };
-  // A Safe whose address is not the one its setup gives is never driven.
-  if (proveSafeAddress(safe) === "differs") return { executed: false, txHash: null, reason: "config" };
+  // A Safe whose address differs from its seal or setup is never driven.
+  if (safeAddressProof(safe) === "differs") return { executed: false, txHash: null, reason: "config" };
 
   const claim = await prisma.fundSafeTransaction.updateMany({
     where: { id: tx.id, safe: { fundId: a.fundId }, status: "PENDING" },

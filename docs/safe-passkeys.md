@@ -155,14 +155,27 @@ rule in `RULES` (`verify/check.ts`); for a new call also `verify/decode.ts`, `De
 
 A Safe's address is a hash of the setup it was created with: owners, threshold, salt and the
 proxy code. `FundSafe.setupOwners` / `setupThreshold` keep that setup and
-`services/safe/safe-address.ts` recomputes the address offline. Sync searches the setup of Safes
-created before it was recorded from their owner rows.
+`services/safe/safe-address.ts` recomputes the address offline. That only shows the row is
+consistent with itself, so the server also keeps a seal, `FundSafe.addressSeal`
+(`services/safe/address-seal*.ts`): an HMAC under a key derived from `APP_CRED_KEY` (HKDF, its
+own label) over a versioned encoding of Safe id, fund id, chain, address and the setup (or no
+setup). It is written at activation from what was deployed and read back, or when someone
+confirms an older Safe's address. The key rotation re-seals it.
 
-- `proven`: the address belongs to a Safe created with exactly that setup and nothing else.
-- `differs`: the page shows a red notice and no address to deposit to; proposing, signing and
-  execution are refused (`address_mismatch`) and the owners get a mail.
-- `unproven`: no setup was recorded or found. The page asks to compare the address in
-  Safe{Wallet}; nothing is blocked.
+- `proven`: a valid seal, and the recorded setup gives the address. The address is offered for
+  copying, with the deposit note. It covers what was deployed or confirmed, not later owner
+  changes.
+- `differs`: a seal that does not match the row (rewritten, or copied from another Safe), or a
+  setup that gives another address. Red notice, no address to deposit to, not offered as fee
+  account; proposing, signing and execution are refused (`address_mismatch`) and the owners
+  get a mail.
+- `unproven`: no seal (Safes from before it, or a removed seal), or no key to check it. Amber
+  notice: the address is shown without copy button or deposit note and the page asks to
+  compare it in Safe{Wallet} from a hardware wallet. Nothing is blocked. Sync sends one mail per
+  Safe asking to confirm it. An owner of the Safe or a fund OWNER confirms with "I compared this
+  address" (`address-confirm.ts`, step-up): the server re-reads owners, threshold and
+  configuration from chain, refuses a drift (`config_drift`), writes the seal and mails the
+  owners.
 
 ## New Safes are passkey-only for members
 
@@ -269,8 +282,8 @@ beyond three registrations a day (`passkey_rate_limited`) — every registration
 contract on the relayer's gas.
 
 **Step-up** (list in AGENTS.md "Step-up"): a passkey owner is not asked to re-authenticate
-before proposing a transfer, rejection or conversion step (the proposal is unsigned and
-withdrawable); legacy server-key proposers are, and every owner change is gated. A caller
+before proposing a transfer, rejection or conversion step (the proposal is unsigned and the
+proposer can withdraw it); legacy server-key proposers are, and every owner change is gated. A caller
 handles `reauth_required` with `useStepUp`. **Mirror failures**: when the Transaction Service
 refuses a proposal or a confirmation, the note is kept on the row (`errorMessage` with prefix
 `tx_service:`) and shown on the pending card; sync's re-propose clears it.

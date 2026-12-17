@@ -418,9 +418,20 @@
         "pendingEmpty": "Nothing to sign right now.",
         "configWarningTitle": "Non-standard configuration",
         "configWarningBody": "This is no longer a standard Safe 1.4.1: {drift}. A module can execute without signatures and a guard can block or filter transactions. La Caisse executes nothing until this is fixed in Safe'{Wallet}'.",
-        "addressDiffersTitle": "This address does not match the Safe that was created",
-        "addressDiffersBody": "The address stored for this Safe is not the one its owners and threshold at creation give. Do not deposit to it. Proposing, signing and executing are blocked. Check the Safe in Safe'{Wallet}' and contact the La Caisse team.",
-        "addressUnproven": "La Caisse could not confirm this address: compare it in Safe'{Wallet}' before depositing."
+        "addressDiffersTitle": "This address does not match what La Caisse recorded",
+        "addressDiffersBody": "The address stored for this Safe does not match what La Caisse recorded when the Safe was created or its address confirmed. Do not deposit to it. Proposing, signing and executing are blocked. Check the Safe in Safe'{Wallet}' and contact the La Caisse team.",
+        "addressUnproven": "La Caisse has not confirmed this address yet. Before depositing, open the Safe in Safe'{Wallet}' from a hardware wallet and compare the address, the owners and the threshold.",
+        "addressUnprovenTitle": "Confirm this Safe's address",
+        "confirmAddress": {
+          "open": "I compared this address",
+          "title": "Confirm the Safe's address",
+          "description": "Compare these values with Safe'{Wallet}', opened from a hardware wallet. Owners and threshold were just read from the chain.",
+          "reading": "Reading the Safe on the chain…",
+          "address": "Address",
+          "ownersOnChain": "Owners on the chain ({threshold} of {count} to sign)",
+          "check": "I compared the address, the owners and the threshold in Safe'{Wallet}' and they are the same.",
+          "confirm": "Confirm the address"
+        }
       },
       "tabs": {
         "transactions": "Transactions",
@@ -809,8 +820,9 @@
         "holderRequired": "Enter who holds this key.",
         "holderNameTooLong": "The name is too long (80 characters max).",
         "acknowledgeRequired": "Confirm that you checked the address with the person who holds it.",
-        "address_mismatch": "This Safe's address does not match the Safe that was created. Nothing can be proposed, signed or executed on it.",
-        "owner_key_changed": "A team member's signing key changed since you reviewed it. Review the owners again."
+        "address_mismatch": "This Safe's address does not match what La Caisse recorded for it. Nothing can be proposed, signed or executed on it.",
+        "owner_key_changed": "A team member's signing key changed since you reviewed it. Review the owners again.",
+        "config_drift": "This Safe's configuration is not the expected one. Its address cannot be confirmed."
       },
       "archived": {
         "title": "Archived Safes",
@@ -2657,7 +2669,17 @@
           "config_drift": {
             "subject": "{fundName}: check the configuration of {safeName}",
             "intro": "The configuration of a Safe of {fundName} differs from the expected one.",
-            "notYou": "If nobody in your team made this change, do not sign or execute anything on this Safe and contact the other fund owners now."
+            "notYou": "If nobody in your team made this change, do not sign or execute anything on this Safe and contact the other fund owners now.",
+            "address_unconfirmed": {
+              "subject": "{fundName}: please confirm the address of {safeName}",
+              "intro": "La Caisse now keeps a confirmation of each Safe's address. {safeName} was created before this, so its address is not confirmed yet. This alone does not mean anything is wrong.",
+              "notYou": "Please open the Safe in Safe'{Wallet}' from a hardware wallet, compare its address, owners and threshold with the page in La Caisse, then press \"I compared this address\" there. Until then, La Caisse does not offer the address for deposits."
+            },
+            "address_confirmed": {
+              "subject": "{fundName}: the address of {safeName} was confirmed",
+              "intro": "Someone confirmed the address of a Safe of {fundName} after comparing it in Safe'{Wallet}'.",
+              "notYou": "If nobody in your team did this, do not deposit to this Safe and contact the other owners of the fund now."
+            }
           }
         },
         "confirmed": "What the transaction does, read from the transaction itself:",

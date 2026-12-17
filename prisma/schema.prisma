@@ -1014,14 +1014,18 @@ model FundSafe {
   // CREATE2 inputs + result. `saltNonce` is a random uint256 (decimal string)
   // passed to SafeProxyFactory.createProxyWithNonce; `address` is predicted
   // before deployment and confirmed from the ProxyCreation event.
-  saltNonce String
-  address   String
+  saltNonce      String
+  address        String
   // The setup the Safe was created with: owners in deployment order (ascending
   // address) and threshold. With saltNonce and the pinned proxy code they give
   // `address` back offline (services/safe/safe-address.ts). Empty / null for
-  // Safes created before it was recorded until sync finds it.
+  // Safes created before it was recorded.
   setupOwners    String[] @default([])
   setupThreshold Int?
+  // Keyed seal over (id, fund, chain, address, setup), written at activation
+  // or when an owner confirms the address (services/safe/address-seal.ts).
+  // Null = not confirmed: the page asks to compare the address.
+  addressSeal    String?
 
   threshold     Int // cached from chain (getThreshold), refreshed by sync
   status        FundSafeStatus @default(DEPLOYING)

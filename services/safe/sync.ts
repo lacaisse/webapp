@@ -20,7 +20,8 @@ import {
   tryExecute,
 } from "./proposals";
 import { redactRpcKey } from "./redact";
-import { findSafeSetup, proveSafeAddress, SETUP_SEARCH_MAX_CANDIDATES } from "./safe-address";
+import { checkAddressSeal } from "./address-seal";
+import { addressProofFrom, setupGivesAddress } from "./safe-address";
 import {
   describeSafeConfigDrift,
   findSafeExecution,
@@ -67,72 +68,47 @@ function messageOf(e: unknown): string {
 
 type SyncResult = { synced: boolean; executed: number; errors: number };
 
-// Setup searches that found nothing, per Safe and owner-row set: not run again
-// in this process until the owner rows change.
-const fruitlessSetupSearches = new Set<string>();
-
 /**
- * Prove the Safe's address from its recorded setup. A Safe created before the
- * setup was recorded gets it searched from its owner rows (removed ones
- * included); a hit is a CREATE2 preimage and is stored. An address that
- * differs from its recorded setup is reported as configuration drift (the
- * pages, proposals, signing and execution refuse it on their own).
+ * The Safe's address against its seal and recorded setup (address-seal.ts).
+ * "differs" is reported as configuration drift (pages, proposals, signing and
+ * execution refuse it on their own). A Safe without a seal gets one mail, ever,
+ * asking its owners to confirm the address.
  */
 async function checkSafeAddress(
   fundId: string,
   safe: {
     id: string;
+    fundId: string;
     chainId: number;
     address: string;
     saltNonce: string;
     setupOwners: string[];
     setupThreshold: number | null;
-    createdAt: Date;
+    addressSeal: string | null;
   },
 ): Promise<void> {
   try {
-    let proof = proveSafeAddress(safe);
-    if (proof === "unproven") {
-      const rows = await prisma.fundSafeOwner.findMany({
-        where: { safeId: safe.id, safe: { fundId } },
-        select: { address: true, addedAt: true },
-        orderBy: { addedAt: "asc" },
-        take: SETUP_SEARCH_MAX_CANDIDATES + 1,
-      });
-      const candidates = rows.map((r) => r.address);
-      const key = `${safe.id}:${candidates.map(lc).sort().join(",")}`;
-      if (candidates.length <= SETUP_SEARCH_MAX_CANDIDATES && !fruitlessSetupSearches.has(key)) {
-        // The owners written with the Safe are the likeliest setup.
-        const createdBy = safe.createdAt.getTime() + 60 * 60 * 1000;
-        const likely = rows.filter((r) => r.addedAt.getTime() <= createdBy).map((r) => r.address);
-        const found = findSafeSetup({
-          chainId: safe.chainId,
-          address: safe.address,
-          saltNonce: safe.saltNonce,
-          candidates,
-          likely,
-        });
-        if (found) {
-          await prisma.fundSafe.updateMany({
-            where: { id: safe.id, fundId, setupThreshold: null },
-            data: { setupOwners: found.owners, setupThreshold: found.threshold },
-          });
-          proof = "proven";
-        } else {
-          fruitlessSetupSearches.add(key);
-        }
-      }
-    }
+    const seal = checkAddressSeal(safe);
+    const proof = addressProofFrom(setupGivesAddress(safe), seal);
     if (proof === "differs") {
-      console.warn("[safe-sync] address does not match its recorded setup", safe.id);
+      console.warn("[safe-sync] address does not match its seal or recorded setup", safe.id);
       notifySafe({ fundId, safeId: safe.id, event: "config_drift", warning: ADDRESS_DRIFT_WARNING });
+    } else if (seal === "absent") {
+      notifySafe({
+        fundId,
+        safeId: safe.id,
+        event: "config_drift",
+        topic: "address_unconfirmed",
+        warning: "",
+        ref: `${safe.id}.address-unconfirmed`,
+      });
     }
   } catch (e) {
     console.warn("[safe-sync] address check failed", safe.id, messageOf(e));
   }
 }
 
-const ADDRESS_DRIFT_WARNING = "address: the Safe's address does not match the setup it was created with";
+const ADDRESS_DRIFT_WARNING = "address: the Safe's address does not match what La Caisse recorded for it";
 
 export async function syncSafe(a: {
   fundId: string;
@@ -156,7 +132,7 @@ export async function syncSafe(a: {
       saltNonce: true,
       setupOwners: true,
       setupThreshold: true,
-      createdAt: true,
+      addressSeal: true,
     },
   });
   if (!safe || safe.status !== "ACTIVE") return idle;

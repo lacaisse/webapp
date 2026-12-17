@@ -11,6 +11,7 @@ import {
 import type { ApplyPaymentSettingOutcome } from "@/services/citizenpay/sync-payment-settings";
 import type { TreasuryPaymentSettings } from "@/services/citizenpay/types";
 import { prisma } from "@/services/db/prisma";
+import { safeAddressProof } from "@/services/safe/address-seal";
 
 import { eligibleFeeAccounts, type FeeAccountOption } from "./payment-settings-schema";
 
@@ -22,8 +23,9 @@ import { eligibleFeeAccounts, type FeeAccountOption } from "./payment-settings-s
 /**
  * The fund's eligible fee accounts (payment-settings-schema.ts::
  * eligibleFeeAccounts): its main (minter) account, its STANDARD token
- * accounts and its active, unarchived Safes on the token's chain — never a
- * SOURCE account, never a merchant's, never another fund's.
+ * accounts and its active, unarchived Safes on the token's chain whose
+ * address does not differ (services/safe/address-seal.ts) — never a SOURCE
+ * account, never a merchant's, never another fund's.
  */
 export async function loadFeeAccountOptions(
   fund: {
@@ -47,14 +49,28 @@ export async function loadFeeAccountOptions(
         chainId: fund.tokenChainId,
       },
       orderBy: { createdAt: "asc" },
-      select: { name: true, address: true },
+      select: {
+        id: true,
+        fundId: true,
+        name: true,
+        chainId: true,
+        address: true,
+        saltNonce: true,
+        setupOwners: true,
+        setupThreshold: true,
+        addressSeal: true,
+      },
     }),
   ]);
   return eligibleFeeAccounts({
     minterAddress: fund.tokenMinterSmartAccountAddress,
     minterName,
     accounts,
-    safes,
+    // A Safe whose address differs from what La Caisse recorded never
+    // receives fees; one not confirmed yet (unproven) stays eligible.
+    safes: safes
+      .filter((s) => safeAddressProof(s) !== "differs")
+      .map((s) => ({ name: s.name, address: s.address })),
   });
 }
 
