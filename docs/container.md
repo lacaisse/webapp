@@ -122,7 +122,11 @@ Safe accounts can also exist on Celo ([safe-celo.md](./safe-celo.md)). Release s
 4. **Server-held founding keys**: for a Safe founded with server keys, switch Celo on for the fund
    (Settings, token tab) *before* those keys are replaced, or they are erased and the founders
    cannot approve.
-5. **First activation** on a Safe that holds little. Compare owners and threshold on celoscan.io
+5. **Confirm the Gnosis address first.** A Safe created before the address seal has none: an
+   owner of the Safe or a fund OWNER confirms its address once on its Gnosis page (the amber
+   notice, step-up) before it can be activated on Celo (`address_unconfirmed` until then). Safes
+   La Caisse deploys from now on are sealed at creation.
+6. **First activation** on a Safe that holds little. Compare owners and threshold on celoscan.io
    and in Safe{Wallet} (chain Celo), then send a small amount each way with real signatures.
    Only then the rest. Send nothing to the address on Celo before it is ACTIVE there.
 

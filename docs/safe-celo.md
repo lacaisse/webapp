@@ -18,6 +18,36 @@ few left gives `founders_unavailable`, a setup that cannot be proven `founding_u
 gives another address `address_mismatch`; nothing is sent. If today's signers equal the founders it
 is "one click" and needs no approval.
 
+## The address seal
+
+A recorded setup proves only that the row is consistent: someone who can write the database can
+write an address and a setup that fit. What ties a row to the Safe La Caisse deployed, or one an
+owner confirmed, is lc2's **server seal** (`address-seal.ts`, `FundSafe.addressSeal`, an HMAC under
+a key derived from `APP_CRED_KEY` over the row's id, fund, **chain id**, address and setup).
+`safeAddressProof` gives `proven` (valid seal), `differs` (a seal or setup that does not match) or
+`unproven` (no seal, or no key to check it).
+
+- **The Gnosis account must be `proven`** to start, approve or send an activation
+  (`requireGnosisAddressProven`). `differs` is `address_mismatch`; `unproven` is
+  `address_unconfirmed`: no row is written, nothing is sent, and the Celo panel shows it as its own
+  state ("unconfirmed") with a link to the address notice on the Gnosis page, where an owner of the
+  Safe or a fund OWNER confirms it once (lc2's dialog, step-up, live chain read). A batch we already
+  sent and that is mined is still finished: our own broadcast is the proof.
+- **The Celo row gets its own seal** when it becomes `ACTIVE`, in the same transaction
+  (`sealCeloAddress` in `finish`): its own id, chain 42220, the address and the founding setup
+  that, with the pinned proxy code, gives that address on Celo (checked again before sealing).
+  An `ACTIVATING` or `DEPLOYING` row has none and nothing treats it as proven. A Gnosis seal never
+  counts on a Celo row (other id and chain id). Without the sealing key the row still becomes
+  `ACTIVE`, unproven, as on Gnosis.
+- **An `ACTIVE` Celo row gets lc2's checks** like any Safe: proposing, signing and execution refuse
+  `differs` (`address_mismatch`), sync mails a missing seal once and a wrong one as drift, the page
+  offers copy and the deposit note only for `proven`. Its seal is confirmed with the same dialog on
+  the Celo page, read on Celo, but only once the Gnosis account is proven and at the same address
+  (`address-confirm.ts`); before that the notice links to the Gnosis page.
+- **Key rotation** re-seals Celo rows like every sealed row (`scripts/lib/app-cred-rotation-db.ts`).
+- A setup found by the search (below) is stored only on a row without a seal: the seal covers the
+  setup, so writing one under it would make the address differ.
+
 ## Data model
 
 - The Celo account is a **second `FundSafe` row** (`chainId` 42220) that copies the Gnosis row's
@@ -41,11 +71,12 @@ is "one click" and needs no approval.
 
 An ADMIN, with step-up, chooses "Activate on Celo" on a Gnosis account
 (`startActivationAction`). Celo must be on for the fund (Settings, token tab; offered only when the fund token is on Gnosis), and the Gnosis account ACTIVE, not
-archived, with no configuration warning.
+archived, with no configuration warning, and its address proven by the seal (above).
 
-1. The server finds the founding setup (`resolveFounding`: the recorded one, proven again, else a
-   search in the owner rows, else the deployment calldata), checks that it gives the same address
-   on Celo with the pinned proxy code, and reads Celo first (the verdict below).
+1. The server finds the founding setup (`resolveFounding`: the recorded one when it gives the
+   address, else a search in the owner rows (`setup-search.ts`), else the deployment calldata),
+   checks that it gives the same address on Celo with the pinned proxy code, and reads Celo first
+   (the verdict below).
 2. It refuses while a signer change is open on Gnosis (`owner_change_open`), when too few founders
    can approve, or at 10 Celo accounts (`celo_limit`). Otherwise it writes the `ACTIVATING` row
    and the nonce-0 `MATCH_OWNERS` update in one database transaction under an advisory lock.
@@ -59,8 +90,8 @@ archived, with no configuration warning.
    `ACTIVATING` to `DEPLOYING` and signs and stores the hash before the raw send. It waits up to 90 s
    for the receipt.
 5. It then proves the result (below), reads owners and threshold from Celo, requires code at each
-   passkey owner, and in one transaction marks the row `ACTIVE`, the update `EXECUTED` and writes
-   the owner rows. Owners are told (`safe_created`).
+   passkey owner, and in one transaction marks the row `ACTIVE` with its seal, the update
+   `EXECUTED` and writes the owner rows. Owners are told (`safe_created`).
 
 "Try again" (`retryActivationAction`) runs the same path; "Cancel" (`cancelActivationAction`)
 deletes an `ACTIVATING` row only.
@@ -101,7 +132,9 @@ and it is tried again later. A node without `eth_getProof` falls back to the log
 
 A server-held founding key (legacy `FundSigner`) is **kept** (`key-hold.ts`, `serverKeysHeldForCelo`)
 while Celo is on, it founded an ACTIVE Gnosis account of the fund, and that account is not ACTIVE
-on Celo; without a proven setup every key that was ever an owner is held. `retireServerKeys` does
+on Celo. The hold narrows to the recorded founders only when the Gnosis address is `proven` by the
+seal and the setup gives it back; otherwise (no seal, no key to check it, `differs`, no setup)
+every key that was ever an owner is held: a wrong narrowing would erase a key for good. `retireServerKeys` does
 not erase a held key. It is released at the next sync after activation or after Celo is switched
 off. So switch Celo on **before** the keys of a Safe founded with server keys are replaced.
 
@@ -111,6 +144,12 @@ Once an account is active on both chains, a signer change goes on both as a pair
 (`proposeOwnerChange`, `proposePair` in `proposals.ts`, `paired.ts`): both halves are written in one
 transaction with one `pairId`, each is signed and executed on its own chain, and reject or withdraw
 act on both. `chains_differ` refuses a new change when the two chains' signers differ (match them first).
+
+- **Withdraw** follows `withdraw-rule.ts` on each side: the proposer always; an owner of the Safe
+  or a fund OWNER only on a side nobody but the proposer signed, each side checked after its own
+  row lock and again in the delete. Step-up is asked once, before anything goes, when any open
+  side needs it. A side that cannot go is reported (`sides`), an executed side is never touched,
+  and the card offers the button when any open side allows it.
 
 - **Match**: if the signers differ (for example one half of a pair executed), the page shows the
   difference with "Match Celo to Gnosis" (`matchOwnersAction`, step-up), or "waiting" while a pair
