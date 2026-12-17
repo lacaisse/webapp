@@ -772,6 +772,7 @@
           "todayThreshold": "Eens actief, is voor elke transactie de goedkeuring van {threshold} van de {total} ondertekenaars nodig.",
           "unchanged": "De ondertekenaars zijn niet veranderd sinds de rekening is aangemaakt. Er zijn dus geen andere goedkeuringen nodig: je activeert ze met één klik."
         },
+        "listTaken": "Adres al gebruikt op Celo",
         "phase": {
           "ready": {
             "title": "Nog niet actief op Celo",

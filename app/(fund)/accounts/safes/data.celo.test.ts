@@ -35,8 +35,8 @@ import {
 
 const ADDRESS = "0x1bfa424F82B7e6139b80D96D04C1eaD93Ac5B07d";
 const token = { tokenAddress: null, tokenChainId: 100, tokenDecimals: 6 };
-const celo = { id: "celo-1", status: "ACTIVE" };
-const COMPANIONS = { where: { chainId: 42220 }, select: { id: true, status: true } };
+const celo = { id: "celo-1", status: "ACTIVE", errorMessage: null };
+const COMPANIONS = { where: { chainId: 42220 }, select: { id: true, status: true, errorMessage: true } };
 
 const row = (over: object) => ({
   id: "safe-1",

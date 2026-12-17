@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { SafeTxSummary } from "@/services/safe/types";
 
-import { isLowGas, parseSummary, summaryLine, thresholdChange } from "./format";
+import { celoListTextKey, isLowGas, parseSummary, summaryLine, thresholdChange } from "./format";
 
 const MATCH: SafeTxSummary = {
   kind: "MATCH_OWNERS",
@@ -31,5 +31,14 @@ describe("isLowGas", () => {
     expect(isLowGas("49999999999999999")).toBe(true);
     expect(isLowGas(half, 42220)).toBe(true);
     expect(isLowGas(null, 42220)).toBe(false);
+  });
+});
+
+describe("celoListTextKey", () => {
+  it("tells being created, waiting, taken and not started apart", () => {
+    expect(celoListTextKey({ status: "DEPLOYING", errorMessage: null })).toBe("celo.phase.deploying.title");
+    expect(celoListTextKey({ status: "ACTIVATING", errorMessage: null })).toBe("celo.phase.collecting.title");
+    expect(celoListTextKey({ status: "ACTIVATING", errorMessage: "celo_address_taken" })).toBe("celo.listTaken");
+    expect(celoListTextKey({ status: "FAILED", errorMessage: null })).toBe("celo.phase.ready.title");
   });
 });

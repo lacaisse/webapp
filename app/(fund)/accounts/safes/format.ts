@@ -277,3 +277,15 @@ export function initials(name: string): string {
 export function serverCanSignAlone(threshold: number, memberOwners: number): boolean {
   return memberOwners > 0 && threshold <= memberOwners;
 }
+
+/**
+ * The short text under an account's name on the list while its Celo row is not
+ * ACTIVE: being created, waiting for approvals, a taken address, or (nothing
+ * started or released) "not active yet". Keys of `fund.safes`.
+ */
+export function celoListTextKey(celo: { status: string; errorMessage: string | null }): string {
+  if (celo.status === "DEPLOYING") return "celo.phase.deploying.title";
+  if (celo.errorMessage === "celo_address_taken") return "celo.listTaken";
+  if (celo.status === "ACTIVATING") return "celo.phase.collecting.title";
+  return "celo.phase.ready.title";
+}

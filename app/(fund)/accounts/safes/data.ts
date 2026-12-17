@@ -47,11 +47,11 @@ import { isDeployedAddress, parseSummary, shortAddress, TX_MISMATCH_PREFIX } fro
 // Balance / relayer reads degrade instead of failing the page.
 
 // The Celo row of a Gnosis Safe, if one exists (at most one per chain).
-export type CeloCompanion = { id: string; status: FundSafeStatus };
+export type CeloCompanion = { id: string; status: FundSafeStatus; errorMessage: string | null };
 
 const celoCompanion = {
   where: { chainId: CELO_CHAIN_ID },
-  select: { id: true, status: true },
+  select: { id: true, status: true, errorMessage: true },
 } as const;
 
 type TokenContext = {
