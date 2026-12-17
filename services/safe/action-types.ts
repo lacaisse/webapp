@@ -90,7 +90,7 @@ export type SigningPasskeyHandle = {
   address: string; // the signer contract (the Safe owner)
   rpId: string;
 };
-export type WithdrawActionResult = { error: string } | { ok: true; mirrored: boolean };
+export type WithdrawActionResult = ActionError | { ok: true; mirrored: boolean };
 export type SafeTransfersActionResult =
   | { error: string }
   | ({ ok: true } & SafeTransfersPage);

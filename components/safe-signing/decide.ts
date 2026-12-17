@@ -25,6 +25,9 @@ export type PreparedTx = {
   // What the proposal says; null (unreadable) is refused.
   summary: SafeTxSummary | null;
   ctx: TxContext;
+  // The Safe's threshold now (FundSafe.threshold, kept in step with the chain
+  // by sync): shows "2 → 1" for an owner change. Absent from older answers.
+  currentThreshold?: number | null;
 };
 
 /**

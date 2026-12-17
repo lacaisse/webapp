@@ -12,7 +12,11 @@ import "server-only";
 // shown stays checkable. Symbols are display data from the database.
 // Orders: every CoW order the conversion recorded as posted; checkSafeTx
 // hashes each again, so a stored order only counts when it IS the uid.
-// Throws (SafeError) when a decimals read fails: no context, no signing.
+// A token whose decimals cannot be used is left out of `tokens` (logged once):
+// its own answer is odd (revert, no code, out of range) = it is simply not a
+// known token; the RPC did not answer = it is listed in `unreadable`, and a
+// check involving it is "could not be checked now" (verify/context-rule.ts).
+// One odd token never fails the whole context.
 
 import { getAddress } from "viem";
 
@@ -20,29 +24,70 @@ import { prisma } from "@/services/db/prisma";
 import type { JsonCowOrder } from "@/services/convert/cow-order";
 import { ERC20_ABI } from "@/services/safe/abi";
 import { publicClientFor } from "@/services/safe/relayer";
+import { redactRpcKey } from "@/services/safe/redact";
 import { SafeError, type Address } from "@/services/safe/types";
+import { MAX_TOKEN_DECIMALS } from "@/services/token/erc20-metadata";
 import { EXTRA_TOKENS_BY_CHAIN, customTokenKey } from "@/services/token/extra-tokens";
 
 import { pinnedDecimals } from "./chains";
+import type { UnreadableToken } from "./context-rule";
 import type { TxContext } from "./types";
 
 type Token = TxContext["tokens"][number];
 
-async function onChainDecimals(chainId: number, token: Address): Promise<number> {
+type DecimalsRead = { ok: true; decimals: number } | { ok: false; transport: boolean };
+
+// Errors that are the token's own answer (a revert, no code, an undecodable
+// reply), as opposed to the RPC not answering. Anything else counts as
+// transport: "could not be checked now", never a verdict on a transaction.
+const TOKEN_ANSWER_ERRORS = new Set([
+  "ContractFunctionRevertedError",
+  "ContractFunctionZeroDataError",
+  "AbiDecodingZeroDataError",
+  "AbiDecodingDataSizeTooSmallError",
+  "AbiDecodingOffsetOutOfBoundsError",
+  "InvalidBytesBooleanError",
+  "IntegerOutOfRangeError",
+]);
+
+export function isTokenAnswerError(e: unknown): boolean {
+  for (let cur: unknown = e, depth = 0; cur && depth < 8; depth++) {
+    const name = (cur as { name?: unknown }).name;
+    if (typeof name === "string" && TOKEN_ANSWER_ERRORS.has(name)) return true;
+    cur = (cur as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+const logged = new Set<string>();
+function logOnce(chainId: number, token: Address, what: string): void {
+  const k = `${chainId}:${token}:${what}`;
+  if (logged.has(k)) return;
+  logged.add(k);
+  console.warn("[safe] token left out of the check context", chainId, token, redactRpcKey(what).slice(0, 200));
+}
+
+async function onChainDecimals(chainId: number, token: Address): Promise<DecimalsRead> {
   const pinned = pinnedDecimals(chainId, token);
-  if (pinned !== null) return pinned;
+  if (pinned !== null) return { ok: true, decimals: pinned };
+  let d: unknown;
   try {
-    const d = await publicClientFor(chainId).readContract({
+    d = await publicClientFor(chainId).readContract({
       address: token,
       abi: ERC20_ABI,
       functionName: "decimals",
     });
-    const n = Number(d);
-    if (!Number.isInteger(n) || n < 0 || n > 77) throw new Error(`decimals ${String(d)}`);
-    return n;
   } catch (e) {
-    throw new SafeError("relayer_failed", `Could not read the decimals of ${token}`, { cause: e });
+    const transport = !isTokenAnswerError(e);
+    logOnce(chainId, token, transport ? `read failed: ${e instanceof Error ? e.message : String(e)}` : "no decimals");
+    return { ok: false, transport };
   }
+  const n = Number(d);
+  if (!Number.isInteger(n) || n < 0 || n > MAX_TOKEN_DECIMALS) {
+    logOnce(chainId, token, `decimals ${String(d)}`);
+    return { ok: false, transport: false };
+  }
+  return { ok: true, decimals: n };
 }
 
 /** The CoW orders a conversion's state records as posted (api results). */
@@ -75,6 +120,7 @@ export async function txContextFor(a: {
   if (!fund) throw new SafeError("not_found", "Fund not found");
 
   const tokens: Token[] = [];
+  const unreadable: UnreadableToken[] = [];
   for (const t of EXTRA_TOKENS_BY_CHAIN[a.chainId] ?? []) {
     const decimals = pinnedDecimals(a.chainId, t.address);
     if (decimals === null) continue; // not pinned for this chain: not a known token
@@ -94,8 +140,14 @@ export async function txContextFor(a: {
     for (const row of custom) {
       wanted.push({ key: customTokenKey(row.address), address: getAddress(row.address), symbol: row.symbol });
     }
-    const decimals = await Promise.all(wanted.map((w) => onChainDecimals(a.chainId, w.address)));
-    wanted.forEach((w, i) => tokens.push({ ...w, decimals: decimals[i] }));
+    const reads = await Promise.all(wanted.map((w) => onChainDecimals(a.chainId, w.address)));
+    wanted.forEach((w, i) => {
+      const r = reads[i]!;
+      if (r.ok) tokens.push({ ...w, decimals: r.decimals });
+      else if (r.transport) unreadable.push({ key: w.key, address: w.address });
+      // else: the token's own answer is unusable; left out, so a transfer
+      // of it is refused as an unknown token.
+    });
   }
 
   let orders: JsonCowOrder[] = [];
@@ -106,5 +158,5 @@ export async function txContextFor(a: {
     });
     orders = conversion ? ordersFromState(conversion.state) : [];
   }
-  return { tokens, orders };
+  return unreadable.length > 0 ? { tokens, orders, unreadable } : { tokens, orders };
 }

@@ -41,6 +41,7 @@ import {
   signTransactionAction,
   withdrawProposalAction,
 } from "@/services/safe/admin-actions";
+import { withdrawRight } from "@/services/safe/withdraw-rule";
 
 import type { SafeTxView } from "../data";
 import {
@@ -88,7 +89,7 @@ export function PendingTxCard({
   nextNonce: number | null; // lowest open nonce — the one the Safe runs next
   hasPasskey: boolean;
   currentUserId: string;
-  isFundOwner: boolean; // fund OWNER role: may withdraw anyone's proposal
+  isFundOwner: boolean; // fund OWNER role: may withdraw while nobody else signed
   configBlocked: boolean; // FundSafe.configWarning set: nothing executes
   safeId: string;
   chainId: number; // the Safe's chain (the facts read it from tx.raw)
@@ -126,12 +127,20 @@ export function PendingTxCard({
   const blocked = tx.check.state === "mismatch";
   const canSign =
     canAct && !blocked && tx.status === "PENDING" && Boolean(me) && !signatureFor(me!.address);
-  // Withdraw deletes a proposal nobody ran: the proposer's own, or any for a
-  // fund OWNER (review S9).
-  const canWithdraw =
-    canAct &&
-    (tx.status === "PENDING" || tx.status === "FAILED") &&
-    (tx.proposedBy?.id === currentUserId || isFundOwner);
+  // Withdraw deletes a proposal nobody ran (services/safe/withdraw-rule.ts):
+  // the proposer's own; any for an owner of the Safe; for a fund OWNER only
+  // while nobody but the proposer signed.
+  const withdrawAs =
+    canAct && (tx.status === "PENDING" || tx.status === "FAILED")
+      ? withdrawRight({
+          userId: currentUserId,
+          proposerId: tx.proposedBy?.id ?? null,
+          isSafeOwner: mine.length > 0,
+          isFundOwner,
+          signerUserIds: tx.signatures.map((s) => s.userId),
+        })
+      : null;
+  const canWithdraw = withdrawAs !== null;
   const canReject =
     canAct &&
     tx.kind !== "REJECTION" &&
@@ -360,7 +369,7 @@ export function PendingTxCard({
               passkey={me?.kind === "PASSKEY" ? viewer.passkey : null}
             />
           )}
-          {canWithdraw && <WithdrawDialog safeId={safeId} tx={tx} line={line} />}
+          {canWithdraw && <WithdrawDialog safeId={safeId} tx={tx} line={line} hasPasskey={hasPasskey} />}
           {configBlocked && tx.status === "PENDING" && (
             <span className="text-xs text-destructive">{t("tx.configBlocked")}</span>
           )}
@@ -717,15 +726,18 @@ function RejectDialog({
 }
 
 // Delete an open proposal (review S9). Not a Safe transaction: nothing is
-// signed or executed, the nonce is simply free again — hence no step-up.
+// signed or executed, the nonce is simply free again. Anyone but the
+// proposer confirms a recent sign-in first (the action asks).
 function WithdrawDialog({
   safeId,
   tx,
   line,
+  hasPasskey,
 }: {
   safeId: string;
   tx: SafeTxView;
   line: string;
+  hasPasskey: boolean;
 }) {
   const t = useTranslations("fund.safes.tx");
   const tRoot = useTranslations();
@@ -734,11 +746,13 @@ function WithdrawDialog({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [mirrored, setMirrored] = useState(false);
+  const stepUp = useStepUp(hasPasskey);
 
   const onConfirm = () => {
     setError(null);
     startTransition(async () => {
       const res = await withdrawProposalAction({ safeId, transactionId: tx.id });
+      if (stepUp.check(res, onConfirm)) return;
       if ("error" in res) {
         setError(res.error);
         return;
@@ -805,13 +819,14 @@ function WithdrawDialog({
               >
                 {tRoot("common.cancel")}
               </Button>
-              <Button type="button" onClick={onConfirm} disabled={pending}>
+              <Button type="button" onClick={onConfirm} disabled={pending || stepUp.pending}>
                 {pending ? <Loader2 className="size-4 animate-spin" /> : <Undo2 className="size-4" />}
                 {t("withdrawConfirm")}
               </Button>
             </>
           )}
         </DialogFooter>
+        {stepUp.dialog}
       </DialogContent>
     </Dialog>
   );

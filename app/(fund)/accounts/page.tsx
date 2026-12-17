@@ -258,6 +258,7 @@ async function AccountsTable() {
                       address={s.address}
                       href={safeWalletUrl(s.chainId, s.address)}
                       linkLabel={tSafes("openInSafeWallet")}
+                      copyable={s.addressProof !== "differs"}
                     />
                   ) : (
                     // Not deployed yet: the address column holds a placeholder.

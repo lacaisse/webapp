@@ -41,7 +41,10 @@ import {
   passkeySignerRowMismatch,
   type PasskeySignerRow,
 } from "./passkey-signers";
+import { proveSafeAddress, requireSafeAddressNotDiffering } from "./safe-address";
 import { txContextFor } from "./verify/context";
+import { withdrawRight, type WithdrawRight } from "./withdraw-rule";
+import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "./verify/context-rule";
 import { checkSafeTx, type RawSafeTx, type TxCheck, type TxContext, type TxMismatch } from "./verify/types";
 import { onConversionProposalGone, onConversionTxExecuted } from "@/services/convert/progress";
 
@@ -247,20 +250,17 @@ function requireOwnerChangeRules(
 // Checks shared by creation, owner changes, signing and execution
 // ---------------------------------------------------------------------------
 
-// Kinds whose check reads nothing from the TxContext (owner calls, the empty
-// self-call). Any other kind, including one added later, gets the full
-// context.
-const NO_CONTEXT_KINDS: readonly string[] = ["REJECTION", ...OWNER_CHANGE_KINDS];
-const EMPTY_CONTEXT: TxContext = { tokens: [], orders: [] };
-
-/** The context a kind's check needs. Throws when it cannot be loaded (e.g. an RPC failure). */
+/**
+ * The context a kind's check needs (verify/context-rule.ts: owner changes and
+ * rejections need none). Throws when it cannot be loaded (e.g. the fund is gone).
+ */
 async function contextFor(
   fundId: string,
   chainId: number,
   kind: string,
   conversionId: string | null,
 ): Promise<TxContext> {
-  if (NO_CONTEXT_KINDS.includes(kind)) return EMPTY_CONTEXT;
+  if (!kindNeedsContext(kind)) return EMPTY_TX_CONTEXT;
   return txContextFor({ fundId, chainId, conversionId });
 }
 
@@ -275,7 +275,10 @@ type CheckedFields = {
   summary: unknown;
 };
 
-/** checkSafeTx on a row's stored fields (never throws). */
+/**
+ * checkSafeTx on a row's stored fields. Throws relayer_failed (never a
+ * mismatch) when the check involves a token the context could not read now.
+ */
 function checkFields(chainId: number, safeAddress: Address, row: CheckedFields, ctx: TxContext): TxCheck {
   if (row.operation !== 0 && row.operation !== 1) return { ok: false, reason: "operation", decoded: null };
   const raw: RawSafeTx = {
@@ -287,13 +290,18 @@ function checkFields(chainId: number, safeAddress: Address, row: CheckedFields, 
     operation: row.operation,
     nonce: row.nonce,
   };
-  return checkSafeTx({
+  const check = checkSafeTx({
     raw,
     safeTxHash: row.safeTxHash as Hex,
     kind: row.kind as FundSafeTxKind,
     summary: row.summary as SafeTxSummary,
     ctx,
   });
+  // A token of this transaction could not be read now: no verdict either way.
+  if (checkNotPossible(check, { raw, summary: row.summary, ctx })) {
+    throw new SafeError("relayer_failed", "A token of this transaction could not be read now; try again later");
+  }
+  return check;
 }
 
 function mismatchError(reason: TxMismatch): SafeError {
@@ -419,6 +427,7 @@ export async function createSafe(a: {
     if (!row) {
       throw new SafeError("passkey_missing", "A team owner has no signing passkey for this fund");
     }
+    requireReviewedKey(row.address, input.memberSignerAddresses?.[userId]);
     const deployed = await ensurePasskeySignerDeployed(row, fund.tokenChainId);
     passkeyOwners.push({ address: deployed.address, passkeyId: deployed.id, userId });
   }
@@ -468,6 +477,9 @@ export async function createSafe(a: {
       saltNonce: saltNonce.toString(),
       address: `pending:${saltNonce.toString()}`,
       threshold: input.threshold,
+      // The setup the address is proven from (safe-address.ts).
+      setupOwners: sortAddresses(all),
+      setupThreshold: input.threshold,
       status: "DEPLOYING",
       createdById: a.userId,
       owners: {
@@ -565,6 +577,9 @@ async function deployAndActivate(a: {
     data: {
       status: "ACTIVE",
       address,
+      // Exactly the setup just deployed and read back.
+      setupOwners: a.owners,
+      setupThreshold: a.threshold,
       deployTxHash: sent ?? undefined,
       errorMessage: null,
       lastSyncedAt: new Date(),
@@ -963,6 +978,7 @@ async function propose(a: {
   conversionId?: string; // CONVERSION: the FundConversion this is a step of
 }): Promise<ProposeResult> {
   const { safe } = a;
+  requireSafeAddressNotDiffering(safe);
   const acting = await requireActingOwner(a.fundId, a.userId, safe.owners);
   const safeAddress = getAddress(safe.address);
   if (a.kind !== "REJECTION") await requireQueueRoom(safe.id, a.userId);
@@ -1241,11 +1257,22 @@ export async function proposeConversionStep(a: {
 // deployed if need be; never a server-held key — or an allowed external
 // wallet address with a label and (optionally, until the forms send it) its
 // holder.
+/**
+ * The member's active signing key must be the one the form showed: a key
+ * replaced between review and submit is refused (owner_key_changed), so no
+ * address enters a Safe unseen.
+ */
+function requireReviewedKey(active: string, reviewed: string | undefined): void {
+  if (!reviewed || active.toLowerCase() !== reviewed.toLowerCase()) {
+    throw new SafeError("owner_key_changed", "A team member's signing key is not the one reviewed");
+  }
+}
+
 async function resolveNewOwner(
   fundId: string,
   chainId: number,
   safeAddress: Address,
-  v: { memberUserId?: string; address?: string; label?: string; holder?: ExternalOwnerHolder },
+  v: { memberUserId?: string; memberSignerAddress?: string; address?: string; label?: string; holder?: ExternalOwnerHolder },
 ): Promise<{
   address: Address;
   label: string | null;
@@ -1259,6 +1286,7 @@ async function resolveNewOwner(
     if (!row) {
       throw new SafeError("passkey_missing", "This member has no signing passkey for this fund");
     }
+    requireReviewedKey(row.address, v.memberSignerAddress);
     const passkey = await ensurePasskeySignerDeployed(row, chainId);
     const user = await prisma.user.findUnique({
       where: { id: v.memberUserId },
@@ -1484,6 +1512,61 @@ export async function proposeRejection(a: {
  * can still gather signatures for it there, so the dialog says so and the
  * rejection flow remains the way to kill a nonce for good (review S9).
  */
+/**
+ * The acting user's right to withdraw this proposal (services/safe/
+ * withdraw-rule.ts); throws not_owner when they have none.
+ */
+export async function withdrawRightFor(a: {
+  fundId: string;
+  safeId: string;
+  transactionId: string;
+  userId: string;
+  isFundOwner: boolean;
+}): Promise<WithdrawRight> {
+  const { right } = await loadWithdrawable(a);
+  return right;
+}
+
+async function loadWithdrawable(a: {
+  fundId: string;
+  safeId: string;
+  transactionId: string;
+  userId: string;
+  isFundOwner: boolean;
+}) {
+  const safe = await loadActiveSafe(a.fundId, a.safeId);
+  const tx = await prisma.fundSafeTransaction.findFirst({
+    where: { id: a.transactionId, safeId: safe.id, safe: { fundId: a.fundId } },
+    include: { signatures: { select: { userId: true } } },
+  });
+  if (!tx) throw new SafeError("not_found", "Transaction not found");
+  if (tx.status !== "PENDING" && tx.status !== "FAILED") {
+    throw new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
+  }
+  const isSafeOwner = await requireActingOwner(a.fundId, a.userId, safe.owners).then(
+    () => true,
+    () => false,
+  );
+  const right = withdrawRight({
+    userId: a.userId,
+    proposerId: tx.proposedById,
+    isSafeOwner,
+    isFundOwner: a.isFundOwner,
+    signerUserIds: tx.signatures.map((s) => s.userId ?? null),
+  });
+  if (!right) {
+    throw new SafeError(
+      "not_owner",
+      "Only the proposer, an owner of the Safe, or a fund owner before anyone else signed can withdraw it",
+    );
+  }
+  return { safe, tx, right };
+}
+
+/**
+ * Delete an open proposal. Who may: withdraw-rule.ts (the caller asks for
+ * step-up first when the rule says so).
+ */
 export async function withdrawProposal(a: {
   fundId: string;
   safeId: string;
@@ -1491,18 +1574,7 @@ export async function withdrawProposal(a: {
   userId: string;
   isFundOwner: boolean;
 }): Promise<{ mirrored: boolean }> {
-  const safe = await loadActiveSafe(a.fundId, a.safeId);
-  const tx = await prisma.fundSafeTransaction.findFirst({
-    where: { id: a.transactionId, safeId: safe.id, safe: { fundId: a.fundId } },
-    select: { id: true, status: true, proposedById: true, kind: true, conversionId: true },
-  });
-  if (!tx) throw new SafeError("not_found", "Transaction not found");
-  if (tx.status !== "PENDING" && tx.status !== "FAILED") {
-    throw new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
-  }
-  if (tx.proposedById !== a.userId && !a.isFundOwner) {
-    throw new SafeError("not_owner", "Only the proposer or a fund owner can withdraw it");
-  }
+  const { safe, tx } = await loadWithdrawable(a);
   const res = await prisma.fundSafeTransaction.deleteMany({
     where: {
       id: tx.id,
@@ -1542,6 +1614,7 @@ async function loadSignableTx(fundId: string, transactionId: string) {
   if (tx.safe.status !== "ACTIVE" || tx.safe.archivedAt) {
     throw new SafeError("invalid_state", "Safe is not active");
   }
+  requireSafeAddressNotDiffering(tx.safe);
   return tx;
 }
 
@@ -1556,7 +1629,30 @@ async function checkedSafeTx(fundId: string, tx: SignableTx) {
   const ctx = await contextFor(fundId, tx.safe.chainId, tx.kind, tx.conversionId);
   const check = checkFields(tx.safe.chainId, safeAddress, tx, ctx);
   if (!check.ok) throw mismatchError(check.reason);
+  // A mismatch recorded by an earlier check no longer holds.
+  if (tx.errorMessage?.startsWith(MISMATCH_ERROR_PREFIX)) await clearStoredMismatch(fundId, tx.id);
   return { safeAddress, safeTx };
+}
+
+/**
+ * Drop a recorded `tx_mismatch:` once a later check of the same row passes
+ * (e.g. a token that was missing from the context is back). Only that prefix
+ * is cleared, and only on a PENDING row. Never throws.
+ */
+export async function clearStoredMismatch(fundId: string, transactionId: string): Promise<void> {
+  try {
+    await prisma.fundSafeTransaction.updateMany({
+      where: {
+        id: transactionId,
+        safe: { fundId },
+        status: "PENDING",
+        errorMessage: { startsWith: MISMATCH_ERROR_PREFIX },
+      },
+      data: { errorMessage: null },
+    });
+  } catch (err) {
+    console.warn("[safe] could not clear a recorded mismatch", transactionId, errorMessageOf(err));
+  }
 }
 
 /**
@@ -1806,6 +1902,8 @@ export async function tryExecute(a: {
   // guard, another singleton — review S6) is shown, never driven: the
   // relayer stops executing until sync sees it clean again.
   if (safe.configWarning) return { executed: false, txHash: null, reason: "config" };
+  // A Safe whose address is not the one its setup gives is never driven.
+  if (proveSafeAddress(safe) === "differs") return { executed: false, txHash: null, reason: "config" };
 
   const claim = await prisma.fundSafeTransaction.updateMany({
     where: { id: tx.id, safe: { fundId: a.fundId }, status: "PENDING" },
@@ -1828,6 +1926,7 @@ export async function tryExecute(a: {
   if (!row || row.status !== "EXECUTING") return { executed: false, txHash: null, reason: "not_pending" };
 
   let ctx: TxContext;
+  let check: TxCheck;
   try {
     assertAllowedOperation(safe.chainId, row);
   } catch (e) {
@@ -1843,12 +1942,12 @@ export async function tryExecute(a: {
       return { executed: false, txHash: null, reason: "config" };
     }
     ctx = await contextFor(a.fundId, safe.chainId, row.kind, row.conversionId);
+    check = checkFields(safe.chainId, safeAddress, row, ctx);
   } catch (e) {
     console.warn("[safe] pre-send checks unavailable", tx.id, errorMessageOf(e));
     await release(`${UNAVAILABLE_ERROR_PREFIX} ${errorMessageOf(e)}`);
     return { executed: false, txHash: null, reason: "unavailable" };
   }
-  const check = checkFields(safe.chainId, safeAddress, row, ctx);
   if (!check.ok) {
     console.warn("[safe] transaction does not match its proposal, not executed", tx.id, check.reason);
     await release(`${MISMATCH_ERROR_PREFIX} ${check.reason}`);

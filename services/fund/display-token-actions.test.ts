@@ -12,6 +12,8 @@ vi.mock("next-intl/server", () => ({
 }));
 const { requireFundRole } = vi.hoisted(() => ({ requireFundRole: vi.fn() }));
 vi.mock("@/services/auth/dal", () => ({ requireFundRole }));
+const step = vi.hoisted(() => ({ stepUpRequired: vi.fn() }));
+vi.mock("@/services/auth/step-up", () => step);
 const db = vi.hoisted(() => ({
   findMany: vi.fn(),
   create: vi.fn(),
@@ -35,6 +37,7 @@ const K = "fund.settings.token.customTokens.errors.";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  step.stepUpRequired.mockResolvedValue(null);
   requireFundRole.mockResolvedValue({
     fund: { id: "fund-1", tokenChainId: 100, tokenAddress: FUND_TOKEN },
   });
@@ -96,6 +99,33 @@ describe("addDisplayTokenAction", () => {
     expect(await addDisplayTokenAction({ address: "0x1234" })).toEqual({
       error: `${K}addressInvalid`,
     });
+  });
+});
+
+describe("display token step-up", () => {
+  const reauth = { error: "auth.errors.reauthRequired", code: "reauth_required" };
+
+  it("adding asks for a recent sign-in after the checks, before writing", async () => {
+    step.stepUpRequired.mockResolvedValue(reauth);
+    expect(await addDisplayTokenAction({ address: USDCE })).toEqual(reauth);
+    expect(meta.readErc20Metadata).toHaveBeenCalled();
+    expect(db.create).not.toHaveBeenCalled();
+    // A refused input never gets as far as the step-up.
+    step.stepUpRequired.mockClear();
+    await addDisplayTokenAction({ address: FUND_TOKEN });
+    expect(step.stepUpRequired).not.toHaveBeenCalled();
+  });
+
+  it("removing asks for a recent sign-in before deleting", async () => {
+    step.stepUpRequired.mockResolvedValue(reauth);
+    expect(await removeDisplayTokenAction({ id: "dt-1" })).toEqual(reauth);
+    expect(db.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a token with more than 36 decimals with a clear message", async () => {
+    meta.readErc20Metadata.mockRejectedValue(new Erc20MetadataError("too_many_decimals", "decimals() is 200"));
+    expect(await addDisplayTokenAction({ address: USDCE })).toEqual({ error: `${K}tooManyDecimals` });
+    expect(db.create).not.toHaveBeenCalled();
   });
 });
 

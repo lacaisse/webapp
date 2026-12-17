@@ -38,6 +38,7 @@ import {
   signTransaction,
   unarchiveSafe,
   withdrawProposal,
+  withdrawRightFor,
 } from "./proposals";
 import {
   CreateSafeSchema,
@@ -51,6 +52,7 @@ import {
   type ProposeTransferInput,
 } from "./schemas";
 import { syncSafe } from "./sync";
+import { withdrawNeedsStepUp } from "./withdraw-rule";
 import { loadSafeTransfers } from "./transfers";
 
 // Thin, ADMIN-gated wrappers over the fund-parameterised core in
@@ -183,8 +185,9 @@ export async function unarchiveSafeAction(input: { safeId: string }): Promise<Sa
   }
 }
 
-// Withdrawing deletes a proposal nobody executed (only the proposer or a fund
-// OWNER may); it moves no money and grants nothing, so no step-up.
+// Withdrawing deletes a proposal nobody executed. The proposer may always;
+// an owner of the Safe, or a fund OWNER while nobody else signed, after a
+// recent sign-in (services/safe/withdraw-rule.ts).
 export async function withdrawProposalAction(input: {
   safeId: string;
   transactionId: string;
@@ -196,13 +199,18 @@ export async function withdrawProposalAction(input: {
   if (!parsed.success) return { error: t(parsed.error.issues[0].message as never) };
 
   try {
-    const res = await withdrawProposal({
+    const who = {
       fundId: fund.id,
       safeId: parsed.data.safeId,
       transactionId: parsed.data.transactionId,
       userId: user.id,
       isFundOwner: membership.role === "OWNER",
-    });
+    };
+    if (withdrawNeedsStepUp(await withdrawRightFor(who))) {
+      const stepUp = await requireStepUp(t);
+      if (stepUp) return stepUp;
+    }
+    const res = await withdrawProposal(who);
     revalidateSafe(parsed.data.safeId);
     return { ok: true, mirrored: res.mirrored };
   } catch (e) {

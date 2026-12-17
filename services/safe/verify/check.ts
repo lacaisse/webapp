@@ -233,6 +233,26 @@ function parseOrder(j: unknown): CowOrder | null {
   };
 }
 
+/**
+ * The CoW order among `orders` whose uid (hashed again here) is `uid`, for a
+ * Safe on a chain; null when none matches. For display: the check itself
+ * runs checkCowPair.
+ */
+export function matchedCowOrder(a: {
+  chainId: number;
+  safe: Address;
+  uid: string;
+  orders: readonly unknown[];
+}): CowOrder | null {
+  const cow = verifyChain(a.chainId)?.cow;
+  if (!cow || a.uid.length !== 2 + ORDER_UID_BYTES * 2) return null;
+  for (const j of a.orders) {
+    const o = parseOrder(j);
+    if (o && orderUid(a.chainId, cow.settlement, o, a.safe).toLowerCase() === a.uid.toLowerCase()) return o;
+  }
+  return null;
+}
+
 function conversionAmounts(c: Ctx): { from: bigint; minOut: bigint } | null {
   const from = c.summary.from as Record<string, unknown> | undefined;
   const to = c.summary.to as Record<string, unknown> | undefined;

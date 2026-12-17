@@ -417,7 +417,10 @@
         "pendingTitle": "Waiting for signatures",
         "pendingEmpty": "Nothing to sign right now.",
         "configWarningTitle": "Non-standard configuration",
-        "configWarningBody": "This is no longer a standard Safe 1.4.1: {drift}. A module can execute without signatures and a guard can block or filter transactions. La Caisse executes nothing until this is fixed in Safe'{Wallet}'."
+        "configWarningBody": "This is no longer a standard Safe 1.4.1: {drift}. A module can execute without signatures and a guard can block or filter transactions. La Caisse executes nothing until this is fixed in Safe'{Wallet}'.",
+        "addressDiffersTitle": "This address does not match the Safe that was created",
+        "addressDiffersBody": "The address stored for this Safe is not the one its owners and threshold at creation give. Do not deposit to it. Proposing, signing and executing are blocked. Check the Safe in Safe'{Wallet}' and contact the La Caisse team.",
+        "addressUnproven": "La Caisse could not confirm this address: compare it in Safe'{Wallet}' before depositing."
       },
       "tabs": {
         "transactions": "Transactions",
@@ -805,7 +808,9 @@
         "rate_limited": "Limit reached. Try again later (new Safes are limited per day).",
         "holderRequired": "Enter who holds this key.",
         "holderNameTooLong": "The name is too long (80 characters max).",
-        "acknowledgeRequired": "Confirm that you checked the address with the person who holds it."
+        "acknowledgeRequired": "Confirm that you checked the address with the person who holds it.",
+        "address_mismatch": "This Safe's address does not match the Safe that was created. Nothing can be proposed, signed or executed on it.",
+        "owner_key_changed": "A team member's signing key changed since you reviewed it. Review the owners again."
       },
       "archived": {
         "title": "Archived Safes",
@@ -946,7 +951,12 @@
           "to": "To",
           "value": "Value (wei)",
           "data": "Data",
-          "operation": "Operation"
+          "operation": "Operation",
+          "sold": "Sells",
+          "minReceived": "Receives at least",
+          "orderReceiver": "Paid to",
+          "expires": "Valid until",
+          "orderDetails": "Order"
         },
         "mismatchTitle": "This transaction does not match its proposal",
         "mismatchBody": "Its raw fields do something other than what the proposal says ({reason}). Nobody can sign it and it will not run. Reject it or withdraw it.",
@@ -999,7 +1009,9 @@
           "hashExternal": "The hash of each transaction can also be compared in Safe'{Wallet}'.",
           "hashNoExternal": "This Safe's proposals are not published in Safe'{Wallet}'. To check a hash, enter the raw fields in any Safe hash tool.",
           "externalOnly": "Transactions created only in Safe'{Wallet}' do not appear here."
-        }
+        },
+        "thisSafe": "This Safe",
+        "orderUnknown": "La Caisse has no record of this order. Do not sign."
       }
     },
     "team": {
@@ -2807,7 +2819,8 @@
             "tooMany": "You can add at most {max} custom tokens.",
             "notFound": "This token is no longer in the list.",
             "addressChecksum": "The address has a wrong capital letter (checksum). Check it, or paste it in lowercase.",
-            "symbolCollides": "The symbol \"{symbol}\" is already the fund token's or a built-in token's; it would be confusing."
+            "symbolCollides": "The symbol \"{symbol}\" is already the fund token's or a built-in token's; it would be confusing.",
+            "tooManyDecimals": "This token uses more than {max} decimals. La Caisse cannot check its amounts, so it cannot be added."
           }
         }
       },
