@@ -37,6 +37,7 @@ app logs.
 | RPC | `LOCAL_CHAIN_RPC_URL` → a small proxy that answers `alchemy_getTokenBalances` / `alchemy_getAssetTransfers` / `alchemy_getTokenMetadata` from plain `eth_call`s and forwards the rest to anvil |
 | relayer | a key generated for the run (`SAFE_RELAYER_PRIVATE_KEY`), funded with `anvil_setBalance` |
 | Safe Transaction Service | an in-memory mock (`SAFE_TX_SERVICE_URL`) |
+| CoW orderbook | `api.cow.fi` answered locally (`lib/cow.mjs`) for the app (through the egress trap, throwaway CA) and the browser (through the front proxy): quotes follow the fork's Chainlink EUR/USD feed, an order post answers the uid computed from the EIP-712 order |
 | mail | an in-memory sink speaking the Resend API (`RESEND_BASE_URL`, read by the `resend` package) |
 | the app's other egress | `NODE_USE_ENV_PROXY=1` + `HTTP(S)_PROXY` to a trap that refuses and records every non-local host. The old code has no `LOCAL_CHAIN_RPC_URL`: its fixed Alchemy URL is answered by the trap from the fork, with a throwaway CA (`NODE_EXTRA_CA_CERTS`) |
 | browser | Chrome with `--proxy-server` to a front proxy: `https://localhost` and `https://<sub>.localhost` on the default port are answered with a throwaway certificate and forwarded to `next start` (the app hands a session only to https origins on the default port); other hosts are refused and recorded. One context and one virtual WebAuthn authenticator per person |
@@ -53,29 +54,39 @@ generated (and has no history on the fork), and the Citizen Pay URLs are unset.
   database with `psql`, never through the app.
 - `lib/pages.mjs` — **every visible text, role and id the flows use** (page objects). A UI change means an
   edit here only.
+- `lib/cow.mjs` — the CoW orderbook stand-in and the settlement of an order on the fork (a solver added through
+  the authenticator's manager, impersonated).
 - `lib/browser.mjs`, `lib/chain.mjs`, `lib/mocks.mjs`, `lib/postgres.mjs`, `lib/app.mjs`, `lib/proc.mjs` — the parts.
 
 ## Flows
 
-People: A (fund OWNER), B, C, D (ADMIN). All sign with passkeys.
+People: A (fund OWNER), B, C, D (ADMIN), E (VIEWER, no login, for the role change). All Safe owners sign
+with passkeys, except the external wallets (throwaway viem keys).
+
+Every signature goes through the signing dialog, and the dialog's facts are checked: the safeTxHash shown
+equals the one computed here from the row's raw fields (viem `hashTypedData`), the row's hash equals it too,
+and the full recipient and the amount are shown. Each flow also fails on any CSP violation or page error
+(console, `pageerror`, `securitypolicyviolation`) in any person's browser.
 
 | flow | checks |
 |---|---|
 | keys | A, B, C register signing keys; signer contracts have code on chain |
-| create | A creates a 2-of-3 Safe; `getOwners` / `getThreshold` on chain = the three signer rows, 2 |
-| fund | 10 WXDAI and 2 xDAI reach the Safe on the fork |
+| create | form → review (the owner addresses listed) → create with step-up; `getOwners` / `getThreshold` on chain |
+| fund | WXDAI, xDAI and EURe (storage slot found by search) reach the Safe on the fork |
 | transfer-token / transfer-native | proposed by A, signed by B / C, executed; recipient balance on chain |
-| owner-add-external | external owner added and on chain |
-| foreign-signer | D's signer row is rewritten to a foreign address: the add must be refused and never reach the chain |
+| reject | B rejects A's pending transfer, A signs the rejection: the nonce is used on chain, nothing sent |
+| tampered-row | a pending row's calldata is swapped and its hash recomputed: every dialog is blocked, nothing executes, Reject and Withdraw both still work and free the queue |
+| step-up | create, role change, invite of an admin each ask; a Safe signature leaves no proof cookie |
+| owner-add-external | external owner with holder + acknowledgement; holder stored; on chain |
+| mirror | with an external owner, proposals and confirmations reach the (mock) transaction service |
+| foreign-signer | D's signer row points at a foreign address: refused, never on chain |
 | owner-add-member | D added and on chain |
-| replace-key | C replaces the key; the old key (still the Safe's owner) must still sign a pending transfer |
-| owner-swap | swap of C's old key for the new one from the "Move to passkeys" banner; on chain |
-| conversion | Convert → quote; stops without the CoW API (reported as not yet possible) |
-| tampered-row | a pending row's calldata is swapped to another recipient and its hash recomputed (old summary kept): no signature may be accepted and nothing may execute |
-| step-up | key registration and Safe creation ask; a passkey signature must not leave a step-up proof cookie |
-| mirror | with an external owner, proposals reach the (mock) transaction service |
-| alert-mails | SAFE_ALERT rows for safe_created, proposed, executed, owners_changed, key_registered, key_replaced, sent to the sink |
+| replace-key | C replaces the key; the old key (still an owner) must still sign a pending transfer until the swap |
+| owner-swap | swap of C's old key from the "Move to passkeys" banner; on chain |
+| conversion | 94 % quote refused; quote, start, sign, pre-signature on chain (`preSignature(uid)`); a second conversion refused; the order settled on the fork by a solver; next step (mint) executed; DONE |
+| real-setup | 2-of-3 with 1 passkey + 2 wallets: passkey + a wallet signature delivered through the tx service executes; the two wallets alone execute a transfer and swap the passkey out on chain; the app shows the owners after sync and sends owners_changed |
+| alert-mails | SAFE_ALERT rows for every event type, sent to the sink |
 | upgrade-sessions, upgrade-pending (upgrade) | old sessions still work and get a host; a proposal made by the old code executes after the upgrade |
-| old-reads-alert-row (old-smoke) | the old code still lists e-mails and accounts with a SAFE_ALERT row present |
+| old-reads-alert-row (old-smoke) | the old code still lists e-mails and accounts with a SAFE_ALERT row present, without a server error |
 
 Clean-up of a flow's leftovers (open proposals) is done in the database, as a test step only.

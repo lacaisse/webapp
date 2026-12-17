@@ -11,7 +11,15 @@
 // Exit code: 0 = every flow passed or is not possible yet, 1 = a flow failed,
 // 2 = the harness itself could not run.
 
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+
+const statSafe = (f) => {
+  try {
+    return statSync(f).size;
+  } catch {
+    return 0;
+  }
+};
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
@@ -21,6 +29,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { assertNoEnvFiles, buildApp, codeAt, migrate, prismaGenerate, seed, startApp } from "./lib/app.mjs";
 import { launchChrome, newPerson } from "./lib/browser.mjs";
 import { chainReads, FORK_URL_DEFAULT, rpc, startAnvil, startRpcProxy } from "./lib/chain.mjs";
+import { startCowApi } from "./lib/cow.mjs";
 import { makeCerts, startEgressTrap, startFrontProxy, startMailSink, startTxService } from "./lib/mocks.mjs";
 import { Ui } from "./lib/pages.mjs";
 import { startPostgres } from "./lib/postgres.mjs";
@@ -32,6 +41,7 @@ const ROOT = "/tmp/lc-e2e";
 const BREAD = "0xa555d5344f6FB6c65da19e403Cb4c1eC4a1a5Ee3";
 const FUND_DOMAIN = "alpha.lacaisse.eu";
 const FUND_HOST = "alpha.localhost";
+const COW_HOST = "api.cow.fi";
 
 function parseArgs(argv) {
   const a = { mode: "new", only: null, headed: false, skipBuild: false, oldCommit: "e41b53c", forkUrl: FORK_URL_DEFAULT, forkBlock: null, keep: false };
@@ -122,6 +132,8 @@ async function runFlows(ctx, flows, results, only) {
     if (only && !only.includes(f.id)) continue;
     const t = Date.now();
     log(`▶ ${f.id}: ${f.title}`);
+    for (const ui of Object.values(ctx.ui)) ui.p.issues.splice(0);
+    const logStart = ctx.appLog ? statSafe(ctx.appLog) : 0;
     let status;
     let note;
     try {
@@ -142,6 +154,17 @@ async function runFlows(ctx, flows, results, only) {
         const errs = Object.entries(ctx.ui).flatMap(([who, ui]) => ui.p.errors.splice(0).map((x) => `${who}: ${x}`));
         if (errs.length) note += ` browser errors: ${errs.slice(0, 3).join("; ")}`;
       }
+    }
+    // No CSP violation and no uncaught page error in any flow.
+    const issues = Object.entries(ctx.ui).flatMap(([who, ui]) => ui.p.issues.splice(0).map((x) => `${who}: ${x}`));
+    if (issues.length) {
+      if (status !== "fail") note = `${issues.length} CSP violation(s) / page error(s): ${issues.slice(0, 3).join(" | ")} — flow itself: ${status}: ${note}`;
+      else note += ` | also ${issues.length} CSP/page error(s): ${issues.slice(0, 2).join(" | ")}`;
+      status = "fail";
+    }
+    if (status === "fail" && ctx.appLog) {
+      const lines = readFileSync(ctx.appLog, "utf8").slice(logStart).split("\n").filter((l) => /error|fail|refus|mismatch|warn/i.test(l));
+      if (lines.length) note += ` | server log: ${lines.slice(0, 3).map((l) => l.slice(0, 240)).join(" / ")}`;
     }
     const secs = Math.round((Date.now() - t) / 1000);
     results.push({ phase: ctx.phase, id: f.id, title: f.title, status, note, secs });
@@ -179,8 +202,9 @@ async function main() {
   const tx = await startTxService();
   const mail = await startMailSink();
   const alchemyHost = "gnosis-mainnet.g.alchemy.com";
-  const certs = makeCerts(runDir, [alchemyHost]);
-  const trap = await startEgressTrap({ intercept: { [alchemyHost]: proxy.url }, certs });
+  const cow = await startCowApi(anvil.url);
+  const certs = makeCerts(runDir, [alchemyHost, COW_HOST]);
+  const trap = await startEgressTrap({ intercept: { [alchemyHost]: proxy.url, [COW_HOST]: cow.url }, certs });
   const relayerKey = generatePrivateKey();
   const relayer = privateKeyToAccount(relayerKey).address;
 
@@ -227,6 +251,8 @@ async function main() {
     B: { email: "operator.alpha@example.org", name: "Test Operator alpha", role: "ADMIN" },
     C: { email: "e2e.c.alpha@example.org", name: "E2E Person C", role: "ADMIN" },
     D: { email: "e2e.d.alpha@example.org", name: "E2E Person D", role: "ADMIN" },
+    // E never signs in: the role-change step-up flow changes E's role.
+    E: { email: "e2e.e.alpha@example.org", name: "E2E Person E", role: "VIEWER", noLogin: true },
   };
 
   // Schema + seed: from the old code in `upgrade`, else from the new code.
@@ -237,9 +263,10 @@ async function main() {
 
   const appTarget = { port: 0 };
   const front = await startFrontProxy({
-    certs: makeCerts(runDir, ["localhost", "auth.localhost", FUND_HOST]),
+    certs: makeCerts(runDir, ["localhost", "auth.localhost", FUND_HOST, COW_HOST]),
     target: () => appTarget,
     attempts: trap.attempts,
+    extra: { [COW_HOST]: cow.url },
   });
   const browser = await launchChrome({ headed: args.headed, proxyUrl: front.url });
   onCleanup("chrome", () => browser.close());
@@ -252,7 +279,7 @@ async function main() {
     fundId,
     sql: pg.psql,
     chain: { url: anvil.url, cast: anvil.cast, read: chainReads(anvil.cast) },
-    mocks: { tx, mail },
+    mocks: { tx, mail, cow },
     state: { stepUps: [] },
     ui: {},
   };
@@ -264,8 +291,14 @@ async function main() {
       auth: (p) => `https://auth.localhost${p}`,
     };
     for (const [who, p] of Object.entries(people)) {
+      if (p.noLogin) continue;
       if (!ctx.ui[who]) {
-        const person = await newPerson(browser, { email: p.email, hosts: [FUND_HOST, "auth.localhost", "localhost"], egress: trap.attempts });
+        const person = await newPerson(browser, {
+          email: p.email,
+          hosts: [FUND_HOST, "auth.localhost", "localhost"],
+          egress: trap.attempts,
+          allowHosts: [COW_HOST],
+        });
         ctx.ui[who] = new Ui(person, urls, password);
         await ctx.ui[who].login();
       } else {
@@ -276,16 +309,19 @@ async function main() {
 
   if (args.mode === "new") {
     const app = await startApp("app-new", newCode, appEnv, runDir);
+    ctx.appLog = app.logFile;
     await login(app.port);
     await runFlows(ctx, FLOWS, results, args.only);
   } else if (args.mode === "old-smoke") {
     const app = await startApp("app-old", oldCode.dir, appEnv, runDir);
+    ctx.appLog = app.logFile;
     ctx.phase = "old-on-new-schema";
     await login(app.port);
     await runFlows(ctx, [...FLOWS.filter((f) => OLD_SMOKE.includes(f.id)), ...OLD_SMOKE_FLOWS], results, args.only);
   } else {
     // upgrade: old code fills the database, then the new code takes over on the same port.
     const old = await startApp("app-old", oldCode.dir, appEnv, runDir);
+    ctx.appLog = old.logFile;
     ctx.phase = "old";
     await login(old.port);
     await runFlows(ctx, [...FLOWS.filter((f) => PRE_UPGRADE.includes(f.id)), ...UPGRADE_FLOWS], results, null);
@@ -294,6 +330,7 @@ async function main() {
     log("migrated to the new schema");
     const app = await startApp("app-new", newCode, appEnv, runDir);
     appTarget.port = app.port;
+    ctx.appLog = app.logFile;
     ctx.phase = "upgraded";
     await runFlows(ctx, [...POST_UPGRADE, ...FLOWS], results, args.only);
   }

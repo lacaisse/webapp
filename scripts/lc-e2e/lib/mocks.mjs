@@ -36,6 +36,9 @@ async function readJson(req) {
   }
 }
 
+// The owner of a standalone contract signature: r (first word) holds the address.
+const ownerOf = (sig) => (typeof sig === "string" && sig.length >= 66 ? `0x${sig.slice(26, 66)}` : null);
+
 const send = (res, status, json) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(json));
 
 export async function startTxService() {
@@ -67,7 +70,7 @@ export async function startTxService() {
           confirmationsRequired: null,
           proposer: body.sender,
           confirmations: body.signature
-            ? [{ owner: body.sender, signature: body.signature, signatureType: "EOA", submissionDate: new Date().toISOString() }]
+            ? [{ owner: body.sender, signature: body.signature, signatureType: "CONTRACT_SIGNATURE", submissionDate: new Date().toISOString() }]
             : [],
         });
         return send(res, 201, {});
@@ -78,7 +81,7 @@ export async function startTxService() {
     if ((m = u.pathname.match(/^\/api\/v1\/multisig-transactions\/(0x[0-9a-fA-F]{64})\/confirmations\/?$/)) && req.method === "POST") {
       const tx = txs.get(m[1]);
       if (!tx) return send(res, 404, { detail: "Not found." });
-      tx.confirmations.push({ owner: null, signature: body.signature, signatureType: "CONTRACT_SIGNATURE", submissionDate: new Date().toISOString() });
+      tx.confirmations.push({ owner: ownerOf(body.signature), signature: body.signature, signatureType: "CONTRACT_SIGNATURE", submissionDate: new Date().toISOString() });
       return send(res, 201, {});
     }
     if ((m = u.pathname.match(/^\/api\/v2\/multisig-transactions\/(0x[0-9a-fA-F]{64})\/?$/))) {
@@ -87,7 +90,13 @@ export async function startTxService() {
     }
     return send(res, 404, { detail: "Not found." });
   });
-  return { url: `${url}/api`, txs, calls };
+  /** A confirmation as Safe{Wallet} would post it for an EOA owner. */
+  const addConfirmation = (safeTxHash, owner, signature) => {
+    const tx = txs.get(safeTxHash);
+    if (!tx) throw new Error(`tx service has no ${safeTxHash}`);
+    tx.confirmations.push({ owner, signature, signatureType: "EOA", submissionDate: new Date().toISOString() });
+  };
+  return { url: `${url}/api`, txs, calls, addConfirmation };
 }
 
 export async function startMailSink() {
@@ -143,16 +152,15 @@ export function makeCerts(parent, hosts) {
 export async function startEgressTrap({ intercept = {}, certs = null } = {}) {
   const attempts = new Map();
   const note = (host) => attempts.set(host, (attempts.get(host) ?? 0) + 1);
-  const forwarder = createHttpsServer(certs ? { key: certs.key, cert: certs.cert } : {}, async (req, res) => {
-    const target = intercept[String(req.headers.host ?? "").split(":")[0]];
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    try {
-      const r = await fetch(target, { method: "POST", headers: { "content-type": "application/json" }, body });
-      res.writeHead(r.status, { "content-type": "application/json" }).end(await r.text());
-    } catch (e) {
-      res.writeHead(502).end(String(e));
-    }
+  const forwarder = createHttpsServer(certs ? { key: certs.key, cert: certs.cert } : {}, (req, res) => {
+    const base = new URL(intercept[String(req.headers.host ?? "").split(":")[0]]);
+    // The local servers answer on any path (the RPC proxy) or on the real API paths (the CoW fake).
+    const up = httpRequest({ host: base.hostname, port: Number(base.port), method: req.method, path: req.url, headers: req.headers }, (r) => {
+      res.writeHead(r.statusCode, r.rawHeaders);
+      r.pipe(res);
+    });
+    up.on("error", (e) => res.writeHead(502).end(String(e)));
+    req.pipe(up);
   });
   const { server, url } = await listen("egress trap", (req, res) => {
     try {
@@ -165,7 +173,7 @@ export async function startEgressTrap({ intercept = {}, certs = null } = {}) {
   server.on("connect", (req, socket) => {
     const host = String(req.url).split(":")[0];
     if (certs && intercept[host]) {
-      note(`${req.url} (answered by the fork)`);
+      note(`${req.url} (answered locally)`);
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       socket.on("error", () => {});
       forwarder.emit("connection", socket);
@@ -184,11 +192,14 @@ export async function startEgressTrap({ intercept = {}, certs = null } = {}) {
  * has (https, no port: the app refuses to hand a session to anything else).
  * Every other host is refused and recorded in `attempts`.
  */
-export async function startFrontProxy({ certs, target, attempts }) {
-  const isOurs = (host) => /^([a-z0-9-]+\.)?localhost$/.test(host);
+export async function startFrontProxy({ certs, target, attempts, extra = {} }) {
+  // `extra`: other https hosts answered locally (host → local http base URL), e.g. the CoW API fake.
+  const isOurs = (host) => /^([a-z0-9-]+\.)?localhost$/.test(host) || Boolean(extra[host]);
   const forward = (req, res) => {
+    const host = String(req.headers.host ?? "").split(":")[0];
+    const port = extra[host] ? Number(new URL(extra[host]).port) : target().port;
     const up = httpRequest(
-      { host: "127.0.0.1", port: target().port, method: req.method, path: req.url, headers: req.headers },
+      { host: "127.0.0.1", port, method: req.method, path: req.url, headers: req.headers },
       (r) => {
         res.writeHead(r.statusCode, r.rawHeaders);
         r.pipe(res);

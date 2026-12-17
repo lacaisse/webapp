@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
-import { decodeFunctionResult, encodeFunctionData, erc20Abi, getAddress, hashTypedData, zeroAddress } from "viem";
+import { decodeFunctionResult, encodeAbiParameters, encodeFunctionData, erc20Abi, getAddress, hashTypedData, keccak256, zeroAddress } from "viem";
 
 import { freePort, log, onCleanup, run, start, waitFor } from "./proc.mjs";
 
@@ -22,14 +22,25 @@ export function findFoundry() {
 }
 
 export async function rpc(url, method, params = []) {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-  });
-  const json = await res.json();
-  if (json.error) throw new Error(`${method}: ${json.error.message ?? JSON.stringify(json.error)}`);
-  return json.result;
+  // The fork reads state it has not cached from the public upstream, which
+  // now and then answers 502/503/429: retry those, nothing else.
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    const json = await res.json();
+    if (json.error) {
+      const msg = json.error.message ?? JSON.stringify(json.error);
+      if (attempt < 5 && /HTTP error (5\d\d|429)|timed out|connection (reset|closed)/i.test(msg)) {
+        await new Promise((r) => setTimeout(r, 1000 * attempt));
+        continue;
+      }
+      throw new Error(`${method}: ${msg}`);
+    }
+    return json.result;
+  }
 }
 
 export async function startAnvil(runDir, { forkUrl, forkBlock }) {
@@ -169,4 +180,25 @@ export function chainReads(cast) {
     tokenBalance: (token, addr) => num(cast("call", token, "balanceOf(address)(uint256)", addr)),
     code: (addr) => cast("code", addr),
   };
+}
+
+/**
+ * Give `holder` `amount` of an ERC-20 on the fork by writing its balance
+ * slot: tries the plain mapping slots 0..30 and the OpenZeppelin v5
+ * namespaced ERC20 storage, keeps the one balanceOf reflects.
+ */
+export async function dealErc20(url, token, holder, amount) {
+  const pad = (v) => `0x${BigInt(v).toString(16).padStart(64, "0")}`;
+  const value = pad(amount);
+  const ozBase = 0x52c63247e1f47db19d5ce0460030c497f067ca4cebf71ba98eeadabe20bace00n;
+  const candidates = [...Array.from({ length: 31 }, (_, i) => BigInt(i)), ozBase];
+  for (const slot of candidates) {
+    const key = keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [getAddress(holder), slot]));
+    const before = await rpc(url, "eth_getStorageAt", [token, key, "latest"]);
+    await rpc(url, "anvil_setStorageAt", [token, key, value]);
+    const bal = await erc20Read(url, token, "balanceOf", [getAddress(holder)]).catch(() => -1n);
+    if (bal === BigInt(amount)) return slot;
+    await rpc(url, "anvil_setStorageAt", [token, key, pad(before)]);
+  }
+  throw new Error(`could not find the balance slot of ${token}`);
 }

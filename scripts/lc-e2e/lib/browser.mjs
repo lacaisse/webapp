@@ -49,13 +49,16 @@ async function addAuthenticator(page) {
  * authenticator attached to it. `hosts` get the `locale=en` cookie.
  * Requests to any non-local origin are aborted and recorded.
  */
-export async function newPerson(browser, { email, hosts, egress }) {
+export async function newPerson(browser, { email, hosts, egress, allowHosts = [] }) {
   // The front proxy answers with a throwaway certificate.
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ignoreHTTPSErrors: true });
   await context.addCookies(hosts.map((domain) => ({ name: "locale", value: "en", domain, path: "/", secure: true })));
   // Nothing leaves the machine from the browser either (CoW API, fonts, …).
   await context.route(
-    (url) => !/^(localhost|127\.0\.0\.1|[a-z0-9.-]+\.localhost)$/.test(url.hostname) && /^(https?|wss?):$/.test(url.protocol),
+    (url) =>
+      !/^(localhost|127\.0\.0\.1|[a-z0-9.-]+\.localhost)$/.test(url.hostname) &&
+      !allowHosts.includes(url.hostname) &&
+      /^(https?|wss?):$/.test(url.protocol),
     (route) => {
       const host = new URL(route.request().url()).host;
       egress.set(`browser:${host}`, (egress.get(`browser:${host}`) ?? 0) + 1);
@@ -65,7 +68,20 @@ export async function newPerson(browser, { email, hosts, egress }) {
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e).slice(0, 300)));
+  // CSP violations and uncaught page errors fail the flow they happen in (see run.mjs).
+  const issues = [];
+  page.on("pageerror", (e) => issues.push(`page error at ${page.url()}: ${String(e).slice(0, 300)}`));
+  page.on("console", (m) => {
+    const t = m.text();
+    if (/Content Security Policy|Refused to (load|execute|connect|apply|frame|evaluate|create)/i.test(t)) {
+      issues.push(`CSP at ${page.url()}: ${t.slice(0, 300)}`);
+    }
+  });
+  await context.addInitScript(() => {
+    window.addEventListener("securitypolicyviolation", (e) => {
+      console.error(`Content Security Policy violation (event): ${e.disposition} ${e.effectiveDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}`);
+    });
+  });
   page.on("requestfailed", (r) => {
     const why = r.failure()?.errorText ?? "";
     if (!/ERR_ABORTED|BLOCKED_BY_CLIENT/i.test(why)) errors.push(`request failed: ${r.url().slice(0, 120)} ${why}`);
@@ -77,6 +93,7 @@ export async function newPerson(browser, { email, hosts, egress }) {
     context,
     page,
     errors,
+    issues,
     auth,
     credentials: async () => (await auth.cdp.send("WebAuthn.getCredentials", { authenticatorId: auth.authenticatorId })).credentials,
   };
