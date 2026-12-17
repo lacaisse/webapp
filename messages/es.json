@@ -399,6 +399,8 @@
         "addressDiffersTitle": "Esta dirección no corresponde a lo que La Caisse registró",
         "addressDiffersBody": "La dirección guardada para este Safe no corresponde a lo que La Caisse registró al crearlo o al confirmar su dirección. No deposites en ella. Proponer, firmar y ejecutar están bloqueados. Revisa el Safe en Safe'{Wallet}' y contacta con el equipo de La Caisse.",
         "addressUnproven": "La Caisse aún no ha confirmado esta dirección. No deposite nada hasta que un propietario la haya comparado con la dirección anotada al crear el Safe, o con la que otro propietario lee en su propio Safe'{Wallet}', abierto directamente y no desde el enlace de esta página.",
+        "addressConfirmGnosisFirst": "Confirme primero la dirección de esta cuenta en Gnosis; esta podrá confirmarse después.",
+        "addressOpenGnosis": "Abrir la cuenta en Gnosis",
         "addressUnprovenTitle": "Confirma la dirección de este Safe",
         "confirmAddress": {
           "open": "He comparado esta dirección",
@@ -815,10 +817,12 @@
           "config": "Esta cuenta tiene una configuración no estándar en Gnosis, así que no se puede activar en Celo. No se ha creado nada y no se ha movido dinero. Contacta con soporte.",
           "ownerChangeOpen": "Todavía hay un cambio de firmantes abierto en Gnosis. Termínalo o retíralo y después activa la cuenta en Celo.",
           "limit": "Se ha alcanzado el límite de cuentas en Celo o de intentos de activación. Contacta con soporte.",
-          "taken": "Alguien con las claves de los firmantes originales ya ha usado esta dirección en Celo, así que La Caisse no puede responder por ella. No envíes dinero allí. La cuenta en Gnosis no se ve afectada. Contacta con soporte."
+          "taken": "Alguien con las claves de los firmantes originales ya ha usado esta dirección en Celo, así que La Caisse no puede responder por ella. No envíes dinero allí. La cuenta en Gnosis no se ve afectada. Contacta con soporte.",
+          "unconfirmed": "Primero hay que confirmar la dirección de esta cuenta en Gnosis. Un propietario de la cuenta o del fondo la confirma una vez, en la página de Gnosis; después la activación en Celo puede seguir. No se ha movido dinero."
         },
         "missingOnCelo": "Este firmante no existe en Celo y no podrá aprobar allí.",
         "action": {
+          "confirmOnGnosis": "Confirmar la dirección en Gnosis",
           "activate": "Activar en Celo",
           "start": "Iniciar la activación",
           "approve": "Aprobar",
@@ -921,6 +925,7 @@
         "holderNameTooLong": "El nombre es demasiado largo (máx. 80 caracteres).",
         "acknowledgeRequired": "Confirma que has comprobado la dirección con quien la tiene.",
         "address_mismatch": "La dirección de este Safe no corresponde a lo que La Caisse registró. No se puede proponer, firmar ni ejecutar nada en él.",
+        "address_unconfirmed": "Primero hay que confirmar la dirección de la cuenta en Gnosis. Abre la cuenta en Gnosis, confirma su dirección y vuelve aquí.",
         "owner_key_changed": "La clave de firma de un miembro del equipo cambió desde que la revisaste. Revisa de nuevo los propietarios.",
         "config_drift": "La configuración de este Safe no es la esperada. No se puede confirmar su dirección."
       },

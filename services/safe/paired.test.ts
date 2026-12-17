@@ -437,6 +437,34 @@ describe("paired signer changes", () => {
     expect(rowsOf(G)).toHaveLength(0);
   });
 
+  it("an ACTIVE Celo row gets lc2's address check: a seal that does not match blocks proposing and signing (address_mismatch)", async () => {
+    vi.stubEnv("APP_CRED_KEY", "5e".repeat(32));
+    try {
+      seedPair();
+      const celo = db.fundSafe.find((x) => x.id === C)!;
+      const { sealSafeAddress } = await import("./address-seal");
+      // Gnosis's seal copied onto the Celo row: it covers another chain and id.
+      const gnosis = db.fundSafe.find((x) => x.id === G)!;
+      Object.assign(gnosis, { setupOwners: [], setupThreshold: null });
+      Object.assign(celo, { setupOwners: [], setupThreshold: null });
+      gnosis.addressSeal = sealSafeAddress({ ...(gnosis as unknown as Parameters<typeof sealSafeAddress>[0]), setupOwners: [], setupThreshold: null });
+      celo.addressSeal = gnosis.addressSeal;
+      await expect(change({ kind: "CHANGE_THRESHOLD", threshold: 3 })).rejects.toMatchObject({ code: "address_mismatch" });
+      expect(db.fundSafeTransaction).toHaveLength(0);
+
+      // Its own seal: the pair goes; then the seal is rewritten, and signing the Celo side stops.
+      celo.addressSeal = sealSafeAddress({ ...(celo as unknown as Parameters<typeof sealSafeAddress>[0]), setupOwners: [], setupThreshold: null });
+      await change({ kind: "CHANGE_THRESHOLD", threshold: 3 });
+      const c = rowsOf(C)[0];
+      celo.addressSeal = gnosis.addressSeal;
+      await expect(signTransaction({ fundId: FUND.id, transactionId: String(c.id), userId: "u-b" })).rejects.toMatchObject({
+        code: "address_mismatch",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("cross-fund ids are not found", async () => {
     seedPair();
     db.fundSafe.push(safeRow("foreign", 100, { fundId: "fund-2" }));

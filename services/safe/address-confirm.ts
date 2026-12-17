@@ -13,7 +13,7 @@ import { getAddress } from "viem";
 
 import { prisma } from "@/services/db/prisma";
 
-import { sealSafeAddress } from "./address-seal";
+import { safeAddressProof, sealSafeAddress } from "./address-seal";
 import { notifySafe } from "./alerts";
 import { requireSafeSteward } from "./proposals";
 import { describeSafeConfigDrift, readSafeConfig, readSafeState } from "./relayer";
@@ -35,6 +35,7 @@ async function loadUnsealed(a: Who) {
       setupOwners: true,
       setupThreshold: true,
       addressSeal: true,
+      primarySafeId: true,
     },
   });
   if (!safe) throw new SafeError("not_found", "Safe not found");
@@ -44,7 +45,34 @@ async function loadUnsealed(a: Who) {
   if (setupGivesAddress(safe) === "differs") {
     throw new SafeError("address_mismatch", "The Safe's address does not match its recorded setup");
   }
+  if (safe.primarySafeId) await requirePrimaryProven(a.fundId, safe.primarySafeId, safe.address);
   return safe;
+}
+
+/** A Celo row: its Gnosis Safe proven first, at the same address. */
+async function requirePrimaryProven(fundId: string, primarySafeId: string, address: string): Promise<void> {
+  const primary = await prisma.fundSafe.findFirst({
+    where: { id: primarySafeId, fundId, primarySafeId: null },
+    select: {
+      id: true,
+      fundId: true,
+      chainId: true,
+      address: true,
+      saltNonce: true,
+      setupOwners: true,
+      setupThreshold: true,
+      addressSeal: true,
+    },
+  });
+  if (!primary) throw new SafeError("not_found", "Safe not found");
+  const proof = safeAddressProof(primary);
+  if (proof === "differs") {
+    throw new SafeError("address_mismatch", "The Gnosis Safe's address does not match its seal or recorded setup");
+  }
+  if (proof !== "proven") throw new SafeError("address_unconfirmed", "Confirm the Gnosis Safe's address first");
+  if (primary.address.toLowerCase() !== address.toLowerCase()) {
+    throw new SafeError("address_mismatch", "The Celo Safe's address is not the Gnosis Safe's");
+  }
 }
 
 /** Address, owners and threshold read live from the chain, for the dialog. */

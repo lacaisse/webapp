@@ -91,6 +91,7 @@ const BLOCK_KEYS: Record<NonNullable<ActivationView["blockReason"]>, string> = {
   owner_change_open: "ownerChangeOpen",
   limit: "limit",
   taken: "taken",
+  unconfirmed: "unconfirmed",
 };
 
 // Error codes whose text only repeats what the phase already says.
@@ -373,6 +374,18 @@ export function CeloActivation({ view, hasPasskey }: { view: ActivationView; has
       </CardHeader>
       <CardContent className="space-y-4">
         {statusBlock}
+
+        {shown === "blocked" && view.blockReason === "unconfirmed" && (
+          // The confirmation is lc2's dialog, in the address notice of the Gnosis page.
+          <Link
+            href={`/accounts/safes/${safeId}#address-unproven`}
+            className={buttonVariants({ variant: "outline", size: "lg" })}
+            data-testid="celo-confirm-gnosis-first"
+          >
+            {t("action.confirmOnGnosis")}
+            <ArrowRight aria-hidden />
+          </Link>
+        )}
 
         <Alert role="note" className="border-warning bg-warning/10 *:[svg]:text-warning">
           <AlertTriangle aria-hidden />

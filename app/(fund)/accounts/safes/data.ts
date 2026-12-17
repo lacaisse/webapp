@@ -73,6 +73,28 @@ function proofOf(r: ProofRow): SafeAddressProof {
   return isDeployedAddress(r.address) ? safeAddressProof(r) : "unproven";
 }
 
+/**
+ * The address proof of one Safe of the fund (null when there is none). The
+ * Celo page reads its Gnosis Safe's with it: a Celo address is confirmed only
+ * after the Gnosis one (services/safe/address-confirm.ts).
+ */
+export const getAddressProof = cache(async (fundId: string, safeId: string): Promise<SafeAddressProof | null> => {
+  const row = await prisma.fundSafe.findFirst({
+    where: { id: safeId, fundId },
+    select: {
+      id: true,
+      fundId: true,
+      chainId: true,
+      address: true,
+      saltNonce: true,
+      setupOwners: true,
+      setupThreshold: true,
+      addressSeal: true,
+    },
+  });
+  return row ? proofOf(row) : null;
+});
+
 export type SafeListRow = {
   id: string;
   name: string;

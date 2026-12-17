@@ -737,6 +737,22 @@ describe("sync checks the Safe's address against its seal (R2-1)", () => {
     ]);
   });
 
+  it("a Celo row (lc3) is checked the same way, under its own chain id: Gnosis's seal there differs", async () => {
+    asCreated();
+    safeRow().addressSeal = seal();
+    const celo = {
+      ...safeRow(), id: "safe-celo", chainId: 42220, primarySafeId: SAFE_ID, status: "ACTIVE",
+      lastSyncedAt: null, setupOwners: [], setupThreshold: null, addressSeal: null as string | null,
+    };
+    db.fundSafe.push(celo);
+    await syncSafe({ fundId: FUND_ID, safeId: "safe-celo", force: true });
+    expect(addressMails()).toMatchObject([{ safeId: "safe-celo", topic: "address_unconfirmed" }]);
+    alerts.notifySafe.mockClear();
+    celo.addressSeal = safeRow().addressSeal as string;
+    await syncSafe({ fundId: FUND_ID, safeId: "safe-celo", force: true });
+    expect(addressMails()).toMatchObject([{ safeId: "safe-celo", warning: expect.stringContaining("address") }]);
+  });
+
   it("a wrong seal is reported like an address that differs", async () => {
     asCreated();
     safeRow().addressSeal = sealWith(Buffer.alloc(32, 1), { ...safeRow(), fundId: FUND_ID } as unknown as SealedSafe);

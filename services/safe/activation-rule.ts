@@ -145,6 +145,7 @@ export type ActivationView = {
     | "owner_change_open"
     | "limit"
     | "taken" // the founding signers already used the address on Celo: never trusted
+    | "unconfirmed" // the Gnosis Safe's address is not proven (no seal): confirm it there first
     | null;
   // What the viewer can do now.
   sign:

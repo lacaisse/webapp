@@ -62,6 +62,7 @@ import {
   getRelayerStatus,
   getSafe,
   getSafeBalance,
+  getAddressProof,
   getSafeRoute,
   getSafeTransfersFirstPage,
   getSigningPasskeyStatus,
@@ -265,6 +266,9 @@ async function SafeDetailView({
   const canConfirmAddress =
     membership.role === "OWNER" || safe.owners.some((o) => o.userId === user.id);
   const active = safe.status === "ACTIVE" && !addressDiffers;
+  // A Celo page: whether its Gnosis Safe's address is proven (confirmed first).
+  const primaryProof =
+    primary && safe.addressProof === "unproven" ? await getAddressProof(fund.id, primary.id) : null;
   // Token conversions (services/convert): the pairs this fund is offered
   // (both ends among its display tokens) and this Safe's conversions.
   const [pairs, conversions] = await Promise.all([
@@ -487,16 +491,24 @@ async function SafeDetailView({
         </Alert>
       )}
       {deployed && safe.status === "ACTIVE" && safe.addressProof === "unproven" && (
-        <Alert variant="warning" data-testid="address-unproven">
+        <Alert variant="warning" id="address-unproven" data-testid="address-unproven">
           <AlertTriangle className="size-4" />
           <AlertTitle>{t("detail.addressUnprovenTitle")}</AlertTitle>
           <AlertDescription>
             <p>{t("detail.addressUnproven")}</p>
-            {canConfirmAddress && (
+            {canConfirmAddress && primary && primaryProof !== "proven" ? (
+              // A Celo row: its Gnosis Safe is confirmed first (address-confirm.ts).
+              <p className="mt-2" data-testid="address-confirm-gnosis-first">
+                {t("detail.addressConfirmGnosisFirst")}{" "}
+                <Link href={`/accounts/safes/${primary.id}`} className="underline underline-offset-4">
+                  {t("detail.addressOpenGnosis")}
+                </Link>
+              </p>
+            ) : canConfirmAddress ? (
               <div className="mt-2">
                 <ConfirmAddressDialog safeId={safe.id} hasPasskey={hasPasskey} names={names} />
               </div>
-            )}
+            ) : null}
           </AlertDescription>
         </Alert>
       )}

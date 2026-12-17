@@ -421,6 +421,8 @@
         "addressDiffersTitle": "This address does not match what La Caisse recorded",
         "addressDiffersBody": "The address stored for this Safe does not match what La Caisse recorded when the Safe was created or its address confirmed. Do not deposit to it. Proposing, signing and executing are blocked. Check the Safe in Safe'{Wallet}' and contact the La Caisse team.",
         "addressUnproven": "La Caisse has not confirmed this address yet. Do not deposit until an owner has compared it with the address noted when the Safe was created, or with the one another owner reads out from their own Safe'{Wallet}', opened there directly and not through the link on this page.",
+        "addressConfirmGnosisFirst": "Confirm the address of this account on Gnosis first; this one can be confirmed after it.",
+        "addressOpenGnosis": "Open the account on Gnosis",
         "addressUnprovenTitle": "Confirm this Safe's address",
         "confirmAddress": {
           "open": "I compared this address",
@@ -837,10 +839,12 @@
           "config": "This account has a non-standard configuration on Gnosis, so it cannot be activated on Celo. Nothing was created and no money moved. Contact support.",
           "ownerChangeOpen": "A signer change is still open on Gnosis. Finish or withdraw it, then activate the account on Celo.",
           "limit": "The limit for Celo accounts or activation attempts has been reached. Contact support.",
-          "taken": "Someone with the original signers' keys has already used this address on Celo, so La Caisse cannot vouch for it. Do not send money there. The account on Gnosis is not affected. Contact support."
+          "taken": "Someone with the original signers' keys has already used this address on Celo, so La Caisse cannot vouch for it. Do not send money there. The account on Gnosis is not affected. Contact support.",
+          "unconfirmed": "The address of this account on Gnosis must be confirmed first. An owner of the account or a fund owner confirms it once, on the Gnosis page; then the activation on Celo can go on. No money moved."
         },
         "missingOnCelo": "This signer does not exist on Celo and will not be able to approve there.",
         "action": {
+          "confirmOnGnosis": "Confirm the address on Gnosis",
           "activate": "Activate on Celo",
           "start": "Start activation",
           "approve": "Approve",
@@ -943,6 +947,7 @@
         "holderNameTooLong": "The name is too long (80 characters max).",
         "acknowledgeRequired": "Confirm that you checked the address with the person who holds it.",
         "address_mismatch": "This Safe's address does not match what La Caisse recorded for it. Nothing can be proposed, signed or executed on it.",
+        "address_unconfirmed": "The Gnosis account's address must be confirmed first. Open the Gnosis account and confirm its address, then come back here.",
         "owner_key_changed": "A team member's signing key changed since you reviewed it. Review the owners again.",
         "config_drift": "This Safe's configuration is not the expected one. Its address cannot be confirmed."
       },

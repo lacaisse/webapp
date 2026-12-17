@@ -421,6 +421,8 @@
         "addressDiffersTitle": "Cette adresse ne correspond pas à ce que La Caisse a enregistré",
         "addressDiffersBody": "L'adresse enregistrée pour ce Safe ne correspond pas à ce que La Caisse a enregistré à sa création ou à la confirmation de son adresse. N'y déposez rien. Proposer, signer et exécuter sont bloqués. Vérifiez le Safe dans Safe'{Wallet}' et contactez l'équipe La Caisse.",
         "addressUnproven": "La Caisse n'a pas encore confirmé cette adresse. Ne déposez rien tant qu'un propriétaire ne l'a pas comparée avec l'adresse notée à la création du Safe, ou avec celle qu'un autre propriétaire lit dans son propre Safe'{Wallet}', ouvert directement et pas par le lien de cette page.",
+        "addressConfirmGnosisFirst": "Confirmez d'abord l'adresse de ce compte sur Gnosis ; celle-ci pourra l'être ensuite.",
+        "addressOpenGnosis": "Ouvrir le compte sur Gnosis",
         "addressUnprovenTitle": "Confirmez l'adresse de ce Safe",
         "confirmAddress": {
           "open": "J'ai comparé cette adresse",
@@ -837,10 +839,12 @@
           "config": "Ce compte a une configuration non standard sur Gnosis et ne peut donc pas être activé sur Celo. Rien n'a été créé et aucun argent n'a bougé. Contactez le support.",
           "ownerChangeOpen": "Un changement de signataires est encore ouvert sur Gnosis. Terminez-le ou retirez-le, puis activez le compte sur Celo.",
           "limit": "La limite de comptes sur Celo ou de tentatives d'activation est atteinte. Contactez le support.",
-          "taken": "Quelqu'un disposant des clés des signataires d'origine a déjà utilisé cette adresse sur Celo : La Caisse ne peut donc pas s'en porter garante. N'y envoyez pas d'argent. Le compte sur Gnosis n'est pas concerné. Contactez le support."
+          "taken": "Quelqu'un disposant des clés des signataires d'origine a déjà utilisé cette adresse sur Celo : La Caisse ne peut donc pas s'en porter garante. N'y envoyez pas d'argent. Le compte sur Gnosis n'est pas concerné. Contactez le support.",
+          "unconfirmed": "L'adresse de ce compte sur Gnosis doit d'abord être confirmée. Un propriétaire du compte ou un propriétaire de la caisse la confirme une fois, sur la page Gnosis ; l'activation sur Celo peut ensuite continuer. Aucun argent n'a bougé."
         },
         "missingOnCelo": "Ce signataire n'existe pas sur Celo et ne pourra pas y approuver.",
         "action": {
+          "confirmOnGnosis": "Confirmer l'adresse sur Gnosis",
           "activate": "Activer sur Celo",
           "start": "Lancer l'activation",
           "approve": "Approuver",
@@ -943,6 +947,7 @@
         "holderNameTooLong": "Le nom est trop long (80 caractères max.).",
         "acknowledgeRequired": "Confirmez que vous avez vérifié l'adresse avec la personne qui la détient.",
         "address_mismatch": "L'adresse de ce Safe ne correspond pas à ce que La Caisse a enregistré. Rien ne peut y être proposé, signé ou exécuté.",
+        "address_unconfirmed": "L'adresse du compte sur Gnosis doit d'abord être confirmée. Ouvrez le compte sur Gnosis, confirmez son adresse, puis revenez ici.",
         "owner_key_changed": "La clé de signature d'un membre de l'équipe a changé depuis votre vérification. Vérifiez à nouveau les propriétaires.",
         "config_drift": "La configuration de ce Safe n'est pas celle attendue. Son adresse ne peut pas être confirmée."
       },

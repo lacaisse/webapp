@@ -404,6 +404,8 @@
         "addressDiffersTitle": "Dit adres komt niet overeen met wat La Caisse vastlegde",
         "addressDiffersBody": "Het opgeslagen adres van deze Safe komt niet overeen met wat La Caisse vastlegde bij het aanmaken of bij de bevestiging van het adres. Stort er niets op. Voorstellen, ondertekenen en uitvoeren zijn geblokkeerd. Controleer de Safe in Safe'{Wallet}' en neem contact op met het La Caisse-team.",
         "addressUnproven": "La Caisse heeft dit adres nog niet bevestigd. Stort niets tot een eigenaar het heeft vergeleken met het adres dat bij het aanmaken van de Safe werd genoteerd, of met het adres dat een andere eigenaar voorleest uit zijn eigen Safe'{Wallet}', daar rechtstreeks geopend en niet via de link op deze pagina.",
+        "addressConfirmGnosisFirst": "Bevestig eerst het adres van deze rekening op Gnosis; dit adres kan daarna bevestigd worden.",
+        "addressOpenGnosis": "De rekening op Gnosis openen",
         "addressUnprovenTitle": "Bevestig het adres van deze Safe",
         "confirmAddress": {
           "open": "Ik heb dit adres vergeleken",
@@ -820,10 +822,12 @@
           "config": "Deze rekening heeft op Gnosis een niet-standaard configuratie en kan daarom niet op Celo worden geactiveerd. Er is niets aangemaakt en er is geen geld verplaatst. Neem contact op met support.",
           "ownerChangeOpen": "Er staat op Gnosis nog een wijziging van ondertekenaars open. Rond ze af of trek ze in en activeer daarna de rekening op Celo.",
           "limit": "De limiet voor rekeningen op Celo of activeringspogingen is bereikt. Neem contact op met support.",
-          "taken": "Iemand met de sleutels van de oorspronkelijke ondertekenaars heeft dit adres op Celo al gebruikt, dus La Caisse kan er niet voor instaan. Stuur er geen geld naartoe. De rekening op Gnosis blijft onaangetast. Neem contact op met support."
+          "taken": "Iemand met de sleutels van de oorspronkelijke ondertekenaars heeft dit adres op Celo al gebruikt, dus La Caisse kan er niet voor instaan. Stuur er geen geld naartoe. De rekening op Gnosis blijft onaangetast. Neem contact op met support.",
+          "unconfirmed": "Het adres van deze rekening op Gnosis moet eerst bevestigd worden. Een eigenaar van de rekening of van het fonds bevestigt het één keer, op de Gnosis-pagina; daarna kan de activering op Celo verder. Er is geen geld verplaatst."
         },
         "missingOnCelo": "Deze ondertekenaar bestaat niet op Celo en kan daar niet goedkeuren.",
         "action": {
+          "confirmOnGnosis": "Het adres op Gnosis bevestigen",
           "activate": "Activeren op Celo",
           "start": "Activering starten",
           "approve": "Goedkeuren",
@@ -926,6 +930,7 @@
         "holderNameTooLong": "De naam is te lang (max. 80 tekens).",
         "acknowledgeRequired": "Bevestig dat je het adres bij de beheerder hebt nagekeken.",
         "address_mismatch": "Het adres van deze Safe komt niet overeen met wat La Caisse vastlegde. Er kan niets op worden voorgesteld, ondertekend of uitgevoerd.",
+        "address_unconfirmed": "Het adres van de rekening op Gnosis moet eerst bevestigd worden. Open de rekening op Gnosis, bevestig het adres en kom dan hier terug.",
         "owner_key_changed": "De ondertekensleutel van een teamlid is gewijzigd sinds je die controleerde. Controleer de eigenaars opnieuw.",
         "config_drift": "De configuratie van deze Safe is niet de verwachte. Het adres kan niet worden bevestigd."
       },

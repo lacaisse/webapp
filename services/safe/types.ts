@@ -160,6 +160,7 @@ export type SafeErrorCode =
   | "signer_mismatch" // a passkey signer row does not match its derived address / pinned verifiers
   | "owner_key_changed" // a team member's active signing key is not the one the form showed
   | "address_mismatch" // the Safe's address differs from its seal or recorded setup (address-seal.ts)
+  | "address_unconfirmed" // Celo: the Gnosis Safe's address is not proven yet; confirm it on its page first
   | "config_drift" // the Safe's singleton / guard / modules / fallback handler are not canonical
   | "owner_refused" // the new owner is not allowed (e.g. a contract or the Safe itself)
   | "recipient_refused" // the recipient is not allowed (e.g. the Safe itself)

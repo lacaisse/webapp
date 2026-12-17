@@ -52,7 +52,7 @@ import {
   type PasskeySignerRow,
 } from "@/services/safe/passkey-signers";
 import { redactRpcKey } from "@/services/safe/redact";
-import { safeAddressProof } from "@/services/safe/address-seal";
+import { safeAddressProof, sealSafeAddress } from "@/services/safe/address-seal";
 import { safeAddressFor, setupGivesAddress, sortSafeOwners } from "@/services/safe/safe-address";
 import { findSafeSetup } from "@/services/safe/setup-search";
 import {
@@ -273,16 +273,38 @@ async function ownerChangeOpen(primaryId: string): Promise<boolean> {
 // ---------------------------------------------------------------------------
 
 /**
+ * The Gnosis Safe's address must be proven by lc2's own rule
+ * (address-seal.ts::safeAddressProof: the server's seal, written when La
+ * Caisse deployed it or an owner confirmed it, plus the recorded setup):
+ * a recorded setup alone proves nothing, someone who can write the database
+ * can write both. "differs": address_mismatch (blocked everywhere).
+ * "unproven": address_unconfirmed, confirmed once on the Gnosis page. Asked
+ * before starting, approving and sending; never before finishing a batch we
+ * sent ourselves and that is mined (our own broadcast is the proof).
+ */
+export function requireGnosisAddressProven(primary: Primary): void {
+  const proof = safeAddressProof({ ...primary, chainId: GNOSIS_CHAIN_ID });
+  if (proof === "differs") {
+    throw new SafeError("address_mismatch", "The Safe's address does not match the setup it was created with");
+  }
+  if (proof !== "proven") {
+    throw new SafeError("address_unconfirmed", "Confirm the Gnosis Safe's address first");
+  }
+}
+
+/**
  * The owners (ascending) and threshold the Gnosis Safe was created with:
- * lc2's recorded setup (FundSafe.setupOwners / setupThreshold), proven again
- * against the address on every call; else a search of its owner rows
- * (setup-search.ts), else the calldata of its deployment (a
- * direct createProxyWithNonce on our factory with our singleton). Every
- * source is accepted only if CREATE2 with the pinned proxy code gives the
- * Safe's address (safeAddressFor); a found setup is recorded for both tasks.
- * A recorded setup that gives another address is address_mismatch: the Safe
- * is blocked everywhere (safe-address.ts) and is never activated. Null when
- * nothing proves a setup.
+ * lc2's recorded setup (FundSafe.setupOwners / setupThreshold) when it gives
+ * the address back; else a search of its owner rows (setup-search.ts), else
+ * the calldata of its deployment (a direct createProxyWithNonce on our
+ * factory with our singleton). Every source is accepted only if CREATE2 with
+ * the pinned proxy code gives the Safe's address (safeAddressFor). This
+ * proves the setup, not that the address is ours: that is
+ * requireGnosisAddressProven. A found setup is recorded only on a row
+ * without a seal (the seal covers the setup: writing one under it would make
+ * the address "differ"). A recorded setup that gives another address, or a
+ * seal that does not match, is address_mismatch: the Safe is blocked
+ * everywhere and never activated. Null when nothing proves a setup.
  */
 export async function resolveFounding(primary: Primary): Promise<OwnerSet | null> {
   const row = { ...primary, chainId: GNOSIS_CHAIN_ID };
@@ -660,6 +682,8 @@ export async function startActivation(a: {
   if (!(await celoEnabled(a.fundId))) throw new SafeError("celo_off", "Celo is off for this fund");
   const primary = await loadPrimary(a.fundId, a.safeId);
   assertPrimaryUsable(primary);
+  // Before anything is read on Celo, a row created or a send: no row, no send.
+  requireGnosisAddressProven(primary);
   let existing = await loadCelo(a.fundId, primary.id);
   if (existing && existing.status !== "ACTIVATING") {
     throw new SafeError("invalid_state", "This Safe is already being activated on Celo");
@@ -820,6 +844,7 @@ async function loadCollecting(fundId: string, safeId: string) {
   if (row.errorMessage === TAKEN) throw new SafeError(TAKEN, "Address taken on Celo");
   const tx = await loadActivationTx(row.id);
   if (!tx || tx.status !== "PENDING") throw new SafeError("invalid_state", "Nothing to approve");
+  requireGnosisAddressProven(primary);
   const founding = await resolveFounding(primary);
   if (!founding) throw new SafeError("founding_unknown", "The founding signers cannot be found");
   return { primary, row, tx, founding };
@@ -1409,6 +1434,7 @@ async function send(
 ): Promise<DeployOutcome> {
   if (!(await celoEnabled(primary.fundId))) throw new SafeError("celo_off", "Celo is off for this fund");
   assertPrimaryUsable(primary);
+  requireGnosisAddressProven(primary);
   if (primary.activationBroadcasts >= MAX_ACTIVATION_BROADCASTS) {
     throw new SafeError("celo_limit", "Too many sends for this activation");
   }
@@ -1571,11 +1597,23 @@ async function finish(primary: Primary, row: CeloRow, founding: OwnerSet, tx: Ac
       throw new SafeError("invalid_state", "A signer contract is missing on Celo");
     }
   }
+  const addressSeal = sealCeloAddress(primary, row, founding);
   const now = new Date();
   const done = await prisma.$transaction(async (db) => {
     const claimed = await db.fundSafe.updateMany({
       where: { id: row.id, status: { in: ["ACTIVATING", "DEPLOYING"] } },
-      data: { status: "ACTIVE", threshold: state.threshold, errorMessage: null, configWarning, lastSyncedAt: now },
+      data: {
+        status: "ACTIVE",
+        threshold: state.threshold,
+        errorMessage: null,
+        configWarning,
+        lastSyncedAt: now,
+        // The seal and the setup it covers are written with ACTIVE, never
+        // before: an ACTIVATING row has none and nothing treats it as proven.
+        setupOwners: founding.owners,
+        setupThreshold: founding.threshold,
+        addressSeal,
+      },
     });
     if (claimed.count === 0) return false;
     if (tx && verdict.kind === "ours") {
@@ -1611,6 +1649,35 @@ async function finish(primary: Primary, row: CeloRow, founding: OwnerSet, tx: Ac
     notifySafe({ fundId: primary.fundId, safeId: row.id, event: "safe_created" });
   }
   return { outcome: "active" };
+}
+
+/**
+ * The Celo row's seal (address-seal.ts), as lc2 writes one after deploying on
+ * Gnosis: what the server itself read back on Celo before finishing (our
+ * proxy at this address, created from this setup and salt by the pinned
+ * factory code: celoVerdict "ours" / "fresh", assertSameCeloAddress). The
+ * seal covers chain 42220 and the Celo row's own id, so a Gnosis seal never
+ * counts for it. Null without the sealing key (logged): the row is then
+ * "unproven", like a Gnosis Safe in the same case.
+ */
+function sealCeloAddress(primary: Primary, row: CeloRow, founding: OwnerSet): string | null {
+  const sealed = {
+    id: row.id,
+    fundId: primary.fundId,
+    chainId: CELO_CHAIN_ID,
+    address: getAddress(primary.address),
+    setupOwners: founding.owners,
+    setupThreshold: founding.threshold,
+  };
+  if (setupGivesAddress({ ...sealed, saltNonce: primary.saltNonce }) !== "matches") {
+    throw new SafeError("founding_unknown", "The founding setup gives another address on Celo");
+  }
+  try {
+    return sealSafeAddress(sealed);
+  } catch (e) {
+    console.error("[safe-celo] address not sealed", row.id, messageOf(e));
+    return null;
+  }
 }
 
 /** Cron: DEPLOYING rows older than 5 minutes, each on its own. */
@@ -1710,9 +1777,13 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
       console.warn("[safe-celo] Celo check for the view failed", primary.id, messageOf(e));
     }
   }
+  // Not proven on Gnosis (no seal): nothing is started, approved or sent
+  // (requireGnosisAddressProven); a batch already sent is still finished.
+  const unconfirmed = safeAddressProof({ ...primary, chainId: GNOSIS_CHAIN_ID }) === "unproven";
   if (!settled) {
     const able = founders.filter((f) => ABLE.includes(f.state)).length;
     if (taken) blockReason = "taken";
+    else if (unconfirmed) blockReason = "unconfirmed";
     else if (!founding) blockReason = "founding_unknown";
     else if (primary.status !== "ACTIVE" || primary.archivedAt || primary.configWarning) blockReason = "config";
     else if (!row && !proven && (await ownerChangeOpen(primary.id))) blockReason = "owner_change_open";
@@ -1735,7 +1806,7 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
   });
 
   let sign: ActivationView["sign"] = null;
-  if (row?.status === "ACTIVATING" && tx?.status === "PENDING" && !stale) {
+  if (row?.status === "ACTIVATING" && tx?.status === "PENDING" && !stale && !unconfirmed) {
     const mine = founders.filter((f) => f.userId === a.userId && (f.state === "ready" || f.state === "check" || f.state === "lost"));
     const passkey = mine.find((f) => f.passkey && f.state === "ready") ?? mine.find((f) => f.passkey);
     const server = mine.find((f) => f.kind === "MEMBER");
@@ -1772,7 +1843,7 @@ export async function getActivationView(a: { fundId: string; safeId: string; use
     threshold: today.threshold,
     blockReason,
     sign,
-    error: phase === "active" ? null : error,
+    error: phase === "active" || blockReason === "unconfirmed" ? null : error,
   };
 }
 

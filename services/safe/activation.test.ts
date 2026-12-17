@@ -227,7 +227,8 @@ import { SAFE_ABI } from "./abi";
 import { decideSigning } from "@/components/safe-signing/decide";
 import { passkeyVerifiersFor, safeContractsFor } from "./config";
 import { derivePasskeySignerAddress } from "./signer-address";
-import { safeAddressFor } from "./safe-address";
+import { safeAddressFor, setupGivesAddress } from "./safe-address";
+import { safeAddressProof, sealSafeAddress } from "./address-seal";
 import { SENTINEL_OWNERS, buildSafeTx, decodeMultiSendCallOnly, safeTxFromRow } from "./safe-tx";
 import { SafeError, type SafeTx } from "./types";
 
@@ -405,18 +406,38 @@ const keyU4 = generatePrivateKey();
 const S4 = privateKeyToAccount(keyU4).address;
 let primaryAddress: Address;
 
-function gnosisRow(id: string, salt: string, founding: string[], threshold: number, storeFounding = true) {
+// The sealing key of these tests (address-seal.ts): a fresh random one.
+const SEAL_KEY = Buffer.from(generatePrivateKey().slice(2), "hex").toString("hex");
+vi.stubEnv("APP_CRED_KEY", SEAL_KEY);
+vi.stubEnv("APP_CRED_KEY_PREVIOUS", "");
+
+/** The server's seal over a row as it is (address-seal.ts), as lc2 writes it. */
+function sealOf(r: { id: string; chainId: number; address: string; setupOwners: string[]; setupThreshold: number | null }) {
+  return sealSafeAddress({ ...r, fundId: FUND });
+}
+
+function gnosisRow(
+  id: string,
+  salt: string,
+  founding: string[],
+  threshold: number,
+  storeFounding = true,
+  sealed = true,
+) {
   const address = safeAddressFor({ chainId: 100, saltNonce: BigInt(salt), owners: founding, threshold });
+  const setupOwners = storeFounding ? founding : [];
+  const setupThreshold = storeFounding ? threshold : null;
   db.fundSafe.push({
     id, fundId: FUND, name: "Main", chainId: 100, saltNonce: salt, address, threshold,
     status: "ACTIVE", deployTxHash: null, errorMessage: null, configWarning: null, primarySafeId: null,
-    setupOwners: storeFounding ? founding : [], setupThreshold: storeFounding ? threshold : null,
+    setupOwners, setupThreshold,
+    addressSeal: sealed ? sealOf({ id, chainId: 100, address, setupOwners, setupThreshold }) : null,
     activationBroadcasts: 0, archivedAt: null, createdAt: new Date(), updatedAt: new Date(),
   });
   return address;
 }
 
-function seed(a: { founding: string[]; foundingThreshold: number; storeFounding?: boolean }) {
+function seed(a: { founding: string[]; foundingThreshold: number; storeFounding?: boolean; sealed?: boolean }) {
   activationFake.reset();
   serverKeys.clear();
   serverKeys.set(S4.toLowerCase(), keyU4);
@@ -448,7 +469,7 @@ function seed(a: { founding: string[]; foundingThreshold: number; storeFounding?
   clearCeloVerdictCache();
   alerts.sent.length = 0;
   const founding = asc(a.founding);
-  primaryAddress = gnosisRow("g1", SALT, founding, a.foundingThreshold, a.storeFounding !== false);
+  primaryAddress = gnosisRow("g1", SALT, founding, a.foundingThreshold, a.storeFounding !== false, a.sealed !== false);
   chain.gnosis = { owners: [...founding], threshold: a.foundingThreshold };
   db.fund.push(
     { id: FUND, domain: "acme.example.test", celoEnabledAt: new Date() },
@@ -1266,15 +1287,24 @@ describe("sending and crash recovery", () => {
 });
 
 describe("founding set", () => {
-  it("is found from the owner rows when not stored, and stored", async () => {
+  it("is found from the owner rows when not stored; a sealed Gnosis row keeps its seal as it is", async () => {
+    // Confirmed without a setup (lc2's confirmation): the seal covers no setup.
     seed({ founding: [P1, P2], foundingThreshold: 1, storeFounding: false });
     changeGnosis([P3, P1, P2].map(String), 1);
     await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
-    // Recorded in lc2's setup columns; the Celo row gets the same setup, so its own address is proven too.
-    expect(primaryRow()).toMatchObject({ setupOwners: asc([P1, P2]), setupThreshold: 1 });
+    // Not written under the seal: that would make the Gnosis address differ.
+    expect(primaryRow()).toMatchObject({ setupOwners: [], setupThreshold: null });
+    expect(safeAddressProof(primaryRow() as never)).toBe("proven");
+    // The Celo row gets the setup, so its own address is proven by it too.
     expect(celoRow()).toMatchObject({ setupOwners: asc([P1, P2]), setupThreshold: 1, saltNonce: SALT });
-    const { setupGivesAddress } = await import("./safe-address");
     expect(setupGivesAddress(celoRow() as never)).toBe("matches");
+  });
+
+  it("a found setup is recorded on a Gnosis row without a seal (then confirmed by lc2's dialog)", async () => {
+    seed({ founding: [P1, P2], foundingThreshold: 1, storeFounding: false, sealed: false });
+    const view = await getActivationView({ fundId: FUND, safeId: "g1", userId: "u1" });
+    expect(view.blockReason).toBe("unconfirmed");
+    expect(primaryRow()).toMatchObject({ setupOwners: asc([P1, P2]), setupThreshold: 1 });
   });
 
   it("a recorded setup that does not give the address blocks the activation (address_mismatch)", async () => {
@@ -1306,6 +1336,109 @@ describe("founding set", () => {
     await expect(getActivationView({ fundId: OTHER_FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "not_found" });
     await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
     await expect(startActivation({ fundId: FUND, safeId: celoRow()!.id as string, userId: "u1" })).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("the address seal (lc2) and Celo", () => {
+  const approveU4 = () => approveActivationWithServerKey({ fundId: FUND, safeId: "g1", userId: "u4" });
+
+  it("an unconfirmed Gnosis address: Start refuses (address_unconfirmed), no row, nothing sent, the panel says so", async () => {
+    seed({ founding: [P1, P2, P3], foundingThreshold: 2, sealed: false });
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({
+      code: "address_unconfirmed",
+    });
+    expect(celoRow()).toBeUndefined();
+    expect(chain.sends).toHaveLength(0);
+    const view = await getActivationView({ fundId: FUND, safeId: "g1", userId: "u1" });
+    expect(view).toMatchObject({ phase: "blocked", blockReason: "unconfirmed", sign: null, error: null });
+
+    // Confirmed on Gnosis (lc2's dialog writes the seal): the activation goes on as before.
+    primaryRow().addressSeal = sealOf(primaryRow() as never);
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({ outcome: "active" });
+  });
+
+  it("a recorded setup alone proves nothing: a setup that gives the address but no seal is refused", async () => {
+    seed({ founding: [P1, P2, P3], foundingThreshold: 2, sealed: false });
+    expect(setupGivesAddress({ ...primaryRow(), chainId: 100 } as never)).toBe("matches");
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({
+      code: "address_unconfirmed",
+    });
+  });
+
+  it("a seal that does not match (another Safe's, or a rewritten row): address_mismatch", async () => {
+    seed({ founding: [P1, P2, P3], foundingThreshold: 2 });
+    primaryRow().addressSeal = sealOf({ ...(primaryRow() as unknown as Parameters<typeof sealOf>[0]), id: "another-safe" });
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({
+      code: "address_mismatch",
+    });
+    expect(celoRow()).toBeUndefined();
+  });
+
+  it("the seal lost while collecting: approving and sending refused, nothing sent", async () => {
+    seedChanged();
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    await approve("u1", "pk1");
+    primaryRow().addressSeal = null;
+    await expect(approveU4()).rejects.toMatchObject({ code: "address_unconfirmed" });
+    // Enough approvals collected (the send failed for gas), then the seal goes.
+    primaryRow().addressSeal = sealOf(primaryRow() as never);
+    chain.noGas = true;
+    await approveU4();
+    chain.noGas = false;
+    primaryRow().addressSeal = null;
+    expect(await deployActivation({ fundId: FUND, safeId: "g1" })).toEqual({ outcome: "failed", code: "address_unconfirmed" });
+    expect(chain.sends).toHaveLength(0);
+    expect(celoRow()).toMatchObject({ status: "ACTIVATING", errorMessage: "address_unconfirmed" });
+    expect(celoRow()!.addressSeal ?? null).toBeNull();
+    expect((await getActivationView({ fundId: FUND, safeId: "g1", userId: "u4" })).blockReason).toBe("unconfirmed");
+  });
+
+  it("a batch we sent and that is mined is finished even when the Gnosis seal went missing meanwhile", async () => {
+    seedChanged();
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    await approve("u1", "pk1");
+    chain.mineOnSend = false;
+    expect((await approveU4()).deploy).toEqual({ outcome: "deploying" });
+    primaryRow().addressSeal = null;
+    age();
+    mine(celoRow()!.deployTxHash as Hex);
+    expect(await resumeStuckActivations()).toEqual({ checked: 1, activated: 1 });
+    expect(celoRow()!.status).toBe("ACTIVE");
+    expect(chain.sends).toHaveLength(1);
+  });
+
+  it("ACTIVE writes the Celo row's own seal (chain 42220) with the status; none while ACTIVATING", async () => {
+    seedChanged();
+    await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
+    expect(celoRow()).toMatchObject({ status: "ACTIVATING" });
+    expect(celoRow()!.addressSeal ?? null).toBeNull();
+    expect(safeAddressProof({ ...celoRow(), addressSeal: null } as never)).toBe("unproven");
+    await approve("u1", "pk1");
+    await approveU4();
+    const row = celoRow()!;
+    expect(row.status).toBe("ACTIVE");
+    expect(row.addressSeal).toMatch(/^v1:/);
+    expect(safeAddressProof(row as never)).toBe("proven");
+    // The seal covers the chain id and the row: the Gnosis seal never counts for Celo, nor Celo's for Gnosis.
+    expect(safeAddressProof({ ...row, addressSeal: primaryRow().addressSeal } as never)).toBe("differs");
+    expect(safeAddressProof({ ...primaryRow(), addressSeal: row.addressSeal } as never)).toBe("differs");
+    expect(safeAddressProof({ ...row, chainId: 100 } as never)).toBe("differs");
+  });
+
+  it("without the sealing key the Celo row is still activated, unproven (as lc2 does on Gnosis)", async () => {
+    seed({ founding: [P1, P2, P3], foundingThreshold: 2 });
+    chain.mineOnSend = false;
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({ outcome: "deploying" });
+    vi.stubEnv("APP_CRED_KEY", "");
+    try {
+      age();
+      mine(celoRow()!.deployTxHash as Hex);
+      expect(await resumeStuckActivations()).toEqual({ checked: 1, activated: 1 });
+    } finally {
+      vi.stubEnv("APP_CRED_KEY", SEAL_KEY);
+    }
+    expect(celoRow()).toMatchObject({ status: "ACTIVE", addressSeal: null });
+    expect(safeAddressProof(celoRow() as never)).toBe("unproven");
   });
 });
 
