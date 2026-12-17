@@ -51,7 +51,7 @@ export async function person(browser, email) {
     storageState: existsSync(stateFile) ? stateFile : undefined,
   });
   await context.addCookies(
-    ["alpha.localhost", "auth.localhost", "localhost"].map((domain) => ({ name: "locale", value: "en", domain, path: "/" })),
+    ["alpha.localhost", "auth.localhost", "sign.localhost", "localhost"].map((domain) => ({ name: "locale", value: "en", domain, path: "/" })),
   );
   await context.route(
     (url) => !/^(localhost|127\.0\.0\.1|[a-z0-9.-]+\.localhost)$/.test(url.hostname) && /^(https?|wss?):$/.test(url.protocol),

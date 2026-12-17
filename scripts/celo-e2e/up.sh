@@ -53,6 +53,11 @@ export E2E_GNOSIS_RPC=http://127.0.0.1:$GNOSIS_PORT E2E_CELO_RPC=http://127.0.0.
 export E2E_GNOSIS_FORK_BLOCK=$(forkBlock $GNOSIS_PORT) E2E_CELO_FORK_BLOCK=$(forkBlock $CELO_PORT)
 export NODE_OPTIONS="--require $REPO/scripts/celo-e2e/preload.cjs"
 EOF
+# E2E_SIGNING_HOST=sign.localhost: the app runs with the signing host on (signing-host.mjs).
+if [[ -n ${E2E_SIGNING_HOST:-} ]]; then
+  [[ $E2E_SIGNING_HOST == *.localhost ]] || { echo "refusing: E2E_SIGNING_HOST must be <name>.localhost"; exit 1; }
+  echo "export SIGNING_HOST=$E2E_SIGNING_HOST E2E_SIGN_URL=http://$E2E_SIGNING_HOST:$APP_PORT PORT=$APP_PORT" >>$DIR/env.sh
+fi
 chmod 600 $DIR/env.sh
 source $DIR/env.sh
 RELAYER=$($cast wallet address $RELAYER_KEY)

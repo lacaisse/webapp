@@ -61,6 +61,22 @@ it, and tries the choice the page offers when a signer change cannot go on both 
 
 Screenshots `/tmp/<prefix>-G*.png`. A Celo RPC that is down (`celo_unreadable`) is tried with the `celoDown` fault below.
 
+`signing-host.mjs` runs with the signing host on, on a fresh rig of its own:
+
+```sh
+scripts/celo-e2e/down.sh                                  # if a rig is up
+E2E_SIGNING_HOST=sign.localhost E2E_FOUNDRY=/path/to/foundry scripts/celo-e2e/up.sh
+source $E2E_DIR/env.sh && node scripts/celo-e2e/signing-host.mjs
+```
+
+`up.sh` then adds `SIGNING_HOST`, `E2E_SIGN_URL` and `PORT` to `env.sh`. Each person registers a key on
+`http://sign.localhost:3000/key/<fundId>` (rpID `sign.localhost`; the keys of the other scripts are for the fund host and
+cannot sign there), then on account "Celo E2E H": a third signer added on Gnosis (the proposer is sent to `/t/<id>`),
+Celo switched on, the address confirmed, the activation approved by both founders on `/t/<activation tx>`, a paired
+change (add Admin4) signed through the pair dialog's links and the done state's "Sign on Celo too", and one CELO send,
+each read back on the forks. Screenshots `/tmp/<prefix>-H*.png` (the panel's link, the activation's signing page, the
+pair dialog, the done state with the link to the Celo side, the send).
+
 `--safe=<name>` runs pairs.mjs on another account active on both. `E2E_SHOT_PREFIX` changes the screenshot prefix
 (`/tmp/<prefix>-P<step>-*.png`). The relayer's CELO is set with `anvil_setBalance` on the local Celo fork only.
 
