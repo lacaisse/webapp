@@ -309,6 +309,16 @@ describe("MATCH_OWNERS (Celo activation, nonce 0)", () => {
     kind: "MATCH_OWNERS", added: [entry(D), entry(E)], removed: [entry(B), entry(C)], threshold: 3, previousThreshold: 2,
   };
 
+  it("reads nothing from the context: the same answer with none, a full one, or an unreadable token", () => {
+    const empty: TxContext = { tokens: [], orders: [] };
+    const odd: TxContext = { ...CTX, unreadable: [{ key: "fund", address: A }] };
+    for (const ctx of [empty, CTX, odd]) {
+      expectOk(check(swapOne, swapSummary, undefined, ctx));
+      expectOk(check(many, manySummary, undefined, ctx));
+      expect(check(many, { ...manySummary, threshold: 2 }, undefined, ctx)).toMatchObject({ ok: false, reason: "threshold" });
+    }
+  });
+
   it("accepts one owner call, and a MultiSendCallOnly batch of owner calls on the Safe, on Celo and on Gnosis", () => {
     expect(swapOne.operation).toBe(0);
     expectOk(check(swapOne, swapSummary));

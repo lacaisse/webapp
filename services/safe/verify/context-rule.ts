@@ -22,6 +22,9 @@ const NO_CONTEXT_KINDS: ReadonlySet<string> = new Set([
   "REMOVE_OWNER",
   "SWAP_OWNER",
   "CHANGE_THRESHOLD",
+  // The Celo activation's update and "match Celo to Gnosis": owner calls
+  // only; its rule (check.ts matchOwners) reads no token or order.
+  "MATCH_OWNERS",
 ]);
 
 export const EMPTY_TX_CONTEXT: TxContext = { tokens: [], orders: [] };

@@ -12,7 +12,7 @@ const ctx: TxContext = { tokens: [], orders: [], unreadable: [{ key: "fund", add
 
 describe("kindNeedsContext", () => {
   it("skips only owner changes and rejections; any other kind, known or not, needs it", () => {
-    for (const k of ["REJECTION", "ADD_OWNER", "REMOVE_OWNER", "SWAP_OWNER", "CHANGE_THRESHOLD"]) {
+    for (const k of ["REJECTION", "ADD_OWNER", "REMOVE_OWNER", "SWAP_OWNER", "CHANGE_THRESHOLD", "MATCH_OWNERS"]) {
       expect(kindNeedsContext(k)).toBe(false);
     }
     for (const k of ["TOKEN_TRANSFER", "CONVERSION", "SOMETHING_NEW", ""]) expect(kindNeedsContext(k)).toBe(true);
