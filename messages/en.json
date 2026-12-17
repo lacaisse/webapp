@@ -809,7 +809,8 @@
         "holderRequired": "Enter who holds this key.",
         "holderNameTooLong": "The name is too long (80 characters max).",
         "acknowledgeRequired": "Confirm that you checked the address with the person who holds it.",
-        "address_mismatch": "This Safe's address does not match the Safe that was created. Nothing can be proposed, signed or executed on it."
+        "address_mismatch": "This Safe's address does not match the Safe that was created. Nothing can be proposed, signed or executed on it.",
+        "owner_key_changed": "A team member's signing key changed since you reviewed it. Review the owners again."
       },
       "archived": {
         "title": "Archived Safes",

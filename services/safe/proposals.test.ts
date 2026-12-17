@@ -293,6 +293,11 @@ const PB = signerAddressFor(PK_X.b);
 const PC = signerAddressFor(PK_X.c);
 const DYN = "0xabcdef" as const; // a stand-in for the module's WebAuthn signature bytes
 
+// The signer address a form showed for a member: their active key now.
+const keyOf = (userId: string) =>
+  db.fundPasskeySigner.find((p) => p.userId === userId && !p.replacedAt)?.address as string | undefined;
+const reviewed = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, keyOf(id) ?? ""]));
+
 const external = (address: string, label: string) =>
   ({ address, label, holder: { name: `Holder of ${label}` }, acknowledged: true }) as const;
 
@@ -304,10 +309,31 @@ describe("passkey owners", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "Reserve", memberUserIds: ["u-a"], externalOwners: [external(D, "HW"), external(C, "HW2")], threshold: 2 },
+        input: { name: "Reserve", memberUserIds: ["u-a"], memberSignerAddresses: reviewed(["u-a"]), externalOwners: [external(D, "HW"), external(C, "HW2")], threshold: 2 },
       }),
     ).rejects.toMatchObject({ code: "passkey_missing" });
     expect(db.fundSigner).toHaveLength(0);
+    expect(db.fundSafe).toHaveLength(0);
+    expect(relayer.deploySafe).not.toHaveBeenCalled();
+  });
+
+  it("createSafe refuses when a member's active key is not the one reviewed", async () => {
+    for (const [userId, address] of [["u-a", PA], ["u-b", PB], ["u-c", PC]] as const) {
+      db.user.push({ id: userId, name: userId, email: `${userId}@x.test` });
+      db.fundMember.push({ fundId: FUND.id, userId, role: "ADMIN" });
+      db.fundPasskeySigner.push(passkeyRow(userId, address));
+    }
+    const members = ["u-a", "u-b", "u-c"];
+    const stale: Record<string, string>[] = [{ ...reviewed(members), "u-c": PA }, { "u-a": PA, "u-b": PB }];
+    for (const memberSignerAddresses of stale) {
+      await expect(
+        createSafe({
+          fund: FUND,
+          userId: "u-a",
+          input: { name: "Reserve", memberUserIds: members, memberSignerAddresses, externalOwners: [], threshold: 2 },
+        }),
+      ).rejects.toMatchObject({ code: "owner_key_changed" });
+    }
     expect(db.fundSafe).toHaveLength(0);
     expect(relayer.deploySafe).not.toHaveBeenCalled();
   });
@@ -326,7 +352,7 @@ describe("passkey owners", () => {
     const { safeId: id } = await createSafe({
       fund: FUND,
       userId: "u-a",
-      input: { name: "Reserve", memberUserIds: ["u-a", "u-b", "u-c"], externalOwners: [], threshold: 2 },
+      input: { name: "Reserve", memberUserIds: ["u-a", "u-b", "u-c"], memberSignerAddresses: reviewed(["u-a", "u-b", "u-c"]), externalOwners: [], threshold: 2 },
     });
     const owners = db.fundSafeOwner.filter((o) => o.safeId === id);
     expect(owners.map((o) => [o.kind, o.passkeyId, o.signerId])).toEqual([
@@ -357,7 +383,7 @@ describe("passkey owners", () => {
     const input = (threshold: number, externalOwners: ReturnType<typeof external>[] = []) => ({
       fund: FUND,
       userId: "u-a",
-      input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners, threshold },
+      input: { name: "R", memberUserIds: ["u-a", "u-b"], memberSignerAddresses: reviewed(["u-a", "u-b"]), externalOwners, threshold },
     });
     await expect(createSafe(input(2))).rejects.toMatchObject({ code: "rules_spare_owner" });
     await expect(createSafe(input(1))).rejects.toMatchObject({ code: "rules_one_person" });
@@ -430,17 +456,26 @@ describe("passkey owners", () => {
     db.user.push({ id: "u-d", name: "D", email: "d@x.test" });
     db.fundMember.push({ fundId: FUND.id, userId: "u-d", role: "ADMIN" });
     await expect(
-      proposeOwnerChange({ fund: FUND, safeId, userId: "u-a", input: { safeId, change: { kind: "ADD_OWNER", threshold: 2, memberUserId: "u-d" } } }),
+      proposeOwnerChange({ fund: FUND, safeId, userId: "u-a", input: { safeId, change: { kind: "ADD_OWNER", threshold: 2, memberUserId: "u-d", memberSignerAddress: keyOf("u-d") } } }),
     ).rejects.toMatchObject({ code: "passkey_missing" });
     expect(db.fundSigner.find((s) => s.userId === "u-d")).toBeUndefined();
 
     // u-a registered a passkey: swapping their server key for it is the migration.
     db.fundPasskeySigner.push(passkeyRow("u-a", PA));
+    // A form that showed another key (replaced since) is refused.
+    await expect(
+      proposeOwnerChange({
+        fund: FUND,
+        safeId,
+        userId: "u-b",
+        input: { safeId, change: { kind: "SWAP_OWNER", oldOwner: A, memberUserId: "u-a", memberSignerAddress: PB } },
+      }),
+    ).rejects.toMatchObject({ code: "owner_key_changed" });
     const res = await proposeOwnerChange({
       fund: FUND,
       safeId,
       userId: "u-b",
-      input: { safeId, change: { kind: "SWAP_OWNER", oldOwner: A, memberUserId: "u-a" } },
+      input: { safeId, change: { kind: "SWAP_OWNER", oldOwner: A, memberUserId: "u-a", memberSignerAddress: keyOf("u-a") } },
     });
     const tx = db.fundSafeTransaction.find((t) => t.id === res.transactionId)!;
     expect(tx.summary).toMatchObject({ kind: "SWAP_OWNER", oldOwner: A, newOwner: PA, migration: "server_key", newOwnerLabel: "User u-a" });
@@ -455,7 +490,7 @@ describe("passkey owners", () => {
     const change = (c: Record<string, unknown>) =>
       proposeOwnerChange({ fund: FUND, safeId, userId: "u-a", input: { safeId, change: c as never } });
     // Swap the server key for the passkey (the migration itself).
-    const swap = await change({ kind: "SWAP_OWNER", oldOwner: A, memberUserId: "u-a" });
+    const swap = await change({ kind: "SWAP_OWNER", oldOwner: A, memberUserId: "u-a", memberSignerAddress: keyOf("u-a") });
     expect(db.fundSafeTransaction.find((t) => t.id === swap.transactionId)!.summary).toMatchObject({ migration: "server_key" });
     // Add an external owner, keeping 1 or going to 2: both closer to the rules.
     await expect(change({ kind: "ADD_OWNER", threshold: 1, address: D, label: "HW" })).resolves.toBeTruthy();
@@ -466,7 +501,7 @@ describe("passkey owners", () => {
     relayer.isRelayerConfigured.mockReturnValue(true);
     seed({ threshold: 2, owners: [OWNERS_3[0]], external: [external(D, "HW")] });
     db.fundPasskeySigner.push(passkeyRow("u-a", PA));
-    await expect(change({ kind: "SWAP_OWNER", oldOwner: A, memberUserId: "u-a" })).resolves.toBeTruthy();
+    await expect(change({ kind: "SWAP_OWNER", oldOwner: A, memberUserId: "u-a", memberSignerAddress: keyOf("u-a") })).resolves.toBeTruthy();
     // …but not drop to 1-of-2, which lets one person act alone.
     await expect(change({ kind: "CHANGE_THRESHOLD", threshold: 1 })).rejects.toMatchObject({ code: "rules_one_person" });
   });
@@ -1441,7 +1476,7 @@ describe("signer keys (H2)", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "R", memberUserIds: ["u-a", "u-c"], externalOwners: [external(D, "HW")], threshold: 2 },
+        input: { name: "R", memberUserIds: ["u-a", "u-c"], memberSignerAddresses: reviewed(["u-a", "u-c"]), externalOwners: [external(D, "HW")], threshold: 2 },
       }),
     ).rejects.toMatchObject({ code: "signer_mismatch" });
     expect(db.fundSafe).toHaveLength(0);
@@ -1457,7 +1492,7 @@ describe("signer keys (H2)", () => {
         fund: FUND,
         safeId,
         userId: "u-a",
-        input: { safeId, change: { kind: "ADD_OWNER", memberUserId: "u-d", threshold: 2 } },
+        input: { safeId, change: { kind: "ADD_OWNER", memberUserId: "u-d", memberSignerAddress: keyOf("u-d"), threshold: 2 } },
       }),
     ).rejects.toMatchObject({ code: "signer_mismatch" });
     expect(db.fundSafeTransaction).toHaveLength(0);
@@ -1481,7 +1516,7 @@ describe("signer keys (H2)", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(D, "HW")], threshold: 2 },
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], memberSignerAddresses: reviewed(["u-a", "u-b"]), externalOwners: [external(D, "HW")], threshold: 2 },
       }),
     ).rejects.toMatchObject({ code: "relayer_failed" });
     const safe = db.fundSafe[0];
@@ -1533,7 +1568,7 @@ describe("deployment read-back", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(D, "HW")], threshold: 2 },
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], memberSignerAddresses: reviewed(["u-a", "u-b"]), externalOwners: [external(D, "HW")], threshold: 2 },
       }),
     ).rejects.toMatchObject({ code: "invalid_state" });
     expect(db.fundSafe[0].status).toBe("FAILED");
@@ -1551,7 +1586,7 @@ describe("deployment read-back", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(D, "HW")], threshold: 2 },
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], memberSignerAddresses: reviewed(["u-a", "u-b"]), externalOwners: [external(D, "HW")], threshold: 2 },
       }),
     ).rejects.toMatchObject({ code: "rate_limited" });
     expect(relayer.deploySafe).not.toHaveBeenCalled();
@@ -1602,7 +1637,7 @@ describe("owners and recipients that are refused", () => {
       createSafe({
         fund: FUND,
         userId: "u-a",
-        input: { name: "R", memberUserIds: ["u-a", "u-b"], externalOwners: [external(address, "HW")], threshold: 2 },
+        input: { name: "R", memberUserIds: ["u-a", "u-b"], memberSignerAddresses: reviewed(["u-a", "u-b"]), externalOwners: [external(address, "HW")], threshold: 2 },
       });
     await expect(create(RELAYER)).rejects.toMatchObject({ code: "owner_refused" });
     chainCode.set(D.toLowerCase(), "0x6080");
@@ -1631,7 +1666,7 @@ describe("holders of external wallets", () => {
         userId: "u-a",
         input: {
           name: "R",
-          memberUserIds: ["u-a", "u-b"],
+          memberUserIds: ["u-a", "u-b"], memberSignerAddresses: reviewed(["u-a", "u-b"]),
           externalOwners: [{ address: D, label: "HW", holder, acknowledged: true }],
           threshold: 2,
         },

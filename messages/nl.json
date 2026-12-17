@@ -792,7 +792,8 @@
         "holderRequired": "Geef aan wie deze sleutel beheert.",
         "holderNameTooLong": "De naam is te lang (max. 80 tekens).",
         "acknowledgeRequired": "Bevestig dat je het adres bij de beheerder hebt nagekeken.",
-        "address_mismatch": "Het adres van deze Safe komt niet overeen met de aangemaakte Safe. Er kan niets op worden voorgesteld, ondertekend of uitgevoerd."
+        "address_mismatch": "Het adres van deze Safe komt niet overeen met de aangemaakte Safe. Er kan niets op worden voorgesteld, ondertekend of uitgevoerd.",
+        "owner_key_changed": "De ondertekensleutel van een teamlid is gewijzigd sinds je die controleerde. Controleer de eigenaars opnieuw."
       },
       "archived": {
         "title": "Gearchiveerde Safes",

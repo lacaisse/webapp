@@ -809,7 +809,8 @@
         "holderRequired": "Indiquez qui détient cette clé.",
         "holderNameTooLong": "Le nom est trop long (80 caractères max.).",
         "acknowledgeRequired": "Confirmez que vous avez vérifié l'adresse avec la personne qui la détient.",
-        "address_mismatch": "L'adresse de ce Safe ne correspond pas au Safe créé. Rien ne peut y être proposé, signé ni exécuté."
+        "address_mismatch": "L'adresse de ce Safe ne correspond pas au Safe créé. Rien ne peut y être proposé, signé ni exécuté.",
+        "owner_key_changed": "La clé de signature d'un membre de l'équipe a changé depuis votre vérification. Vérifiez à nouveau les propriétaires."
       },
       "archived": {
         "title": "Safes archivés",

@@ -178,6 +178,13 @@ export function SafeCreateForm({
     const parsed = CreateSafeSchema.safeParse({
       name,
       memberUserIds: selectedIds,
+      // The keys this review shows: the server refuses if one changed since.
+      memberSignerAddresses: Object.fromEntries(
+        selectedIds.flatMap((id) => {
+          const key = candidates?.find((c) => c.userId === id)?.key;
+          return key ? [[id, key.address]] : [];
+        }),
+      ),
       externalOwners: filledExternals.map((r) => ({
         address: r.address,
         label: r.label,

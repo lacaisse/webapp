@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   ADDRESS,
   ExternalOwnerSchema,
+  CreateSafeSchema,
   ProposeOwnerChangeSchema,
   ProposeTransferSchema,
   RenameSafeSchema,
@@ -153,11 +154,26 @@ describe("external owner holder", () => {
     }
   });
 
-  it("asks nothing of a team member owner", () => {
-    const res = ProposeOwnerChangeSchema.safeParse({
-      safeId: "s",
-      change: { kind: "ADD_OWNER", threshold: 2, memberUserId: "u1" },
-    });
-    expect(res.success).toBe(true);
+  it("asks no holder of a team member owner, but the signer address the form showed", () => {
+    const KEY = "0x1d31F259eE307358a26dFb23EB365939E8641195";
+    for (const kind of ["ADD_OWNER", "SWAP_OWNER"] as const) {
+      const base = kind === "ADD_OWNER" ? { kind, threshold: 2 } : { kind, oldOwner: KEY };
+      const ok = ProposeOwnerChangeSchema.safeParse({
+        safeId: "s",
+        change: { ...base, memberUserId: "u1", memberSignerAddress: KEY },
+      });
+      expect(ok.success).toBe(true);
+      const missing = ProposeOwnerChangeSchema.safeParse({ safeId: "s", change: { ...base, memberUserId: "u1" } });
+      expect(firstMessage(missing)).toBe("fund.safes.errors.passkey_missing");
+    }
+  });
+
+  it("create: every team owner comes with the signer address the review showed", () => {
+    const KEY = "0x1d31F259eE307358a26dFb23EB365939E8641195";
+    const base = { name: "R", memberUserIds: ["u1", "u2"], externalOwners: [], threshold: 1 };
+    expect(CreateSafeSchema.safeParse({ ...base, memberSignerAddresses: { u1: KEY, u2: KEY } }).success).toBe(true);
+    expect(firstMessage(CreateSafeSchema.safeParse({ ...base, memberSignerAddresses: { u1: KEY } }))).toBe(
+      "fund.safes.errors.passkey_missing",
+    );
   });
 });

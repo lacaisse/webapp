@@ -85,8 +85,15 @@ export const CreateSafeSchema = z
   .object({
     name: NAME,
     memberUserIds: z.array(z.string().min(1)).max(20),
+    // The signer address of each team owner as the creator reviewed it, by
+    // user id: the server refuses when a member's active key is another.
+    memberSignerAddresses: z.record(z.string(), ADDRESS),
     externalOwners: z.array(ExternalOwnerSchema).max(20),
     threshold: THRESHOLD,
+  })
+  .refine((v) => v.memberUserIds.every((id) => Object.hasOwn(v.memberSignerAddresses, id)), {
+    message: "fund.safes.errors.passkey_missing",
+    path: ["memberUserIds"],
   })
   .refine(
     (v) => v.memberUserIds.length + v.externalOwners.length >= 1,
@@ -197,18 +204,31 @@ export type ProposeTransferInput = Omit<z.input<typeof ProposeTransferSchema>, "
 // and the proposer's acknowledgement.
 const NewOwnerFields = {
   memberUserId: z.string().min(1).optional(),
+  // The member's signer address as the proposer saw it: required with
+  // memberUserId, refused by the server when their active key is another.
+  memberSignerAddress: ADDRESS.optional(),
   address: ADDRESS.optional(),
   label: cleanText(60, "fund.safes.errors.labelTooLong").optional(),
   holder: ExternalOwnerHolderSchema.optional(),
   acknowledged: ACKNOWLEDGED.optional(),
 };
 const checkNewOwner = (
-  v: { memberUserId?: string; address?: string; holder?: ExternalOwnerHolder; acknowledged?: true },
+  v: {
+    memberUserId?: string;
+    memberSignerAddress?: string;
+    address?: string;
+    holder?: ExternalOwnerHolder;
+    acknowledged?: true;
+  },
   ctx: z.RefinementCtx,
 ) => {
   const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
   if (Boolean(v.memberUserId) === Boolean(v.address)) {
     issue("address", "fund.safes.errors.ownerRequired");
+    return;
+  }
+  if (v.memberUserId && !v.memberSignerAddress) {
+    issue("memberSignerAddress", "fund.safes.errors.passkey_missing");
     return;
   }
   if (!v.address) return;

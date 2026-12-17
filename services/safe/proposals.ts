@@ -426,6 +426,7 @@ export async function createSafe(a: {
     if (!row) {
       throw new SafeError("passkey_missing", "A team owner has no signing passkey for this fund");
     }
+    requireReviewedKey(row.address, input.memberSignerAddresses?.[userId]);
     const deployed = await ensurePasskeySignerDeployed(row, fund.tokenChainId);
     passkeyOwners.push({ address: deployed.address, passkeyId: deployed.id, userId });
   }
@@ -1255,11 +1256,22 @@ export async function proposeConversionStep(a: {
 // deployed if need be; never a server-held key — or an allowed external
 // wallet address with a label and (optionally, until the forms send it) its
 // holder.
+/**
+ * The member's active signing key must be the one the form showed: a key
+ * replaced between review and submit is refused (owner_key_changed), so no
+ * address enters a Safe unseen.
+ */
+function requireReviewedKey(active: string, reviewed: string | undefined): void {
+  if (!reviewed || active.toLowerCase() !== reviewed.toLowerCase()) {
+    throw new SafeError("owner_key_changed", "A team member's signing key is not the one reviewed");
+  }
+}
+
 async function resolveNewOwner(
   fundId: string,
   chainId: number,
   safeAddress: Address,
-  v: { memberUserId?: string; address?: string; label?: string; holder?: ExternalOwnerHolder },
+  v: { memberUserId?: string; memberSignerAddress?: string; address?: string; label?: string; holder?: ExternalOwnerHolder },
 ): Promise<{
   address: Address;
   label: string | null;
@@ -1273,6 +1285,7 @@ async function resolveNewOwner(
     if (!row) {
       throw new SafeError("passkey_missing", "This member has no signing passkey for this fund");
     }
+    requireReviewedKey(row.address, v.memberSignerAddress);
     const passkey = await ensurePasskeySignerDeployed(row, chainId);
     const user = await prisma.user.findUnique({
       where: { id: v.memberUserId },
