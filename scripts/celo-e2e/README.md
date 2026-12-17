@@ -15,6 +15,7 @@ virtual authenticator. Real Safe contracts, real receipts. Not part of `npm test
 ```sh
 E2E_FOUNDRY=/path/to/foundry scripts/celo-e2e/up.sh     # forks, database, seed, app
 source /tmp/lc3-e2e/env.sh && node scripts/celo-e2e/walk.mjs   # scenarios A and B, checks on both chains
+node scripts/celo-e2e/pairs.mjs                          # paired signer changes on B (after walk.mjs)
 scripts/celo-e2e/down.sh                                 # stops everything, deletes /tmp/lc3-e2e
 ```
 
@@ -28,6 +29,22 @@ scripts/celo-e2e/down.sh                                 # stops everything, del
 
 After each scenario it reads both chains back and compares them: code, owners and their order, threshold, nonce,
 singleton, fallback handler, guard and modules. Screenshots go to `/tmp/lc3-e2e-*.png`.
+
+`pairs.mjs` runs the pair screens on B, which `walk.mjs` leaves active on both networks (Owner, Admin2, Admin3; 2 to
+sign). Each step is read back on both forks and in the database (`rows.mts`):
+
+- 2: Admin4 added from the Gnosis signers tab. The Gnosis signing dialog opens first, then "Approve on Celo"; Admin2
+  approves both. Each person gives exactly one passkey signature per network (counted in the browser).
+- 4: Admin4 removed while the relayer has no CELO: Gnosis runs, the Celo side shows `relayer_no_gas` and a Retry
+  (390 px); the relayer is funded again, Retry, both networks equal.
+- 6: a pair rejected (a rejection on each network, both approved, both nonces used, the change SUPERSEDED); withdrawn
+  by its proposer (no step-up); by another owner while only the proposer signed; and by a third owner after Admin2
+  signed the Gnosis side, which is refused with its reason while the Celo side goes.
+- 7: Gnosis runs and the Celo side is withdrawn: the drift warning appears, "Match Celo to Gnosis" on the Celo page at
+  390 px, two approvals, the warning is gone.
+
+`--safe=<name>` runs it on another account active on both. `E2E_SHOT_PREFIX` changes the screenshot prefix
+(`/tmp/<prefix>-P<step>-*.png`). The relayer's CELO is set with `anvil_setBalance` on the local Celo fork only.
 
 ## Nothing leaves the machine
 

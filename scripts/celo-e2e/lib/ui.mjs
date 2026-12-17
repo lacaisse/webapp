@@ -63,6 +63,18 @@ export async function person(browser, email) {
   // next dev's HMR socket can put the auth host's login page in a reload
   // loop (Turbopack "restart"); the rig never edits code while it runs.
   await context.routeWebSocket(/\/_next\/webpack-hmr/, () => {});
+  // Every passkey ceremony the page asks for (WebAuthn get), with its challenge.
+  const assertions = [];
+  await context.exposeBinding("__e2eAssertion", (_src, challenge) => assertions.push(challenge));
+  await context.addInitScript(() => {
+    const get = navigator.credentials.get.bind(navigator.credentials);
+    navigator.credentials.get = (opts) => {
+      const c = opts?.publicKey?.challenge;
+      const bytes = c ? new Uint8Array(c instanceof ArrayBuffer ? c : c.buffer) : new Uint8Array();
+      window.__e2eAssertion([...bytes].map((b) => b.toString(16).padStart(2, "0")).join(""));
+      return get(opts);
+    };
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   const errors = [];
@@ -74,12 +86,13 @@ export async function person(browser, email) {
   });
   if (existsSync(credFile)) {
     // The counter only has to grow: a run that stopped before saving must not
-    // make the next assertion look like a cloned authenticator.
+    // make the next assertion look like a cloned authenticator (seconds since
+    // 2023-11 grow between runs).
     for (const credential of JSON.parse(readFileSync(credFile, "utf8"))) {
-      await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: { ...credential, signCount: (credential.signCount ?? 0) + 100 } });
+      await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: { ...credential, signCount: Math.max((credential.signCount ?? 0) + 100, Math.floor(Date.now() / 1000) - 1_700_000_000) } });
     }
   }
-  const p = { email, context, page, errors, cdp, authenticatorId };
+  const p = { email, context, page, errors, cdp, authenticatorId, assertions };
   p.credentials = async () => (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
   p.save = async () => {
     await context.storageState({ path: stateFile });
@@ -90,7 +103,7 @@ export async function person(browser, email) {
 
 export async function shot(p, name) {
   await sleep(400);
-  const path = `/tmp/lc3-e2e-${name}.png`;
+  const path = `/tmp/${process.env.E2E_SHOT_PREFIX || "lc3-e2e"}-${name}.png`;
   await p.page.screenshot({ path, fullPage: true });
   return path;
 }
@@ -322,4 +335,37 @@ export async function replaceSigningKey(p) {
   await Promise.race([done.waitFor({ timeout: 180_000 }), err.first().waitFor({ timeout: 180_000 })]);
   if (!(await done.count())) throw new Error(`key replacement refused: ${(await err.first().textContent())?.trim()}`);
   await page.getByRole("button", { name: T.close }).last().click();
+}
+
+/**
+ * Signs in the signing dialog that is open on top (the pair dialog may stay
+ * open under it): clicks "Sign with passkey", answers step-up, waits until
+ * that button is gone. Returns { error } with the dialog's alert text if one shows.
+ */
+export async function signTopDialog(p, timeout = 180_000) {
+  const { page } = p;
+  const btn = page.getByRole("button", { name: T.signWithPasskey });
+  await btn.first().waitFor({ timeout: 60_000 });
+  const dialog = page.locator("[role=dialog]").filter({ has: btn }).last();
+  await btn.first().click();
+  await stepUp(p, 3_000);
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    if ((await btn.count()) === 0) return { ok: true };
+    const alert = dialog.locator("[role=alert]").filter({ hasNotText: /^$/ });
+    if (await alert.count()) {
+      const t = (await alert.first().textContent())?.trim();
+      if (t && !/Proposed\./.test(t)) return { error: t };
+    }
+    await sleep(500);
+  }
+  return { error: "timeout" };
+}
+
+/** Clicks "Approve on <chain>" (pair-approve-<chainId>) and signs it. */
+export async function approvePairSide(p, chainId) {
+  const b = p.page.locator(`[data-testid="pair-approve-${chainId}"]`).last();
+  await b.waitFor({ timeout: 60_000 });
+  await b.click();
+  return signTopDialog(p);
 }
