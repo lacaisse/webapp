@@ -17,13 +17,14 @@ vi.mock("next/headers", () => ({
   cookies: async () => cookieJar,
 }));
 
+const roleCheck = vi.hoisted(() => vi.fn(async (..._role: unknown[]) => ctx));
 const ctx = vi.hoisted(() => ({
   fund: { id: "fund1", name: "Acme", domain: "acme.lacaisse.eu", tokenChainId: 100 },
   user: { id: "user1", email: "a@example.org" },
   membership: { role: "ADMIN" as string },
 }));
 vi.mock("@/services/auth/dal", () => ({
-  requireFundRole: async () => ctx,
+  requireFundRole: roleCheck,
   requireUser: async () => ctx.user,
   getCurrentSession: vi.fn(),
 }));
@@ -369,7 +370,9 @@ describe("listSafeSignerCandidatesAction", () => {
 describe("Celo pairs in the actions (lc3)", () => {
   it("matchOwnersAction: step-up first, then the core with the host's fund", async () => {
     stepUp.stepUpRequired.mockResolvedValue(REAUTH);
+    roleCheck.mockClear();
     expect(await matchOwnersAction({ safeId: "safe1" })).toEqual(REAUTH);
+    expect(roleCheck).toHaveBeenCalledWith("ADMIN");
     expect(proposals.proposeMatchOwners).not.toHaveBeenCalled();
     stepUp.stepUpRequired.mockResolvedValue(null);
     proposals.proposeMatchOwners.mockResolvedValue({

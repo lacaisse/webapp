@@ -218,6 +218,24 @@ describe("Celo tokens", () => {
   });
 });
 
+describe("the Celo settings actions ask for the ADMIN role", () => {
+  it("each one, so a lowered role fails here", async () => {
+    fundRow().celoEnabledAt = new Date();
+    const calls: Array<() => Promise<unknown>> = [
+      () => setCeloEnabledAction({ enabled: true }),
+      () => setCeloEnabledAction({ enabled: false }),
+      () => addCeloTokenAction({ address: USDC }),
+      () => removeCeloTokenAction({ tokenId: "dt-1" }),
+    ];
+    for (const call of calls) {
+      requireFundRole.mockClear();
+      await call();
+      expect(requireFundRole).toHaveBeenCalledTimes(1);
+      expect(requireFundRole).toHaveBeenCalledWith("ADMIN");
+    }
+  });
+});
+
 describe("Celo token step-up", () => {
   const reauth = { error: "auth.errors.reauthRequired", code: "reauth_required" };
 
