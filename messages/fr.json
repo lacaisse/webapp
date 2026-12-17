@@ -2672,7 +2672,7 @@
             "notYou": "Si personne dans votre équipe n'a fait ce changement, ne signez et n'exécutez rien sur ce Safe et contactez dès maintenant les autres propriétaires de la caisse.",
             "address_unconfirmed": {
               "subject": "{fundName} : merci de confirmer l'adresse de {safeName}",
-              "intro": "La Caisse garde désormais une confirmation de l'adresse de chaque Safe. {safeName} a été créé avant, son adresse n'est donc pas encore confirmée. Cela ne signale aucun problème sur le Safe.",
+              "intro": "La Caisse garde désormais une confirmation de l'adresse de chaque Safe. {safeName} a été créé avant, son adresse n'est donc pas encore confirmée. Cela seul ne signifie pas qu'il y a un problème.",
               "notYou": "Ouvrez le Safe dans Safe'{Wallet}' depuis un portefeuille matériel, comparez son adresse, ses propriétaires et son seuil avec la page dans La Caisse, puis cliquez sur « J'ai comparé cette adresse ». D'ici là, La Caisse ne propose pas l'adresse pour des dépôts."
             },
             "address_confirmed": {

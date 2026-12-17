@@ -2600,7 +2600,7 @@
             "notYou": "Si nadie de su equipo ha hecho este cambio, no firme ni ejecute nada en este Safe y contacte ahora con las demás personas propietarias de la caja.",
             "address_unconfirmed": {
               "subject": "{fundName}: confirme la dirección de {safeName}",
-              "intro": "La Caisse guarda ahora una confirmación de la dirección de cada Safe. {safeName} se creó antes, por lo que su dirección aún no está confirmada. Esto no indica ningún problema en el Safe.",
+              "intro": "La Caisse guarda ahora una confirmación de la dirección de cada Safe. {safeName} se creó antes, por lo que su dirección aún no está confirmada. Esto por sí solo no significa que haya un problema.",
               "notYou": "Abra el Safe en Safe'{Wallet}' desde una cartera de hardware, compare su dirección, propietarios y umbral con la página en La Caisse y pulse allí «He comparado esta dirección». Hasta entonces, La Caisse no ofrece la dirección para depósitos."
             },
             "address_confirmed": {

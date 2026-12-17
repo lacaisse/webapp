@@ -2672,7 +2672,7 @@
             "notYou": "If nobody in your team made this change, do not sign or execute anything on this Safe and contact the other fund owners now.",
             "address_unconfirmed": {
               "subject": "{fundName}: please confirm the address of {safeName}",
-              "intro": "La Caisse now keeps a confirmation of each Safe's address. {safeName} was created before this, so its address is not confirmed yet. Nothing is wrong with the Safe because of this.",
+              "intro": "La Caisse now keeps a confirmation of each Safe's address. {safeName} was created before this, so its address is not confirmed yet. This alone does not mean anything is wrong.",
               "notYou": "Please open the Safe in Safe'{Wallet}' from a hardware wallet, compare its address, owners and threshold with the page in La Caisse, then press \"I compared this address\" there. Until then, La Caisse does not offer the address for deposits."
             },
             "address_confirmed": {

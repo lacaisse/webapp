@@ -2605,7 +2605,7 @@
             "notYou": "Als niemand van uw team dit heeft gewijzigd, onderteken en voer dan niets uit op deze Safe en neem nu contact op met de andere eigenaars van de kas.",
             "address_unconfirmed": {
               "subject": "{fundName}: bevestig het adres van {safeName}",
-              "intro": "La Caisse bewaart nu een bevestiging van het adres van elke Safe. {safeName} werd eerder aangemaakt, dus het adres is nog niet bevestigd. Dit wijst niet op een probleem met de Safe.",
+              "intro": "La Caisse bewaart nu een bevestiging van het adres van elke Safe. {safeName} werd eerder aangemaakt, dus het adres is nog niet bevestigd. Dat alleen betekent niet dat er iets mis is.",
               "notYou": "Open de Safe in Safe'{Wallet}' vanaf een hardware wallet, vergelijk het adres, de eigenaars en de drempel met de pagina in La Caisse en klik daar op \"Ik heb dit adres vergeleken\". Tot dan biedt La Caisse het adres niet aan voor stortingen."
             },
             "address_confirmed": {
