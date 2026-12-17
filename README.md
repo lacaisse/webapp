@@ -139,6 +139,8 @@ For a deployment that moves to the hardened schema (row-level security, `SAFE_AL
 2. Run the migrations against it (`npx prisma migrate deploy`; the container image does this in
    its release command, see [docs/container.md](./docs/container.md)). Run the check again.
 3. Then merge / deploy the new code.
+4. Once it is live, sign everyone out once: `DELETE FROM "Session" WHERE host IS NULL;`. Sessions
+   from before the deployment are not bound to a host yet; people sign in again.
 
 Before rolling back to an earlier version, delete the `Email` rows of type `SAFE_ALERT`
 (`DELETE FROM "Email" WHERE type = 'SAFE_ALERT';`): earlier code cannot read them.
