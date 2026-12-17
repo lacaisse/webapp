@@ -73,6 +73,30 @@ describe("scanRotation / applyRotation", () => {
     expect(again.skippedSeals.map((s) => s.id)).toEqual(["safe2"]);
   });
 
+  it("re-seals a Celo row (lc3) like its Gnosis row: each under its own chain id", async () => {
+    const gnosis = { ...SAFE, id: "g1" };
+    const celo = { ...SAFE, id: "c1", chainId: 42220 };
+    const state = {
+      funds: [] as Row[],
+      signers: [] as Row[],
+      safes: [
+        { ...gnosis, primarySafeId: null, addressSeal: sealWith(OLD, gnosis) },
+        { ...celo, primarySafeId: "g1", addressSeal: sealWith(OLD, celo) },
+      ],
+    };
+    const db = fakeDb(state);
+    const scan = await scanRotation(db, KEYS);
+    expect(scan.skippedSeals).toEqual([]);
+    expect(scan.planned.map((p) => p.id).sort()).toEqual(["c1", "g1"]);
+    await applyRotation(db, scan.planned);
+    const [g, c] = [state.safes[0]!.addressSeal as string, state.safes[1]!.addressSeal as string];
+    expect(sealMatches(NEW, celo, c)).toBe(true);
+    expect(sealMatches(NEW, gnosis, g)).toBe(true);
+    // The chain id stays inside: the Celo seal never stands for chain 100.
+    expect(sealMatches(NEW, { ...celo, chainId: 100 }, c)).toBe(false);
+    expect((await scanRotation(db, KEYS)).planned).toEqual([]);
+  });
+
   it("an encrypted cell neither key opens is still a failure", async () => {
     const state = {
       funds: [{ id: "f1", tokenMinterPrivateKeyEnc: encryptWith(randomBytes(32), "x", "v1"), citizenPayApiKeyEnc: null, citizenPayEventsSecretEnc: null }],

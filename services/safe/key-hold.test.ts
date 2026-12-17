@@ -10,6 +10,11 @@ import { activationFake } from "./activation-fake-prisma";
 import { serverKeysHeldForCelo } from "./key-hold";
 import { retireServerKeys } from "./migration";
 import { safeAddressFor } from "./safe-address";
+import { sealSafeAddress } from "./address-seal";
+
+// A fresh random sealing key (address-seal.ts).
+const SEAL_KEY = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+vi.stubEnv("APP_CRED_KEY", SEAL_KEY);
 
 // Rule d: a founding server key is kept while Celo is on, it founded an
 // active unarchived Gnosis Safe of the fund, and that Safe is not active on
@@ -30,6 +35,7 @@ function seed() {
     saltNonce: "1", address: safeAddressFor({ chainId: 100, saltNonce: BigInt(1), owners: [K1, PK], threshold: 1 }),
     setupOwners: [K1, PK], setupThreshold: 1,
   });
+  seal();
   // K1 was swapped off (migration), K2 retired and unlisted, a key of another fund.
   db.fundSigner.push(
     { id: "s1", fundId: FUND, userId: "u1", address: K1, privateKeyEnc: "enc", retiredAt: new Date(), keyDeletedAt: null },
@@ -40,6 +46,11 @@ function seed() {
     { id: "o1", safeId: "g1", address: K1, kind: "MEMBER", signerId: "s1", removedAt: new Date(), addedAt: new Date(0) },
     { id: "o2", safeId: "g1", address: PK, kind: "PASSKEY", signerId: null, removedAt: null, addedAt: new Date(0) },
   );
+}
+/** The server's seal over the Gnosis row as it is now (proven). */
+function seal() {
+  const g = db.fundSafe.find((s) => s.id === "g1")!;
+  g.addressSeal = sealSafeAddress(g as never);
 }
 const enc = (id: string) => db.fundSigner.find((s) => s.id === id)!.privateKeyEnc;
 
@@ -71,9 +82,29 @@ describe("server keys held for Celo", () => {
     expect(await serverKeysHeldForCelo(FUND)).toEqual(new Set());
   });
 
+  it("narrows to the founding set only on a proven address with a setup that gives it", async () => {
+    db.fundSafeOwner.push({ id: "o3", safeId: "g1", address: K2, kind: "MEMBER", signerId: "s2", removedAt: new Date(), addedAt: new Date() });
+    expect(await serverKeysHeldForCelo(FUND)).toEqual(new Set(["s1"]));
+  });
+
+  it("a setup that gives the address but no seal narrows nothing: every former owner is held", async () => {
+    db.fundSafe.find((s) => s.id === "g1")!.addressSeal = null;
+    db.fundSafeOwner.push({ id: "o3", safeId: "g1", address: K2, kind: "MEMBER", signerId: "s2", removedAt: new Date(), addedAt: new Date() });
+    expect(await serverKeysHeldForCelo(FUND)).toEqual(new Set(["s1", "s2"]));
+    // Nor a seal that cannot be checked (no sealing key): the same.
+    seal();
+    vi.stubEnv("APP_CRED_KEY", "");
+    try {
+      expect(await serverKeysHeldForCelo(FUND)).toEqual(new Set(["s1", "s2"]));
+    } finally {
+      vi.stubEnv("APP_CRED_KEY", SEAL_KEY);
+    }
+  });
+
   it("with no known founding set, holds every server key that ever owned the Safe", async () => {
     db.fundSafe.find((s) => s.id === "g1")!.setupOwners = [];
     db.fundSafe.find((s) => s.id === "g1")!.setupThreshold = null;
+    seal(); // confirmed without a setup: proven, the founders still unknown
     db.fundSafeOwner.push({ id: "o3", safeId: "g1", address: K2, kind: "MEMBER", signerId: "s2", removedAt: new Date(), addedAt: new Date() });
     expect(await serverKeysHeldForCelo(FUND)).toEqual(new Set(["s1", "s2"]));
   });
