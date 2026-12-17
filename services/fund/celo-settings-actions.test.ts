@@ -121,6 +121,23 @@ describe("setCeloEnabledAction", () => {
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
+  it("off asks for a recent sign-in first and changes nothing without it", async () => {
+    const reauth = { error: "auth.errors.reauthRequired", code: "reauth_required" };
+    fundRow().celoEnabledAt = new Date();
+    store.safes.push(safe("collecting", {}));
+    step.stepUpRequired.mockResolvedValue(reauth);
+    expect(await setCeloEnabledAction({ enabled: false })).toEqual(reauth);
+    expect(fundRow().celoEnabledAt).toBeInstanceOf(Date);
+    expect(store.safes).toHaveLength(1);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("on needs no recent sign-in", async () => {
+    step.stepUpRequired.mockResolvedValue({ error: "x", code: "reauth_required" });
+    expect(await setCeloEnabledAction({ enabled: true })).toEqual({ ok: true });
+    expect(step.stepUpRequired).not.toHaveBeenCalled();
+  });
+
   it("refuses a value that is not a boolean", async () => {
     const res = await setCeloEnabledAction({ enabled: "no" as never });
     expect(res).toHaveProperty("error");

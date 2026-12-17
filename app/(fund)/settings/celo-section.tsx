@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useId, useOptimistic, useState, useTransition } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { useStepUp } from "@/components/reauth-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -44,6 +45,7 @@ export function CeloSection({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
+  const stepUp = useStepUp(hasPasskey);
 
   const save = (next: boolean) => {
     setError(null);
@@ -51,6 +53,8 @@ export function CeloSection({
     startTransition(async () => {
       setChecked(next);
       const result = await setCeloEnabledAction({ enabled: next });
+      // Turning off asks for a recent sign-in, then runs the same save again.
+      if (stepUp.check(result, () => save(next))) return;
       if ("error" in result) {
         setError(result.error);
         return;
@@ -94,6 +98,8 @@ export function CeloSection({
       )}
 
       {checked && <CeloTokensForm tokens={tokens} hasPasskey={hasPasskey} />}
+
+      {stepUp.dialog}
 
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>
