@@ -105,6 +105,7 @@ export function TxSigning({
           backUrl: res.backUrl,
           fundDomain: ready.tx.fundDomain,
           chainId: ready.tx.raw.chainId,
+          next: res.next ?? null,
         });
         return;
       }

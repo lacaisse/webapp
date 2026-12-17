@@ -5727,7 +5727,12 @@
       },
       "compareOwner": "Vergelijk dit adres met de persoon die de sleutel heeft, telefonisch of persoonlijk, voordat u ondertekent.",
       "memberLabel": "Teamlid: {email}",
-      "memberLabelReplaced": "Teamlid: {email} (vervangen sleutel)"
+      "memberLabelReplaced": "Teamlid: {email} (vervangen sleutel)",
+      "next": {
+        "celo": "Ook op Celo ondertekenen",
+        "gnosis": "Ook op Gnosis ondertekenen",
+        "body": "Deze wijziging gebeurt samen op Gnosis en Celo. Het andere netwerk heeft ook jouw handtekening nodig."
+      }
     },
     "key": {
       "titleRegister": "Uw ondertekensleutel aanmaken",

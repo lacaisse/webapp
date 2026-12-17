@@ -5813,7 +5813,12 @@
       },
       "compareOwner": "Comparez cette adresse avec la personne qui détient la clé, par téléphone ou en personne, avant de signer.",
       "memberLabel": "Membre de l’équipe : {email}",
-      "memberLabelReplaced": "Membre de l’équipe : {email} (clé remplacée)"
+      "memberLabelReplaced": "Membre de l’équipe : {email} (clé remplacée)",
+      "next": {
+        "celo": "Signer aussi sur Celo",
+        "gnosis": "Signer aussi sur Gnosis",
+        "body": "Ce changement est fait sur Gnosis et Celo ensemble. L'autre réseau attend aussi votre signature."
+      }
     },
     "key": {
       "titleRegister": "Créer votre clé de signature",

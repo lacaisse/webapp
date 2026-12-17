@@ -92,7 +92,7 @@ export async function submitHostSignatureAction(input: {
       response: input?.response,
       expectedOrigin: c.origin,
     });
-    return { ok: true, executed: res.executed, txHash: res.txHash, backUrl: res.backUrl };
+    return { ok: true, executed: res.executed, txHash: res.txHash, backUrl: res.backUrl, next: res.next };
   } catch (e) {
     return failure(t, e, "signing host sign");
   }

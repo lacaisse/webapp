@@ -8,7 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { SigningDecision } from "@/components/safe-signing/decide";
 import { TxFacts } from "@/components/safe-signing/tx-facts";
-import { explorerTxUrl } from "@/services/safe/config";
+import { CELO_CHAIN_ID, explorerTxUrl } from "@/services/safe/config";
 
 import { BackLink, STATE_HEADING_ID, StatePanel } from "../../_components/state-panel";
 import { canRetry, displayContext, emailLabels, type HostTx, type KeyEmails, type Problem } from "./model";
@@ -28,7 +28,16 @@ export type TxState =
       notice: null | { kind: "cancelled" } | { kind: "error"; message: string };
     }
   | { kind: "blocked"; tx: HostTx; decision: SigningDecision & { ok: false } }
-  | { kind: "done"; executed: boolean; txHash: string | null; backUrl: string; fundDomain: string; chainId: number }
+  | {
+      kind: "done";
+      executed: boolean;
+      txHash: string | null;
+      backUrl: string;
+      fundDomain: string;
+      chainId: number;
+      // A pair: the other network's signing page (server-decided, same origin).
+      next?: { url: string; chainId: number } | null;
+    }
   | { kind: "problem"; problem: Problem; message?: string; back?: { url: string; domain: string } };
 
 export function TxView({
@@ -175,10 +184,19 @@ export function TxView({
 
     case "done": {
       const back = <BackLink href={state.backUrl} label={t("common.back", { domain: state.fundDomain })} />;
+      const next = state.next && isSameOriginSigningPath(state.next.url) ? (
+        <p className="space-y-1" data-testid="signing-next-side">
+          <span className="block">{t("tx.next.body")}</span>
+          <a href={state.next.url} className="font-medium underline underline-offset-2">
+            {state.next.chainId === CELO_CHAIN_ID ? t("tx.next.celo") : t("tx.next.gnosis")}
+          </a>
+        </p>
+      ) : null;
       if (!state.executed) {
         return (
           <StatePanel tone="success" title={t("tx.signed.title")} actions={back} testId="signing-signed">
             <p>{t("tx.signed.body")}</p>
+            {next}
           </StatePanel>
         );
       }
@@ -202,6 +220,7 @@ export function TxView({
           ) : (
             <p className="text-muted-foreground">{t("tx.executed.pending")}</p>
           )}
+          {next}
         </StatePanel>
       );
     }
@@ -252,4 +271,16 @@ function ProblemView({
       {!back && <p className="text-muted-foreground">{t("common.backGeneric")}</p>}
     </StatePanel>
   );
+}
+
+/** The next side's link: only a /t/<id> page of this very origin (the server builds it). */
+export function isSameOriginSigningPath(url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (typeof window !== "undefined" && u.origin !== window.location.origin) return false;
+  return !u.username && !u.password && !u.search && !u.hash && /^\/t\/[A-Za-z0-9_-]{1,64}$/.test(u.pathname);
 }

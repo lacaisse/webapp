@@ -98,7 +98,14 @@ export type HostActionError = { error: string; code?: string };
 export type HostPrepareSigningResult = HostActionError | ({ ok: true } & SignableTx);
 export type HostSignResult =
   | HostActionError
-  | { ok: true; executed: boolean; txHash: string | null; backUrl: string };
+  | {
+      ok: true;
+      executed: boolean;
+      txHash: string | null;
+      backUrl: string;
+      // A pair: the other network's signing page, when this person can sign it too.
+      next?: { url: string; chainId: number } | null;
+    };
 export type HostKeyStartResult =
   | HostActionError
   | { error: string; code: "replace_below_quorum"; risks: QuorumRisk[] }

@@ -193,3 +193,37 @@ describe("TxView", () => {
     }
   });
 });
+
+describe("done: the other side of a Gnosis + Celo pair", () => {
+  const done = (over: Partial<Extract<TxState, { kind: "done" }>> = {}): TxState => ({
+    kind: "done",
+    executed: false,
+    txHash: null,
+    backUrl: transferTx.backUrl,
+    fundDomain: "fund.example.org",
+    chainId: 100,
+    ...over,
+  });
+
+  it("links to the Celo side when the server named one", () => {
+    const html = render(done({ next: { url: "https://sign.example.org/t/tx2", chainId: 42220 } }));
+    expect(html).toContain('data-testid="signing-next-side"');
+    expect(html).toContain(en.signing.tx.next.celo);
+    expect(html).toContain(en.signing.tx.next.body);
+    expect(html).toContain('href="https://sign.example.org/t/tx2"');
+  });
+
+  it("names Gnosis for the Gnosis side, also after an execution", () => {
+    const html = render(done({ executed: true, chainId: 42220, next: { url: "https://sign.example.org/t/tx1", chainId: 100 } }));
+    expect(html).toContain(en.signing.tx.next.gnosis);
+    expect(html).toContain('href="https://sign.example.org/t/tx1"');
+  });
+
+  it("shows nothing without a next side, or for a link that is not a signing page", () => {
+    expect(render(done())).not.toContain("signing-next-side");
+    expect(render(done({ next: null }))).not.toContain("signing-next-side");
+    for (const url of ["javascript:alert(1)", "https://sign.example.org/key/f1", "https://sign.example.org/t/tx2?x=1", "/t/tx2", "https://u:p@sign.example.org/t/tx2"]) {
+      expect(render(done({ next: { url, chainId: 42220 } })), url).not.toContain("signing-next-side");
+    }
+  });
+});

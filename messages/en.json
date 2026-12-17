@@ -5813,7 +5813,12 @@
       },
       "compareOwner": "Compare this address with the person who holds the key, by phone or in person, before you sign.",
       "memberLabel": "Team member: {email}",
-      "memberLabelReplaced": "Team member: {email} (replaced key)"
+      "memberLabelReplaced": "Team member: {email} (replaced key)",
+      "next": {
+        "celo": "Sign on Celo too",
+        "gnosis": "Sign on Gnosis too",
+        "body": "This change is made on Gnosis and Celo together. The other network needs your signature too."
+      }
     },
     "key": {
       "titleRegister": "Create your signing key",

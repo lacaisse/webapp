@@ -5585,7 +5585,12 @@
       },
       "compareOwner": "Compare esta dirección con la persona que tiene la clave, por teléfono o en persona, antes de firmar.",
       "memberLabel": "Miembro del equipo: {email}",
-      "memberLabelReplaced": "Miembro del equipo: {email} (clave sustituida)"
+      "memberLabelReplaced": "Miembro del equipo: {email} (clave sustituida)",
+      "next": {
+        "celo": "Firmar también en Celo",
+        "gnosis": "Firmar también en Gnosis",
+        "body": "Este cambio se hace en Gnosis y Celo a la vez. La otra red también necesita tu firma."
+      }
     },
     "key": {
       "titleRegister": "Crear su clave de firma",

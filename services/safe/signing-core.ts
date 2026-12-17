@@ -28,7 +28,7 @@ import { hasMinFundRole } from "@/services/auth/roles";
 import type { FundSafeTxKind } from "@/services/db/generated/enums";
 import { prisma } from "@/services/db/prisma";
 import { getFundUrl, toRoutableFundHost } from "@/services/fund/host";
-import { signingHost, signingOrigin } from "@/services/host/signing";
+import { signingHost, signingOrigin, transactionSigningUrl } from "@/services/host/signing";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
 import { encodeWebAuthnSignature } from "@/services/safe/passkey-signature";
 import { passkeyRowRpId, signingKeyPlace } from "@/services/safe/passkey-rp";
@@ -50,6 +50,7 @@ import {
   signTransactionWithPasskey,
 } from "@/services/safe/proposals";
 import { requireSafeAddressNotDiffering } from "@/services/safe/address-seal";
+import { getPairs } from "@/services/safe/paired";
 import { FinishPasskeyRegistrationSchema, PasskeyAssertionResponseSchema } from "@/services/safe/schemas";
 import { SafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
 import { checkSafeTx } from "@/services/safe/verify/check";
@@ -73,7 +74,7 @@ export type SignableTx = {
   backUrl: string;
 };
 
-type Loaded = SignableTx & { row: PasskeySignerRow };
+type Loaded = SignableTx & { row: PasskeySignerRow; pairId: string | null };
 
 /**
  * The origin a signing-host caller passes as `expectedOrigin`, from
@@ -262,7 +263,41 @@ async function load(a: {
     },
     fundDomain: tx.safe.fund.domain,
     backUrl: fundSafeUrl(tx.safe.fund.domain, tx.safe.id),
+    pairId: tx.pairId ?? null,
   };
+}
+
+/** The other network's side of a pair, still to be signed by the same person on the signing host. */
+export type NextPairSide = { url: string; chainId: number };
+
+/**
+ * After a side of a pair was signed on the signing host: another side of the
+ * same pair that is still PENDING and that this user may sign now with their
+ * passkey, as a same-origin link. Decided by load() itself (membership, Safe
+ * active, the user's own passkey owner, key place, already signed, the
+ * transaction's check), so a side someone could not sign is never named.
+ * Null on a fund host, for a single transaction, or when nothing is left.
+ */
+async function nextPairSide(a: {
+  userId: string;
+  fundId: string;
+  transactionId: string;
+  pairId: string | null;
+  expectedOrigin: string;
+}): Promise<NextPairSide | null> {
+  if (!a.pairId || !onSigningHost(a.expectedOrigin)) return null;
+  const sides = (await getPairs(a.fundId, [a.pairId], a.userId)).get(a.pairId) ?? [];
+  for (const side of sides) {
+    if (side.transactionId === a.transactionId || side.status !== "PENDING" || side.iSigned) continue;
+    try {
+      await load({ userId: a.userId, transactionId: side.transactionId, expectedOrigin: a.expectedOrigin, fundId: a.fundId });
+    } catch {
+      continue;
+    }
+    const url = transactionSigningUrl(side.transactionId);
+    if (url) return { url, chainId: side.chainId };
+  }
+  return null;
 }
 
 /**
@@ -306,7 +341,7 @@ export async function submitSignature(a: {
   response: unknown;
   expectedOrigin: string;
   fundId?: string;
-}): Promise<{ executed: boolean; txHash: Hex | null; backUrl: string }> {
+}): Promise<{ executed: boolean; txHash: Hex | null; backUrl: string; next: NextPairSide | null }> {
   const parsed = PasskeyAssertionResponseSchema.safeParse(a.response);
   if (!parsed.success) throw new SafeError("invalid_signature", "Malformed passkey assertion");
 
@@ -330,7 +365,15 @@ export async function submitSignature(a: {
     userId: a.userId,
     dynamicPart: encodeWebAuthnSignature(verified.signature),
   });
-  return { executed: res.executed, txHash: res.txHash, backUrl: tx.backUrl };
+  // A pair: the other network's side, when this person can sign it too.
+  const next = await nextPairSide({
+    userId: a.userId,
+    fundId: tx.fundId,
+    transactionId: tx.transactionId,
+    pairId: tx.pairId,
+    expectedOrigin: a.expectedOrigin,
+  }).catch(() => null);
+  return { executed: res.executed, txHash: res.txHash, backUrl: tx.backUrl, next };
 }
 
 
