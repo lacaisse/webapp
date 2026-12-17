@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { parseHttpUrl, parseNavigationTarget } from "@/lib/http-url";
 import { signupMemberAction, type SignupMemberResult } from "@/services/member/actions";
 import { MemberPasswordSchema, PASSWORD_MIN_LENGTH } from "@/services/member/auth-schema";
 import type { SignupPrefill } from "@/services/member/prefill";
@@ -286,8 +287,9 @@ export function SignupForm({
       if ("error" in result) {
         // A terminal failure carries the fund's configured error URL; anything
         // the visitor can fix stays on the form.
-        if (result.redirectTo) {
-          window.location.href = result.redirectTo;
+        const errorTarget = parseNavigationTarget(result.redirectTo);
+        if (errorTarget) {
+          window.location.href = errorTarget;
           return;
         }
         if (result.field) {
@@ -320,7 +322,8 @@ export function SignupForm({
         }
         return;
       }
-      window.location.href = result.redirectTo;
+      window.location.href =
+        parseNavigationTarget(result.redirectTo) ?? "/";
     });
 
   // Each page is validated before the visitor leaves it, but they can go back
@@ -653,8 +656,13 @@ function CancelButton({
             variant="destructive"
             disabled={leaving}
             onClick={() => {
+              const target = parseHttpUrl(cancelUrl);
+              if (!target) {
+                setOpen(false);
+                return;
+              }
               setLeaving(true);
-              window.location.href = cancelUrl;
+              window.location.href = target;
             }}
           >
             {t("confirm")}

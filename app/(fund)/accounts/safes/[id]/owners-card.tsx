@@ -7,13 +7,14 @@ import {
   Fingerprint,
   Info,
   Loader2,
+  Repeat,
   SlidersHorizontal,
   UserMinus,
   UserPlus,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -35,25 +36,35 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
 import type { FundSafeOwnerKind } from "@/services/db/generated/enums";
-import type { SigningPasskeyHandle } from "@/services/safe/action-types";
-import { proposeOwnerChangeAction } from "@/services/safe/admin-actions";
-import { ownerRuleViolation, type RuleOwner } from "@/services/safe/owner-rules";
+import type { SafeOwnerHolderView, SigningPasskeyHandle } from "@/services/safe/action-types";
+import { listSafeOwnerHoldersAction, proposeOwnerChangeAction } from "@/services/safe/admin-actions";
+import {
+  checkOwnerChange,
+  externalPersonId,
+  ownerRuleViolation,
+  type RuleOwner,
+} from "@/services/safe/owner-rules";
 import {
   ProposeOwnerChangeSchema,
   type OwnerChangeInput,
 } from "@/services/safe/schemas";
 
-import { clampThreshold, sameAddress, shortAddress, thresholdLabel } from "../format";
+import { clampThreshold, sameAddress, thresholdLabel } from "../format";
 import { OwnerAvatar } from "../owner-avatar";
 import { useStepUp } from "@/components/reauth-dialog";
 import { useProposeAndSign, type ProposalOutcome } from "../passkey-hooks";
 import { SafeAddress } from "../safe-address";
 import { ThresholdStepper } from "../threshold-stepper";
 import { CustodyNote, RecoveryRulesNote } from "../safe-create-form";
+import {
+  NewOwnerFields,
+  emptyNewOwner,
+  newOwnerChange,
+  newOwnerReady,
+  newOwnerRule,
+  type NewOwner,
+} from "./new-owner-fields";
 import { ProposalResult } from "./proposal-result";
 
 export type OwnerRow = {
@@ -87,18 +98,23 @@ type Shared = {
   me: SigningPasskeyHandle | null; // the viewer's signing passkey
 };
 
+// Who holds each external owner, by lower-cased address.
+type Holders = Map<string, SafeOwnerHolderView>;
+
 // The recovery rules see each owner as who holds its key.
-function ruleOwnerOf(o: OwnerRow): RuleOwner {
-  return o.kind === "EXTERNAL"
-    ? { kind: "EXTERNAL", personId: null }
-    : { kind: o.kind, personId: o.userId };
+function ruleOwnerOf(o: OwnerRow, holders: Holders): RuleOwner {
+  if (o.kind !== "EXTERNAL") return { kind: o.kind, personId: o.userId };
+  const holder = holders.get(o.address.toLowerCase());
+  return {
+    kind: "EXTERNAL",
+    personId: holder
+      ? externalPersonId(holder.userId ? { holderUserId: holder.userId } : { holderName: holder.name })
+      : null,
+  };
 }
 const legacyCount = (owners: OwnerRow[]) => owners.filter((o) => o.kind === "MEMBER").length;
 
-const SELECT_CLASS =
-  "h-8 w-full rounded-md bg-background px-2 text-sm ring-1 ring-foreground/15 outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-// The Safe's current owners and the three owner-set changes. Every change is
+// The Safe's current owners and the owner-set changes. Every change is
 // itself a Safe transaction: it shows up in "Pending" and needs the CURRENT
 // threshold of signatures before it takes effect.
 export function OwnersCard({
@@ -119,6 +135,27 @@ export function OwnersCard({
   const t = useTranslations("fund.safes.owners");
   const tSafes = useTranslations("fund.safes");
   const tPasskey = useTranslations("fund.safes.passkey");
+  // Who holds the external wallets (not part of the page's owner rows). Null
+  // until read: an owner without one shows as "not recorded" only after that.
+  const [holders, setHolders] = useState<Holders | null>(null);
+  const externalKey = owners
+    .filter((o) => o.kind === "EXTERNAL")
+    .map((o) => o.address)
+    .join(",");
+  useEffect(() => {
+    if (!externalKey) return;
+    let stale = false;
+    listSafeOwnerHoldersAction({ safeId })
+      .then((res) => {
+        if (stale || "error" in res) return;
+        setHolders(new Map(res.holders.map((h) => [h.address.toLowerCase(), h])));
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [safeId, externalKey]);
+  const known: Holders = holders ?? new Map();
   const shared = { safeId, chainId, threshold, owners, hasPasskey, me };
 
   // Staff not yet owning this Safe (by user, or by either of their addresses).
@@ -134,7 +171,8 @@ export function OwnersCard({
 
   return (
     <Card>
-      <CardHeader>
+      {/* A phone stacks the actions under the title; beside it from `sm` up. */}
+      <CardHeader className="max-sm:flex max-sm:flex-col">
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>
           {t("description", {
@@ -143,8 +181,8 @@ export function OwnersCard({
         </CardDescription>
         {canPropose && (
           <CardAction className="flex flex-wrap gap-2">
-            <ChangeThresholdDialog {...shared} />
-            <AddOwnerDialog {...shared} members={addable} />
+            <ChangeThresholdDialog {...shared} holders={known} />
+            <AddOwnerDialog {...shared} holders={known} options={addable} members={members} />
           </CardAction>
         )}
       </CardHeader>
@@ -152,16 +190,19 @@ export function OwnersCard({
         <ul className="divide-y divide-border">
           {owners.map((o) => {
             const external = o.kind === "EXTERNAL";
+            const holder = external ? known.get(o.address.toLowerCase()) : undefined;
+            // A label only names an external wallet; the holder comes first.
+            const title = external ? (holder?.name ?? t("externalTitle")) : o.displayName;
             const isYou = Boolean(o.userId && o.userId === currentUserId);
             return (
               <li
                 key={o.address}
-                className="flex flex-wrap items-center gap-3 py-2.5 first:pt-0 last:pb-0"
+                className="flex flex-wrap items-start gap-3 py-3 first:pt-0 last:pb-0"
               >
-                <OwnerAvatar name={o.displayName} image={o.image} external={external} />
-                <div className="min-w-0 flex-1">
+                <OwnerAvatar name={title} image={o.image} external={external} />
+                <div className="min-w-0 flex-1 basis-40 space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
-                    {o.displayName}
+                    <span className="min-w-0 break-words">{title}</span>
                     {isYou && <Badge variant="outline">{tSafes("you")}</Badge>}
                     <Badge variant={external ? "info" : o.kind === "PASSKEY" ? "success" : "warning"}>
                       {o.kind === "PASSKEY" && <Fingerprint className="size-3" />}
@@ -178,22 +219,30 @@ export function OwnersCard({
                       </Badge>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                    {!external && o.email && <span>{o.email}</span>}
-                    <SafeAddress address={o.address} />
-                  </div>
+                  <SafeAddress address={o.address} full className="max-w-full" />
+                  {!external && o.email && (
+                    <p className="text-xs break-all text-muted-foreground">{o.email}</p>
+                  )}
                   {external && (
-                    <p className="text-xs text-muted-foreground">{t("externalHint")}</p>
+                    <p className="text-xs break-words text-muted-foreground">
+                      {[
+                        holder ? t("heldBy", { name: holder.name }) : holders && t("holderUnknown"),
+                        o.label && t("labelIs", { label: o.label }),
+                        t("externalHint"),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
                   )}
                   {o.kind === "MEMBER" && (
-                    <p className="flex items-center gap-1 text-xs text-warning">
-                      <Info className="size-3" />
+                    <p className="flex items-start gap-1 text-xs text-warning">
+                      <Info className="mt-0.5 size-3 shrink-0" />
                       {t("serverKeyHint")}
                     </p>
                   )}
                   {o.kind === "PASSKEY" && o.passkeyReplaced && (
-                    <p className="flex items-center gap-1 text-xs text-warning">
-                      <Info className="size-3" />
+                    <p className="flex items-start gap-1 text-xs text-warning">
+                      <Info className="mt-0.5 size-3 shrink-0" />
                       {t("replacedPasskeyHint")}
                     </p>
                   )}
@@ -201,14 +250,25 @@ export function OwnersCard({
                     <p className="text-xs text-muted-foreground">{tPasskey("deviceOnlyOwnerHint")}</p>
                   )}
                   {o.isFormerMember && (
-                    <p className="flex items-center gap-1 text-xs text-warning">
-                      <Info className="size-3" />
+                    <p className="flex items-start gap-1 text-xs text-warning">
+                      <Info className="mt-0.5 size-3 shrink-0" />
                       {t("formerMember")}
                     </p>
                   )}
                 </div>
-                {canPropose && owners.length > 1 && (
-                  <RemoveOwnerDialog {...shared} owner={o} isYou={isYou} />
+                {canPropose && (
+                  <div className="ml-auto flex gap-1">
+                    <SwapOwnerDialog
+                      {...shared}
+                      holders={known}
+                      owner={o}
+                      title={title}
+                      members={members}
+                    />
+                    {owners.length > 1 && (
+                      <RemoveOwnerDialog {...shared} holders={known} owner={o} title={title} isYou={isYou} />
+                    )}
+                  </div>
                 )}
               </li>
             );
@@ -352,18 +412,15 @@ function AddOwnerDialog({
   owners,
   hasPasskey,
   me,
+  holders,
+  options,
   members,
-}: Shared & { members: MemberOption[] }) {
+}: Shared & { holders: Holders; options: MemberOption[]; members: MemberOption[] }) {
   const t = useTranslations("fund.safes.ownerChange");
-  const tPasskey = useTranslations("fund.safes.passkey");
   const flow = useOwnerChange(safeId, hasPasskey, me);
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<"member" | "external">(
-    members.length > 0 ? "member" : "external",
-  );
-  const [memberUserId, setMemberUserId] = useState("");
-  const [address, setAddress] = useState("");
-  const [label, setLabel] = useState("");
+  const initialMode = () => (options.length > 0 ? ("member" as const) : ("external" as const));
+  const [value, setValue] = useState<NewOwner>(() => emptyNewOwner(initialMode()));
   const [newThreshold, setNewThreshold] = useState(threshold);
   const total = owners.length + 1;
 
@@ -371,41 +428,18 @@ function AddOwnerDialog({
     if (flow.pending) return;
     setOpen(next);
     if (!next) {
-      setMode(members.length > 0 ? "member" : "external");
-      setMemberUserId("");
-      setAddress("");
-      setLabel("");
+      setValue(emptyNewOwner(initialMode()));
       setNewThreshold(threshold);
       flow.reset();
     }
   }
 
-  const onSubmit = () => {
-    const thresholdValue = clampThreshold(newThreshold, total);
-    if (mode === "member") {
-      flow.submit({ kind: "ADD_OWNER", threshold: thresholdValue, memberUserId });
-    } else {
-      flow.submit({
-        kind: "ADD_OWNER",
-        threshold: thresholdValue,
-        address,
-        label: label.trim() === "" ? undefined : label,
-      });
-    }
-  };
-
-  const ready = mode === "member" ? memberUserId !== "" : address.trim() !== "";
-  const pickedMember = members.find((m) => m.userId === memberUserId);
-  const newRule: RuleOwner | null =
-    mode === "member"
-      ? pickedMember
-        ? { kind: "PASSKEY", personId: pickedMember.userId }
-        : null
-      : address.trim() !== ""
-        ? { kind: "EXTERNAL", personId: null }
-        : null;
-  const violation = newRule
-    ? ownerRuleViolation([...owners.map(ruleOwnerOf), newRule], clampThreshold(newThreshold, total))
+  const rule = newOwnerRule(value);
+  const violation = rule
+    ? ownerRuleViolation(
+        [...owners.map((o) => ruleOwnerOf(o, holders)), rule],
+        clampThreshold(newThreshold, total),
+      )
     : null;
 
   return (
@@ -418,84 +452,19 @@ function AddOwnerDialog({
           </Button>
         }
       />
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("addTitle")}</DialogTitle>
           <DialogDescription>{t("addDescription")}</DialogDescription>
         </DialogHeader>
         <ChangeDialogBody chainId={chainId} threshold={threshold} flow={flow}>
-          <div
-            role="radiogroup"
-            aria-label={t("addTitle")}
-            className="inline-flex rounded-lg bg-muted p-0.5"
-          >
-            {(["member", "external"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={mode === m}
-                disabled={m === "member" && members.length === 0}
-                onClick={() => setMode(m)}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50",
-                  mode === m
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {t(m === "member" ? "modeMember" : "modeExternal")}
-              </button>
-            ))}
-          </div>
-
-          {mode === "member" ? (
-            <div className="space-y-2">
-              <Label htmlFor={`add-owner-member-${safeId}`}>{t("member")}</Label>
-              <select
-                id={`add-owner-member-${safeId}`}
-                value={memberUserId}
-                onChange={(e) => setMemberUserId(e.target.value)}
-                className={SELECT_CLASS}
-              >
-                <option value="">{t("pickMember")}</option>
-                {members.map((m) => {
-                  const ok = Boolean(m.passkeyAddress) && m.passkeyDeployed;
-                  return (
-                    <option key={m.userId} value={m.userId} disabled={!ok}>
-                      {m.name === m.email ? m.email : `${m.name} (${m.email})`}
-                      {ok ? "" : ` — ${tPasskey("memberMissing")}`}
-                    </option>
-                  );
-                })}
-              </select>
-              <p className="text-xs text-muted-foreground">{t("memberHint")}</p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <Label htmlFor={`add-owner-address-${safeId}`}>{t("address")}</Label>
-              <Input
-                id={`add-owner-address-${safeId}`}
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="0x…"
-                autoComplete="off"
-                spellCheck={false}
-                className="font-mono text-xs"
-              />
-              <Label htmlFor={`add-owner-label-${safeId}`}>{t("label")}</Label>
-              <Input
-                id={`add-owner-label-${safeId}`}
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder={t("labelPlaceholder")}
-                autoComplete="off"
-                maxLength={60}
-              />
-              <p className="text-xs text-muted-foreground">{t("externalHint")}</p>
-            </div>
-          )}
-
+          <NewOwnerFields
+            value={value}
+            onChange={setValue}
+            options={options}
+            members={members}
+            disabled={flow.pending}
+          />
           <ThresholdStepper
             id={`add-owner-threshold-${safeId}`}
             value={newThreshold}
@@ -503,7 +472,7 @@ function AddOwnerDialog({
             onChange={setNewThreshold}
             disabled={flow.pending}
           />
-          <RecoveryRulesNote violation={violation} teamOwners={legacyCount(owners) + owners.filter((o) => o.kind === "PASSKEY").length + (mode === "member" ? 1 : 0)} />
+          <RecoveryRulesNote violation={violation} teamOwners={legacyCount(owners) + owners.filter((o) => o.kind === "PASSKEY").length + (value.mode === "member" ? 1 : 0)} />
           {legacyCount(owners) > 0 && (
             <CustodyNote threshold={clampThreshold(newThreshold, total)} memberOwners={legacyCount(owners)} />
           )}
@@ -511,9 +480,112 @@ function AddOwnerDialog({
         <ChangeDialogFooter
           flow={flow}
           onClose={() => onOpenChange(false)}
-          onSubmit={onSubmit}
-          disabled={!ready || violation !== null}
+          onSubmit={() =>
+            flow.submit({
+              kind: "ADD_OWNER",
+              threshold: clampThreshold(newThreshold, total),
+              ...newOwnerChange(value),
+            })
+          }
+          disabled={!newOwnerReady(value) || violation !== null}
           confirmLabel={t("addConfirm")}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Replace one owner with another, in one Safe transaction.
+function SwapOwnerDialog({
+  safeId,
+  chainId,
+  threshold,
+  owners,
+  hasPasskey,
+  me,
+  holders,
+  owner,
+  title,
+  members,
+}: Shared & { holders: Holders; owner: OwnerRow; title: string; members: MemberOption[] }) {
+  const t = useTranslations("fund.safes.owners.swap");
+  const flow = useOwnerChange(safeId, hasPasskey, me);
+  const [open, setOpen] = useState(false);
+  const rest = owners.filter((o) => !sameAddress(o.address, owner.address));
+  // Members who are not owners once this one is gone (never the same key again).
+  const options = members.filter(
+    (m) =>
+      !sameAddress(owner.address, m.passkeyAddress) &&
+      !rest.some(
+        (o) =>
+          (o.userId && o.userId === m.userId) ||
+          sameAddress(o.address, m.signerAddress) ||
+          sameAddress(o.address, m.passkeyAddress),
+      ),
+  );
+  const initialMode = () => (options.length > 0 ? ("member" as const) : ("external" as const));
+  const [value, setValue] = useState<NewOwner>(() => emptyNewOwner(initialMode()));
+
+  function onOpenChange(next: boolean) {
+    if (flow.pending) return;
+    setOpen(next);
+    if (!next) {
+      setValue(emptyNewOwner(initialMode()));
+      flow.reset();
+    }
+  }
+
+  // As the server judges it: a Safe that already breaks the rules may still
+  // be changed when the change makes nothing worse.
+  const rule = newOwnerRule(value);
+  const check = rule
+    ? checkOwnerChange(
+        { owners: owners.map((o) => ruleOwnerOf(o, holders)), threshold },
+        { owners: [...rest.map((o) => ruleOwnerOf(o, holders)), rule], threshold },
+      )
+    : null;
+  const violation = check && !check.ok ? check.violation : null;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogTrigger
+        render={
+          <Button size="sm" variant="ghost">
+            <Repeat className="size-4" />
+            {t("trigger")}
+          </Button>
+        }
+      />
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="pr-6 break-words">{t("title", { owner: title })}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
+        </DialogHeader>
+        <ChangeDialogBody chainId={chainId} threshold={threshold} flow={flow}>
+          <div className="space-y-1 rounded-lg bg-muted/40 px-3 py-2">
+            <p className="text-xs text-muted-foreground">{t("current")}</p>
+            <p className="font-mono text-xs break-all">{owner.address}</p>
+          </div>
+          <NewOwnerFields
+            value={value}
+            onChange={setValue}
+            options={options}
+            members={members}
+            disabled={flow.pending}
+          />
+          <RecoveryRulesNote
+            violation={violation}
+            teamOwners={rest.filter((o) => o.kind !== "EXTERNAL").length + (value.mode === "member" ? 1 : 0)}
+          />
+        </ChangeDialogBody>
+        <ChangeDialogFooter
+          flow={flow}
+          onClose={() => onOpenChange(false)}
+          onSubmit={() =>
+            flow.submit({ kind: "SWAP_OWNER", oldOwner: owner.address, ...newOwnerChange(value) })
+          }
+          disabled={!newOwnerReady(value) || violation !== null}
+          confirmLabel={t("confirm")}
         />
       </DialogContent>
     </Dialog>
@@ -528,8 +600,10 @@ function RemoveOwnerDialog({
   hasPasskey,
   me,
   owner,
+  title,
   isYou,
-}: Shared & { owner: OwnerRow; isYou: boolean }) {
+  holders,
+}: Shared & { owner: OwnerRow; title: string; isYou: boolean; holders: Holders }) {
   const t = useTranslations("fund.safes.ownerChange");
   const flow = useOwnerChange(safeId, hasPasskey, me);
   const remaining = owners.length - 1;
@@ -538,7 +612,10 @@ function RemoveOwnerDialog({
   const [newThreshold, setNewThreshold] = useState(initial);
   const mustDrop = threshold > remaining;
   const rest = owners.filter((o) => !sameAddress(o.address, owner.address));
-  const violation = ownerRuleViolation(rest.map(ruleOwnerOf), clampThreshold(newThreshold, remaining));
+  const violation = ownerRuleViolation(
+    rest.map((o) => ruleOwnerOf(o, holders)),
+    clampThreshold(newThreshold, remaining),
+  );
 
   function onOpenChange(next: boolean) {
     if (flow.pending) return;
@@ -565,9 +642,9 @@ function RemoveOwnerDialog({
       />
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t("removeTitle", { owner: owner.displayName })}</DialogTitle>
-          <DialogDescription>
-            {t("removeDescription", { address: shortAddress(owner.address) })}
+          <DialogTitle className="pr-6 break-words">{t("removeTitle", { owner: title })}</DialogTitle>
+          <DialogDescription className="[overflow-wrap:anywhere]">
+            {t("removeDescription", { address: owner.address })}
           </DialogDescription>
         </DialogHeader>
         <ChangeDialogBody chainId={chainId} threshold={threshold} flow={flow}>
@@ -614,13 +691,21 @@ function RemoveOwnerDialog({
   );
 }
 
-function ChangeThresholdDialog({ safeId, chainId, threshold, owners, hasPasskey, me }: Shared) {
+function ChangeThresholdDialog({
+  safeId,
+  chainId,
+  threshold,
+  owners,
+  hasPasskey,
+  me,
+  holders,
+}: Shared & { holders: Holders }) {
   const t = useTranslations("fund.safes.ownerChange");
   const flow = useOwnerChange(safeId, hasPasskey, me);
   const [open, setOpen] = useState(false);
   const [newThreshold, setNewThreshold] = useState(threshold);
   const value = clampThreshold(newThreshold, owners.length);
-  const violation = ownerRuleViolation(owners.map(ruleOwnerOf), value);
+  const violation = ownerRuleViolation(owners.map((o) => ruleOwnerOf(o, holders)), value);
 
   function onOpenChange(next: boolean) {
     if (flow.pending) return;

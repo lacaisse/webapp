@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { getAddress } from "viem";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // services/safe/sync.ts against an in-memory Prisma (test-fake-prisma.ts),
 // with the real proposals.ts for execution / bookkeeping. Chain reads, the
@@ -44,13 +44,27 @@ vi.mock("@/services/safe/safe-tx", async (importOriginal) => ({
   recoverSafeTxSigner,
 }));
 
+const alerts = vi.hoisted(() => ({ notifySafe: vi.fn() }));
+vi.mock("@/services/safe/alerts", () => alerts);
+vi.mock("@/services/safe/verify/context", () => ({
+  txContextFor: vi.fn(async () => ({ tokens: [], orders: [] })),
+}));
+// The rows here carry stand-in hashes: the check passes unless a test says
+// otherwise (proposals.test.ts runs the real one).
+const verify = vi.hoisted(() => ({
+  checkSafeTx: vi.fn((): { ok: boolean; reason?: string; decoded: null } => ({ ok: true, decoded: null })),
+}));
+vi.mock("@/services/safe/verify/types", () => verify);
+
 vi.mock("@/services/transaction-annotation/annotate", () => ({
   annotateTransaction: vi.fn(),
   ANNOTATION_KINDS: { safeTransfer: "SAFE_TRANSFER" },
   ANNOTATION_TRIGGERS: { safeTransfer: "SAFE_TRANSFER" },
 }));
 
+import { sealWith, type SealedSafe } from "./address-seal-core";
 import { contractSignature } from "./passkey-signature";
+import { safeAddressFor, sortSafeOwners } from "./safe-address";
 import { fake, resetFake } from "./test-fake-prisma";
 import { syncSafe } from "./sync";
 
@@ -109,6 +123,9 @@ beforeEach(() => {
   txService.getMultisigTransaction.mockResolvedValue(null);
   txService.listPendingTransactions.mockResolvedValue([]);
   relayer.findSafeExecution.mockResolvedValue(null);
+  relayer.readSafeConfig.mockResolvedValue({});
+  relayer.describeSafeConfigDrift.mockReturnValue(null);
+  verify.checkSafeTx.mockReturnValue({ ok: true, decoded: null });
 
   db.fundSigner.push({ id: "signer-a", fundId: FUND_ID, userId: "u-a", address: A, privateKeyEnc: "enc" });
   db.fundSafe.push({
@@ -458,5 +475,187 @@ describe("syncSafe superseded annotation (S12)", () => {
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
     expect(tx.status).toBe("SUPERSEDED");
     expect(tx.errorMessage).toBeNull();
+  });
+});
+
+describe("sync and the check against the proposal (plan lc2)", () => {
+  const remoteOf = (hash: string, confirmations: { owner: string; signature: string }[]) => ({
+    safeTxHash: hash,
+    nonce: 0,
+    isExecuted: false,
+    isSuccessful: null,
+    transactionHash: null,
+    executionDate: null,
+    confirmations: confirmations.map((c) => ({ ...c, signatureType: "EOA", submissionDate: "" })),
+  });
+
+  it("mirrors passkey signatures too", async () => {
+    const tx = addTx();
+    db.fundSafeSignature.push({ id: "s-p", transactionId: tx.id, ownerAddress: P, signature: sig("3c"), source: "PASSKEY" });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(txService.proposeTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ safeTxHash: tx.safeTxHash, sender: P, signature: sig("3c") }),
+    );
+  });
+
+  it("sends again our confirmations the service does not have", async () => {
+    const tx = addTx();
+    db.fundSafeSignature.push(
+      { id: "s-a", transactionId: tx.id, ownerAddress: A, signature: sig("1a"), source: "LACAISSE" },
+      { id: "s-p", transactionId: tx.id, ownerAddress: P, signature: sig("3c"), source: "PASSKEY" },
+    );
+    txService.listPendingTransactions.mockResolvedValue([remoteOf(tx.safeTxHash, [{ owner: A.toLowerCase(), signature: sig("1a") }])]);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(txService.confirmTransaction).toHaveBeenCalledTimes(1);
+    expect(txService.confirmTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ safeTxHash: tx.safeTxHash, signature: sig("3c") }),
+    );
+  });
+
+  it("clears a recorded mismatch once the check passes again, with or without the service", async () => {
+    for (const serviceOn of [true, false]) {
+      txService.isTxServiceEnabled.mockReturnValue(serviceOn);
+      const tx = addTx({ errorMessage: "tx_mismatch: token" });
+      verify.checkSafeTx.mockReturnValue({ ok: true, decoded: null });
+      await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+      expect(tx.errorMessage).toBeNull();
+      db.fundSafeTransaction.length = 0;
+    }
+  });
+
+  it("leaves a recorded mismatch when the check cannot run now", async () => {
+    const tx = addTx({ errorMessage: "tx_mismatch: token" });
+    verify.checkSafeTx.mockImplementation(() => {
+      throw new Error("rpc down");
+    });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(tx.errorMessage).toBe("tx_mismatch: token");
+  });
+
+  it("neither publishes nor feeds a row that fails its check, and does not execute it", async () => {
+    const tx = addTx();
+    db.fundSafeSignature.push({ id: "s-a", transactionId: tx.id, ownerAddress: A, signature: sig("1a"), source: "LACAISSE" });
+    verify.checkSafeTx.mockReturnValue({ ok: false, reason: "recipient", decoded: null });
+    txService.listPendingTransactions.mockResolvedValue([
+      remoteOf(tx.safeTxHash, [{ owner: X.toLowerCase(), signature: sig("2b") }]),
+    ]);
+    recoverSafeTxSigner.mockResolvedValue(X);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(db.fundSafeSignature.some((s) => s.ownerAddress === X)).toBe(false);
+    expect(txService.confirmTransaction).not.toHaveBeenCalled();
+    expect(relayer.execSafeTransaction).not.toHaveBeenCalled();
+    expect(tx).toMatchObject({ status: "PENDING", errorMessage: "tx_mismatch: recipient" });
+
+    // Not mirrored when the service lacks it either.
+    txService.listPendingTransactions.mockResolvedValue([]);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(txService.proposeTransaction).not.toHaveBeenCalled();
+  });
+
+  it("does not import transactions proposed in Safe{Wallet} only", async () => {
+    txService.listPendingTransactions.mockResolvedValue([remoteOf(`0x${"ab".repeat(32)}`, [])]);
+    addTx();
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(db.fundSafeTransaction).toHaveLength(1);
+  });
+
+  it("announces an owner change seen on chain once, and config drift", async () => {
+    chain([A, X, Y], 2, 0);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    const changed = alerts.notifySafe.mock.calls.filter(([a]) => a.event === "owners_changed").map(([a]) => a);
+    expect(changed).toEqual([expect.objectContaining({ source: "sync", threshold: 2, owners: [A, X, Y] })]);
+
+    relayer.describeSafeConfigDrift.mockReturnValue("module enabled");
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    const drift = alerts.notifySafe.mock.calls.filter(([a]) => a.event === "config_drift" && !a.topic);
+    expect(drift).toHaveLength(1);
+  });
+
+  it("keeps an external owner's holder from the executed proposal", async () => {
+    addTx({
+      status: "EXECUTED",
+      kind: "ADD_OWNER",
+      executedAt: new Date(),
+      summary: { kind: "ADD_OWNER", owner: Y, ownerLabel: "Ledger", threshold: 2, holder: { holderUserId: null, holderName: "Ana" } },
+    });
+    chain([A, X, Y], 2, 1);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(db.fundSafeOwner.find((o) => o.address === Y)).toMatchObject({ kind: "EXTERNAL", label: "Ledger", holderName: "Ana" });
+  });
+});
+
+describe("sync checks the Safe's address against its seal (R2-1)", () => {
+  const SALT = "77";
+  const KEY = "ab".repeat(32);
+  const created = safeAddressFor({ chainId: 100, saltNonce: BigInt(SALT), owners: [A, X, Y], threshold: 2 });
+  const safeRow = () => db.fundSafe.find((s) => s.id === SAFE_ID)!;
+  const addressMails = () =>
+    alerts.notifySafe.mock.calls.map(([a]) => a).filter((a) => a.event === "config_drift");
+
+  function asCreated(over: Record<string, unknown> = {}) {
+    Object.assign(safeRow(), {
+      address: created,
+      saltNonce: SALT,
+      setupOwners: sortSafeOwners([A, X, Y]),
+      setupThreshold: 2,
+      addressSeal: null,
+      ...over,
+    });
+  }
+  const seal = () => sealWith(Buffer.from(KEY, "hex"), { ...safeRow(), fundId: FUND_ID } as unknown as SealedSafe);
+
+  beforeEach(() => vi.stubEnv("APP_CRED_KEY", KEY));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("a sealed Safe whose setup gives its address sends nothing", async () => {
+    asCreated();
+    safeRow().addressSeal = seal();
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(addressMails()).toEqual([]);
+  });
+
+  it("a Safe without a seal asks once per Safe to confirm the address; nothing is searched or stored", async () => {
+    asCreated({ setupOwners: [], setupThreshold: null });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    const mails = addressMails();
+    // The same ref each time: alerts.ts keeps one mail per ref and recipient.
+    expect(mails).toHaveLength(2);
+    const ref = `${SAFE_ID}.address-unconfirmed.${created.toLowerCase()}`;
+    expect(new Set(mails.map((m) => (m as { ref?: string }).ref))).toEqual(new Set([ref]));
+    expect(mails[0]).toMatchObject({ topic: "address_unconfirmed", warning: "" });
+    expect(safeRow().setupOwners).toEqual([]);
+    expect(safeRow().addressSeal).toBeNull();
+  });
+
+  it("an unconfirmed Safe whose address changes asks again, under a new ref", async () => {
+    asCreated({ setupOwners: [], setupThreshold: null });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    safeRow().address = getAddress("0x00000000000000000000000000000000000abcde");
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(addressMails().map((m) => (m as { ref?: string }).ref)).toEqual([
+      `${SAFE_ID}.address-unconfirmed.${created.toLowerCase()}`,
+      `${SAFE_ID}.address-unconfirmed.0x00000000000000000000000000000000000abcde`,
+    ]);
+  });
+
+  it("a wrong seal is reported like an address that differs", async () => {
+    asCreated();
+    safeRow().addressSeal = sealWith(Buffer.alloc(32, 1), { ...safeRow(), fundId: FUND_ID } as unknown as SealedSafe);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(addressMails()).toEqual([
+      expect.objectContaining({ warning: expect.stringMatching(/^address:/) }),
+    ]);
+    expect(addressMails()[0]).not.toHaveProperty("topic");
+  });
+
+  it("reports an address that differs from its recorded setup", async () => {
+    asCreated({ address: SAFE });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(alerts.notifySafe).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "config_drift", warning: expect.stringMatching(/^address:/) }),
+    );
   });
 });

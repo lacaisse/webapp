@@ -32,6 +32,8 @@ export type SafeTx = {
 // a transaction from this, never by decoding calldata. `*Label` fields are
 // resolved at proposal time (member name, account name, external owner
 // label) so history stays readable after renames.
+export type OwnerHolder = { holderUserId: string | null; holderName: string | null };
+
 export type SafeTxSummary =
   | {
       kind: "TOKEN_TRANSFER";
@@ -56,6 +58,9 @@ export type SafeTxSummary =
       // On-chain threshold when the change was proposed (so the UI can show
       // "2 → 1"). Missing on rows written before it existed.
       previousThreshold?: number;
+      // Who holds an external wallet (a team member or a typed name), for the
+      // rules on one person's keys. Display data like the label.
+      holder?: OwnerHolder;
     }
   | {
       kind: "REMOVE_OWNER";
@@ -75,6 +80,7 @@ export type SafeTxSummary =
       // replaced passkey to the new one (`replaced_passkey`). Recorded so
       // the Safe's history says what the swap was for.
       migration?: OwnerMigrationReason;
+      holder?: OwnerHolder;
     }
   | {
       kind: "CHANGE_THRESHOLD";
@@ -127,7 +133,19 @@ export type SafeErrorCode =
   | "rules_one_person" // owner rules: one person's keys alone must not meet the threshold
   | "server_key_retired" // LEGACY key no longer signs (migrated / erased)
   | "operation_refused" // DelegateCall to anything but MultiSendCallOnly
-  | "invalid_state"; // e.g. acting on a non-ACTIVE safe or non-PENDING tx
+  | "invalid_state" // e.g. acting on a non-ACTIVE safe or non-PENDING tx
+  | "tx_mismatch" // the stored fields do not decode to what the proposal says (services/safe/verify)
+  | "signer_mismatch" // a passkey signer row does not match its derived address / pinned verifiers
+  | "owner_key_changed" // a team member's active signing key is not the one the form showed
+  | "address_mismatch" // the Safe's address differs from its seal or recorded setup (address-seal.ts)
+  | "config_drift" // the Safe's singleton / guard / modules / fallback handler are not canonical
+  | "owner_refused" // the new owner is not allowed (e.g. a contract or the Safe itself)
+  | "recipient_refused" // the recipient is not allowed (e.g. the Safe itself)
+  | "replace_below_quorum" // replacing a key would leave a Safe below its threshold: acknowledgement needed
+  | "price_refused" // a conversion quote is too far from the reference price, or no price
+  | "conversion_open" // a conversion is still in progress on this Safe
+  | "signing_moved" // signing happens on the signing host
+  | "rate_limited"; // too many attempts
 
 export class SafeError extends Error {
   readonly code: SafeErrorCode;

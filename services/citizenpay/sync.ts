@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import "server-only";
 
+import { httpUrlOrNull } from "@/lib/http-url";
 import type { FeeCollectionFrequency } from "@/services/db/generated/enums";
 
 import {
@@ -99,7 +100,8 @@ export function normaliseTreasury(wire: TreasuryWire): TokenInfo {
   const tokenAddress = t.address ?? wire.token_address ?? null;
   const tokenName = t.name ?? wire.name ?? null;
   const tokenSymbol = t.symbol ?? wire.symbol ?? null;
-  const tokenLogoUrl = t.logo ?? wire.logo ?? null;
+  // Rendered as an image source: keep an http(s) URL only.
+  const tokenLogoUrl = httpUrlOrNull(t.logo ?? wire.logo ?? null);
   const decimalsRaw = t.decimals ?? wire.decimals;
   const tokenDecimals =
     typeof decimalsRaw === "number" && Number.isFinite(decimalsRaw)

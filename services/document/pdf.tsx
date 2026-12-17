@@ -14,6 +14,8 @@ import {
   renderToBuffer,
 } from "@react-pdf/renderer";
 
+import { parseHttpUrl } from "@/lib/http-url";
+
 // Renders an editable document body (markdown-ish text, already interpolated)
 // to a PDF buffer via @react-pdf/renderer. We deliberately support only the
 // small markdown subset the letter templates use — headings (`#`/`##`),
@@ -116,9 +118,10 @@ const styles = StyleSheet.create({
 // and (b) skip unsupported formats (e.g. SVG) gracefully rather than throwing
 // mid-render. Returns null on any failure — the caller falls back to the name.
 async function loadLogoDataUri(logoUrl: string | null): Promise<string | null> {
-  if (!logoUrl) return null;
+  const src = parseHttpUrl(logoUrl);
+  if (!src) return null;
   try {
-    const res = await fetch(logoUrl);
+    const res = await fetch(src);
     if (!res.ok) return null;
     const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
     const type = contentType.includes("png")

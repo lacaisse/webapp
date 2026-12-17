@@ -13,3 +13,23 @@ export function signingPasskeyRpId(appDomain: string, requestHost: string): stri
   const host = requestHost.split(":")[0] ?? "";
   return host || "localhost";
 }
+
+/**
+ * The rpID a stored signing key is verified against: the one recorded at
+ * registration, else (rows from before it was recorded, `rpId` null) what
+ * `signingPasskeyRpId` gave then, which is APP_DOMAIN in production.
+ */
+export function passkeyRowRpId(rowRpId: string | null, appDomain: string, requestHost: string): string {
+  return rowRpId ?? signingPasskeyRpId(appDomain, requestHost);
+}
+
+/**
+ * Whether `rpId` may be recorded for a new signing key: the apex or a host
+ * below it (a signing host), and in dev any `*.localhost`.
+ */
+export function isAllowedSigningRpId(rpId: string, appDomain: string): boolean {
+  const id = rpId.toLowerCase();
+  if (!id || id !== rpId || id.includes(":") || id.includes("/")) return false;
+  if (id === appDomain || id.endsWith(`.${appDomain}`)) return true;
+  return appDomain === "localhost" && id.endsWith(".localhost");
+}

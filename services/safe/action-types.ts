@@ -3,6 +3,9 @@
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
 
 import { REAUTH_REQUIRED } from "@/services/auth/step-up-types";
+import type { FundRole } from "@/services/db/generated/enums";
+import type { QuorumRisk, SignerCheck } from "./passkey-signers";
+import type { SignableTx } from "./signing-core";
 import type { SafeTransfersPage } from "./transfers";
 
 // Result types of the Safe server actions (services/safe/admin-actions.ts).
@@ -15,8 +18,13 @@ import type { SafeTransfersPage } from "./transfers";
 export { REAUTH_REQUIRED, isReauthRequired } from "@/services/auth/step-up-types";
 export type ActionError = { error: string; code?: typeof REAUTH_REQUIRED };
 
-export type SafeActionResult = { error: string } | { ok: true };
-export type CreateSafeActionResult = { error: string } | { ok: true; safeId: string };
+// Every result that may carry `reauth_required` includes ActionError.
+export type SafeActionResult = ActionError | { ok: true };
+// The confirm-address dialog: what the chain says now.
+export type SafeOnChainResult =
+  | ActionError
+  | { ok: true; address: string; chainId: number; owners: string[]; threshold: number };
+export type CreateSafeActionResult = ActionError | { ok: true; safeId: string };
 export type ProposeActionResult =
   | ActionError
   | {
@@ -36,7 +44,11 @@ export type SignActionResult =
 // Signing passkey registration (services/safe/passkey-actions.ts).
 export type PasskeyRegistrationStartResult =
   | ActionError
+  // Replacing would leave these Safes below their threshold: ask again with
+  // acknowledgeQuorum: true after showing them.
+  | { error: string; code: "replace_below_quorum"; risks: QuorumRisk[] }
   | { ok: true; challengeId: string; options: PublicKeyCredentialCreationOptionsJSON };
+export type QuorumRisksActionResult = { error: string } | { ok: true; risks: QuorumRisk[] };
 export type PasskeyRegistrationFinishResult =
   | { error: string }
   | {
@@ -47,7 +59,33 @@ export type PasskeyRegistrationFinishResult =
       backupState: boolean;
       deployError: string | null;
     };
-export type PasskeyDeployResult = { error: string } | { ok: true; address: string };
+export type PasskeyDeployResult = ActionError | { ok: true; address: string };
+
+// prepareSigningAction: the transaction as the browser must decode, re-hash
+// and show it, and the key to sign with (services/safe/signing-core.ts).
+export type PrepareSigningActionResult = { error: string } | ({ ok: true } & SignableTx);
+
+// A team member who could own a Safe, with the signing key a new Safe would
+// list for them (listSafeSignerCandidatesAction): the derived address and
+// the result of checking the stored row against it, so the forms show the
+// address that will become the owner (or why it cannot).
+export type SafeSignerCandidate = {
+  userId: string;
+  name: string | null;
+  email: string;
+  role: FundRole;
+  key: {
+    address: string;
+    registeredAt: string; // ISO
+    check: SignerCheck;
+  } | null;
+};
+export type SafeSignerCandidatesResult = { error: string } | { ok: true; candidates: SafeSignerCandidate[] };
+
+// Who holds each external owner of a Safe (listSafeOwnerHoldersAction): a
+// team member (userId set, `name` is theirs) or a typed name.
+export type SafeOwnerHolderView = { address: string; userId: string | null; name: string };
+export type SafeOwnerHoldersResult = { error: string } | { ok: true; holders: SafeOwnerHolderView[] };
 
 // What the browser needs to run a signing ceremony for the current user.
 export type SigningPasskeyHandle = {
@@ -56,7 +94,7 @@ export type SigningPasskeyHandle = {
   address: string; // the signer contract (the Safe owner)
   rpId: string;
 };
-export type WithdrawActionResult = { error: string } | { ok: true; mirrored: boolean };
+export type WithdrawActionResult = ActionError | { ok: true; mirrored: boolean };
 export type SafeTransfersActionResult =
   | { error: string }
   | ({ ok: true } & SafeTransfersPage);

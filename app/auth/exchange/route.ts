@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/services/auth/better-auth";
 import { consumeExchangeCode } from "@/services/auth/exchange";
+import { normalHost } from "@/services/auth/session-host";
 import { getApexUrl } from "@/services/fund/server";
 import { getHostType } from "@/services/host/server";
 import { sameOriginPath } from "@/services/http/same-origin-path";
@@ -59,7 +60,11 @@ export async function GET(request: NextRequest) {
   const ctx = await auth.$context;
   let session;
   try {
-    session = await ctx.internalAdapter.createSession(exchanged.userId, false);
+    // Bound to this host (services/auth/session-host.ts), like every
+    // session Better Auth makes inside a request.
+    session = await ctx.internalAdapter.createSession(exchanged.userId, false, {
+      host: normalHost(hostHeader),
+    });
   } catch {
     return errorRedirect("session-create-failed");
   }

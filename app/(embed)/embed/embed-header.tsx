@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { parseHttpUrl } from "@/lib/http-url";
 
 // Shared masthead for every widget: the fund's logo and name, so a visitor on
 // a third-party page can see whose numbers these are.
@@ -17,10 +18,10 @@ export function EmbedHeader({
 }) {
   return (
     <header className="flex items-center gap-2 border-b pb-2">
-      {logoUrl ? (
+      {parseHttpUrl(logoUrl) ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={logoUrl}
+          src={parseHttpUrl(logoUrl) ?? undefined}
           alt=""
           className="size-6 rounded object-contain"
           width={24}

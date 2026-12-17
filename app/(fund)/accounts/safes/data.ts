@@ -23,10 +23,22 @@ import {
   type SafeTransfersFund,
   type SafeTransfersPage,
 } from "@/services/safe/transfers";
-import type { SafeTxSummary } from "@/services/safe/types";
+import { safeAddressProof, type ProofRow } from "@/services/safe/address-seal";
+import type { SafeAddressProof } from "@/services/safe/safe-address";
+import type { Address, Hex, SafeTxSummary } from "@/services/safe/types";
+import { txContextFor } from "@/services/safe/verify/context";
+import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "@/services/safe/verify/context-rule";
+import {
+  checkSafeTx,
+  decodeSafeTx,
+  type DecodedSafeTx,
+  type RawSafeTx,
+  type TxContext,
+  type TxMismatch,
+} from "@/services/safe/verify/types";
 
 import { getAccountOptions } from "../data";
-import { isDeployedAddress, parseSummary, shortAddress } from "./format";
+import { isDeployedAddress, parseSummary, shortAddress, TX_MISMATCH_PREFIX } from "./format";
 
 // Loaders for the Safes views. cache()-wrapped so repeat reads in one render
 // share a round-trip. Every query is scoped by the fund id the page got from
@@ -47,6 +59,11 @@ const OPEN_STATUSES: FundSafeTxStatus[] = ["PENDING", "EXECUTING", "FAILED"];
 // List
 // ---------------------------------------------------------------------------
 
+/** The address proof of a Safe row; a pending placeholder proves nothing yet. */
+function proofOf(r: ProofRow): SafeAddressProof {
+  return isDeployedAddress(r.address) ? safeAddressProof(r) : "unproven";
+}
+
 export type SafeListRow = {
   id: string;
   name: string;
@@ -58,6 +75,7 @@ export type SafeListRow = {
   ownerCount: number;
   pendingCount: number;
   balance: string | null; // human token units, null when unavailable
+  addressProof: SafeAddressProof; // services/safe/safe-address.ts
 };
 
 async function balancesFor(
@@ -104,6 +122,11 @@ export const getSafes = cache(
         threshold: true,
         status: true,
         errorMessage: true,
+        fundId: true,
+        saltNonce: true,
+        setupOwners: true,
+        setupThreshold: true,
+        addressSeal: true,
         _count: {
           select: {
             owners: { where: { removedAt: null } },
@@ -134,6 +157,7 @@ export const getSafes = cache(
         ownerCount: r._count.owners,
         pendingCount: r._count.transactions,
         balance: byAddress.get(r.address.toLowerCase()) ?? null,
+        addressProof: proofOf(r),
       })),
       balancesError: error,
     };
@@ -182,6 +206,7 @@ export type SafeSignatureView = {
   source: FundSafeSignatureSource;
   signedAt: string;
   userName: string | null; // who clicked Sign (LACAISSE)
+  userId: string | null; // the same person's id (null: signed outside La Caisse)
 };
 
 export type SafeTxView = {
@@ -199,7 +224,100 @@ export type SafeTxView = {
   createdAt: string;
   proposedBy: { id: string; name: string } | null;
   signatures: SafeSignatureView[];
+  // The fields the safeTxHash commits to (null when the stored operation is
+  // not 0 or 1), the context the check used and its result. Open rows are
+  // checked; settled rows are only decoded.
+  raw: RawSafeTx | null;
+  ctx: TxContext | null;
+  check: SafeTxCheckView;
 };
+
+// The check of one row as the page shows it. `mismatch` with `stored` = the
+// server already refused the row (errorMessage `tx_mismatch:`); `unavailable`
+// = the context could not be loaded now, which is not a verdict.
+export type SafeTxCheckView =
+  | { state: "ok"; decoded: DecodedSafeTx }
+  | { state: "mismatch"; reason: TxMismatch; decoded: DecodedSafeTx | null; stored: boolean }
+  | { state: "unavailable"; decoded: DecodedSafeTx | null }
+  | { state: "settled"; decoded: DecodedSafeTx | null };
+
+
+const MISMATCH_REASONS: readonly TxMismatch[] = [
+  "hash", "operation", "unknown_call", "kind", "recipient", "amount", "token", "owner", "threshold", "order",
+];
+
+export function rawFromRow(
+  chainId: number,
+  safeAddress: string,
+  row: { to: string; value: string; data: string; operation: number; nonce: number },
+): RawSafeTx | null {
+  if (row.operation !== 0 && row.operation !== 1) return null;
+  return {
+    chainId,
+    safeAddress: safeAddress as Address,
+    to: row.to as Address,
+    value: row.value,
+    data: row.data as Hex,
+    operation: row.operation,
+    nonce: row.nonce,
+  };
+}
+
+function decodeOrNull(raw: RawSafeTx | null): DecodedSafeTx | null {
+  if (!raw) return null;
+  try {
+    return decodeSafeTx(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The check view of one row. `ctx` is the loaded context, or "unavailable"
+ * when loading it failed; `open` rows are checked, settled ones only decoded.
+ */
+export function txCheckView(a: {
+  raw: RawSafeTx | null;
+  row: { safeTxHash: string; kind: string; summary: unknown; errorMessage: string | null };
+  open: boolean;
+  ctx: TxContext | "unavailable";
+}): SafeTxCheckView {
+  const { raw, row } = a;
+  if (!a.open) return { state: "settled", decoded: decodeOrNull(raw) };
+  const stored = row.errorMessage?.startsWith(TX_MISMATCH_PREFIX)
+    ? storedReason(row.errorMessage.slice(TX_MISMATCH_PREFIX.length))
+    : null;
+  if (!raw) return { state: "mismatch", reason: "operation", decoded: null, stored: stored !== null };
+  if (a.ctx === "unavailable") {
+    const decoded = decodeOrNull(raw);
+    return stored
+      ? { state: "mismatch", reason: stored, decoded, stored: true }
+      : { state: "unavailable", decoded };
+  }
+  const check = checkSafeTx({
+    raw,
+    safeTxHash: row.safeTxHash as Hex,
+    kind: row.kind,
+    summary: row.summary as SafeTxSummary,
+    ctx: a.ctx,
+  });
+  // A token of this transaction could not be read now: no verdict.
+  if (checkNotPossible(check, { raw, summary: row.summary, ctx: a.ctx })) {
+    return stored
+      ? { state: "mismatch", reason: stored, decoded: check.decoded, stored: true }
+      : { state: "unavailable", decoded: check.decoded };
+  }
+  if (!check.ok) return { state: "mismatch", reason: check.reason, decoded: check.decoded, stored: stored !== null };
+  // A fresh check that passes wins over a refusal recorded earlier (the
+  // server clears it on its next check); the stored one is only shown when
+  // no fresh check was possible (above).
+  return { state: "ok", decoded: check.decoded };
+}
+
+function storedReason(text: string): TxMismatch {
+  const word = text.trim().split(/[\s:,.]/)[0] as TxMismatch;
+  return MISMATCH_REASONS.includes(word) ? word : "kind";
+}
 
 export type SafeDetail = {
   id: string;
@@ -211,6 +329,9 @@ export type SafeDetail = {
   deployTxHash: string | null;
   errorMessage: string | null;
   configWarning: string | null; // non-canonical wiring found by sync (review S6)
+  // The address against the setup it was created with: "differs" blocks
+  // every action and the address is not offered as a deposit address.
+  addressProof: SafeAddressProof;
   lastSyncedAt: string | null;
   owners: SafeOwnerView[]; // current (not removed)
   formerOwners: SafeOwnerView[]; // removed on chain, kept for labels
@@ -300,7 +421,47 @@ export const getSafe = cache(
       };
     });
 
-    const transactions: SafeTxView[] = safe.transactions.map((tx) => ({
+    // A FAILED tx stays "open" (retryable) until something executed at its
+    // nonce or later — then it's stale and belongs to history.
+    const highestExecuted = safe.transactions.reduce(
+      (max, tx) => (tx.status === "EXECUTED" ? Math.max(max, tx.nonce) : max),
+      -1,
+    );
+    const isOpenRow = (tx: { status: FundSafeTxStatus; nonce: number }) =>
+      tx.status === "PENDING" ||
+      tx.status === "EXECUTING" ||
+      (tx.status === "FAILED" && tx.nonce > highestExecuted);
+
+    // One context per conversion (tokens + that conversion's orders); a load
+    // that fails makes those rows "unavailable", never ok.
+    const contexts = new Map<string, Promise<TxContext | "unavailable">>();
+    const contextFor = (kind: string, conversionId: string | null) => {
+      if (!kindNeedsContext(kind)) return Promise.resolve(EMPTY_TX_CONTEXT);
+      const key = conversionId ?? "";
+      let p = contexts.get(key);
+      if (!p) {
+        p = txContextFor({ fundId, chainId: safe.chainId, conversionId }).catch((e: unknown) => {
+          console.warn("[safes] transaction context unavailable", safe.id, e instanceof Error ? e.message : e);
+          return "unavailable" as const;
+        });
+        contexts.set(key, p);
+      }
+      return p;
+    };
+    const checked = await Promise.all(
+      safe.transactions.map(async (tx) => {
+        const raw = rawFromRow(safe.chainId, safe.address, tx);
+        const open = isOpenRow(tx);
+        const ctx = open ? await contextFor(tx.kind, tx.conversionId) : null;
+        return {
+          raw,
+          ctx: ctx === "unavailable" ? null : ctx,
+          check: txCheckView({ raw, row: tx, open, ctx: ctx ?? EMPTY_TX_CONTEXT }),
+        };
+      }),
+    );
+
+    const transactions: SafeTxView[] = safe.transactions.map((tx, i) => ({
       id: tx.id,
       nonce: tx.nonce,
       kind: tx.kind,
@@ -321,19 +482,11 @@ export const getSafe = cache(
         source: s.source,
         signedAt: s.signedAt.toISOString(),
         userName: s.user ? userDisplayName(s.user) : null,
+        userId: s.userId ?? null,
       })),
+      ...checked[i]!,
     }));
-
-    // A FAILED tx stays "open" (retryable) until something executed at its
-    // nonce or later — then it's stale and belongs to history.
-    const highestExecuted = transactions.reduce(
-      (max, tx) => (tx.status === "EXECUTED" ? Math.max(max, tx.nonce) : max),
-      -1,
-    );
-    const isOpen = (tx: SafeTxView) =>
-      tx.status === "PENDING" ||
-      tx.status === "EXECUTING" ||
-      (tx.status === "FAILED" && tx.nonce > highestExecuted);
+    const isOpen = isOpenRow;
 
     const pending = transactions
       .filter(isOpen)
@@ -350,6 +503,7 @@ export const getSafe = cache(
       deployTxHash: safe.deployTxHash,
       errorMessage: safe.errorMessage,
       configWarning: safe.configWarning,
+      addressProof: proofOf(safe),
       lastSyncedAt: safe.lastSyncedAt?.toISOString() ?? null,
       owners: owners.filter((_, i) => safe.owners[i]!.removedAt == null),
       formerOwners: owners.filter((_, i) => safe.owners[i]!.removedAt != null),
@@ -364,23 +518,27 @@ export const getSafe = cache(
 // People
 // ---------------------------------------------------------------------------
 
-// The addresses the current user owns Safes with in this fund: their active
-// signing passkey's signer contract and, while the migration runs, their
-// legacy server-held key. Both may be owners of the same Safe mid-swap.
+// The addresses the current user owns Safes with in this fund: the signer
+// contracts of their signing passkeys (the active one first; a replaced one
+// keeps signing on each Safe that lists it until its swap executes, see
+// passkeyForSafe) and, while the migration runs, their legacy server-held
+// key. Several may be owners of the same Safe mid-swap.
 export const getCurrentOwnerAddresses = cache(
   async (fundId: string, userId: string): Promise<string[]> => {
-    const [passkey, signer] = await Promise.all([
-      prisma.fundPasskeySigner.findFirst({
-        where: { fundId, userId, replacedAt: null },
+    const [passkeys, signer] = await Promise.all([
+      prisma.fundPasskeySigner.findMany({
+        where: { fundId, userId },
         orderBy: { createdAt: "desc" },
-        select: { address: true },
+        select: { address: true, replacedAt: true },
       }),
       prisma.fundSigner.findUnique({
         where: { fundId_userId: { fundId, userId } },
         select: { address: true },
       }),
     ]);
-    return [passkey?.address, signer?.address].filter((a): a is string => Boolean(a));
+    const active = passkeys.filter((p) => p.replacedAt === null);
+    const replaced = passkeys.filter((p) => p.replacedAt !== null);
+    return [...active, ...replaced, ...(signer ? [signer] : [])].map((p) => p.address);
   },
 );
 

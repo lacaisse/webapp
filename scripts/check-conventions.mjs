@@ -23,6 +23,12 @@
 //   4. No NEXT_PUBLIC_ env var whose name looks like a secret
 //      (SECRET/PRIVATE/PASSWORD/SERVICE_ROLE/CRED) — those must never be
 //      public-bundled.
+//   5. (new-table-rls) A Prisma migration newer than the RLS lockdown
+//      (prisma/migrations/20261216120200_rls_lockdown) that creates a table
+//      must also enable row-level security on it in the same file:
+//      `ALTER TABLE "X" ENABLE ROW LEVEL SECURITY;`. Postgres gives new tables
+//      no RLS by themselves, and the app's role owns them, so this costs the
+//      app nothing (scripts/check-db-lockdown.mjs checks a live database).
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -124,7 +130,47 @@ function checkFile(file) {
   });
 }
 
+// Rule 5: new tables after the lockdown migration enable RLS.
+const MIGRATIONS_DIR = join(ROOT, "prisma", "migrations");
+const RLS_LOCKDOWN_MIGRATION = "20261216120200_rls_lockdown";
+// "public"."X", public."X", "X" or X → X
+const TABLE_NAME = String.raw`(?:(?:"public"|public)\s*\.\s*)?("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)`;
+const unquote = (n) => (n.startsWith('"') ? n.slice(1, -1).replace(/""/g, '"') : n.toLowerCase());
+
+function checkMigrations() {
+  let dirs;
+  try {
+    dirs = readdirSync(MIGRATIONS_DIR).filter((d) => statSync(join(MIGRATIONS_DIR, d)).isDirectory());
+  } catch {
+    return;
+  }
+  for (const dir of dirs.sort()) {
+    if (dir <= RLS_LOCKDOWN_MIGRATION) continue;
+    const file = join(MIGRATIONS_DIR, dir, "migration.sql");
+    let sql;
+    try {
+      sql = readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    // Drop comments so a commented-out statement counts for nothing.
+    const code = sql.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/--[^\n]*/g, "");
+    const enabled = new Set();
+    const enableRe = new RegExp(String.raw`\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${TABLE_NAME}\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY\b`, "gi");
+    for (const m of code.matchAll(enableRe)) enabled.add(unquote(m[1]));
+    const createRe = new RegExp(String.raw`\bCREATE\s+(?:(?:GLOBAL|LOCAL)\s+)?(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${TABLE_NAME}`, "gi");
+    for (const m of code.matchAll(createRe)) {
+      const name = unquote(m[1]);
+      if (/\bTEMP(?:ORARY)?\b/i.test(m[0])) continue; // gone with the session
+      if (enabled.has(name)) continue;
+      const line = code.slice(0, m.index).split("\n").length - 1;
+      add(file, line, "new-table-rls", `CREATE TABLE ${m[1]} without \`ALTER TABLE ${m[1]} ENABLE ROW LEVEL SECURITY;\` in the same migration`);
+    }
+  }
+}
+
 for (const d of SCAN_DIRS) walk(join(ROOT, d));
+checkMigrations();
 
 if (violations.length === 0) {
   console.log("✓ convention guards passed");

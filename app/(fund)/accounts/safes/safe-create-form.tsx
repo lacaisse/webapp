@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-import { AlertTriangle, CheckCircle2, Fingerprint, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Fingerprint, ListChecks, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState, useTransition } from "react";
+
+import { useStepUp } from "@/components/reauth-dialog";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -12,12 +14,27 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createSafeAction } from "@/services/safe/admin-actions";
+import { cn } from "@/lib/utils";
+import type { SafeSignerCandidate } from "@/services/safe/action-types";
+import { createSafeAction, listSafeSignerCandidatesAction } from "@/services/safe/admin-actions";
 import { ownerRuleViolation, type OwnerRuleViolation, type RuleOwner } from "@/services/safe/owner-rules";
-import { ADDRESS, CreateSafeSchema } from "@/services/safe/schemas";
+import { ADDRESS, CreateSafeSchema, type CreateSafeInput } from "@/services/safe/schemas";
 
+import { CreateReview } from "./create-review";
 import { clampThreshold, serverCanSignAlone } from "./format";
+import { HolderFields } from "./holder-fields";
 import { OwnerAvatar } from "./owner-avatar";
+import {
+  EMPTY_HOLDER,
+  candidateProblem,
+  checksummed,
+  draftPersonId,
+  holderOf,
+  ownersAreDistinctPeople,
+  reviewRows,
+  type CandidateProblem,
+  type HolderDraft,
+} from "./owner-forms";
 import { RegisterSigningPasskeyButton } from "./signing-passkey-dialog";
 import { ThresholdStepper } from "./threshold-stepper";
 
@@ -32,7 +49,7 @@ export type SafeMemberOption = {
   passkeyDeployed: boolean;
 };
 
-type ExternalRow = { key: number; address: string; label: string };
+type ExternalRow = { key: number; address: string; label: string; holder: HolderDraft };
 
 // Majority by default (1 of 1, 2 of 2, 2 of 3, 3 of 4…) until the admin
 // touches the stepper.
@@ -69,32 +86,63 @@ export function SafeCreateForm({
   // Local copy so a passkey the current user registers inline shows up
   // (and gets selected) without waiting for the page to re-render.
   const [members, setMembers] = useState(initialMembers);
-  const canOwn = (m: SafeMemberOption) => Boolean(m.passkeyAddress) && m.passkeyDeployed;
+  // Each member's signing key, checked by the server: only a key that passes
+  // can be chosen. Null while it is being read.
+  const [candidates, setCandidates] = useState<SafeSignerCandidate[] | null>(null);
+  const [candidatesError, setCandidatesError] = useState(false);
+  const [loadKey, setLoadKey] = useState(0);
+  useEffect(() => {
+    let stale = false;
+    listSafeSignerCandidatesAction()
+      .then((res) => {
+        if (stale) return;
+        if ("error" in res) setCandidatesError(true);
+        else setCandidates(res.candidates);
+      })
+      .catch(() => !stale && setCandidatesError(true));
+    return () => {
+      stale = true;
+    };
+  }, [loadKey]);
+  const reloadCandidates = () => {
+    setCandidates(null);
+    setCandidatesError(false);
+    setLoadKey((k) => k + 1);
+  };
+  const problemOf = (userId: string): CandidateProblem | null =>
+    candidateProblem(candidates?.find((c) => c.userId === userId));
+  const canOwn = (m: SafeMemberOption) => candidates !== null && problemOf(m.userId) === null;
+
   const [selected, setSelected] = useState<Set<string>>(() => {
     const self = members.find((m) => m.userId === currentUserId);
-    return new Set(self && canOwn(self) ? [currentUserId] : []);
+    return new Set(self?.passkeyAddress && self.passkeyDeployed ? [currentUserId] : []);
   });
   const [externals, setExternals] = useState<ExternalRow[]>([]);
   const [nextKey, setNextKey] = useState(1);
   const [threshold, setThreshold] = useState<number | null>(null); // null = auto
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // The validated input under review; null while the form is being filled.
+  const [review, setReview] = useState<CreateSafeInput | null>(null);
+  const stepUp = useStepUp(hasPasskey);
+  const busy = pending || stepUp.pending;
 
   useEffect(() => {
-    onPendingChange?.(pending);
-  }, [pending, onPendingChange]);
+    onPendingChange?.(busy);
+  }, [busy, onPendingChange]);
 
   // Rows the admin started filling in count as owners; blank rows are ignored.
   const filledExternals = externals.filter(
-    (r) => r.address.trim() !== "" || r.label.trim() !== "",
+    (r) => r.address.trim() !== "" || r.label.trim() !== "" || r.holder.choice !== "",
   );
-  const total = selected.size + filledExternals.length;
+  const selectedIds = members.filter((m) => selected.has(m.userId) && canOwn(m)).map((m) => m.userId);
+  const total = selectedIds.length + filledExternals.length;
   const effectiveThreshold = clampThreshold(threshold ?? majority(total), total);
   // Recovery rules (services/safe/owner-rules.ts): checked here for
   // immediate feedback, again by the server.
   const ruleOwners: RuleOwner[] = [
-    ...[...selected].map((userId): RuleOwner => ({ kind: "PASSKEY", personId: userId })),
-    ...filledExternals.map((): RuleOwner => ({ kind: "EXTERNAL", personId: null })),
+    ...selectedIds.map((userId): RuleOwner => ({ kind: "PASSKEY", personId: userId })),
+    ...filledExternals.map((r): RuleOwner => ({ kind: "EXTERNAL", personId: draftPersonId(r.holder) })),
   ];
   const violation = total > 0 ? ownerRuleViolation(ruleOwners, effectiveThreshold) : null;
 
@@ -108,7 +156,7 @@ export function SafeCreateForm({
   }
 
   function addExternal() {
-    setExternals((prev) => [...prev, { key: nextKey, address: "", label: "" }]);
+    setExternals((prev) => [...prev, { key: nextKey, address: "", label: "", holder: EMPTY_HOLDER }]);
     setNextKey((k) => k + 1);
   }
 
@@ -120,7 +168,7 @@ export function SafeCreateForm({
     setExternals((prev) => prev.filter((r) => r.key !== key));
   }
 
-  const onCreate = () => {
+  const onReview = () => {
     setError(null);
     const addresses = filledExternals.map((r) => r.address.trim().toLowerCase());
     if (new Set(addresses).size !== addresses.length) {
@@ -129,21 +177,41 @@ export function SafeCreateForm({
     }
     const parsed = CreateSafeSchema.safeParse({
       name,
-      memberUserIds: members
-        .filter((m) => selected.has(m.userId))
-        .map((m) => m.userId),
+      memberUserIds: selectedIds,
+      // The keys this review shows: the server refuses if one changed since.
+      memberSignerAddresses: Object.fromEntries(
+        selectedIds.flatMap((id) => {
+          const key = candidates?.find((c) => c.userId === id)?.key;
+          return key ? [[id, key.address]] : [];
+        }),
+      ),
       externalOwners: filledExternals.map((r) => ({
         address: r.address,
         label: r.label,
+        holder: holderOf(r.holder),
+        acknowledged: r.holder.acknowledged || undefined,
       })),
       threshold: effectiveThreshold,
     });
     if (!parsed.success) {
-      setError(tRoot(parsed.error.issues[0]!.message as never));
+      const issue = parsed.error.issues[0]!;
+      const message = tRoot(issue.message as never);
+      setError(
+        issue.path[0] === "externalOwners"
+          ? t("externalError", { index: Number(issue.path[1]) + 1, error: message })
+          : message,
+      );
       return;
     }
+    setReview(parsed.data);
+  };
+
+  const create = (input: CreateSafeInput) => {
+    setError(null);
     startTransition(async () => {
-      const result = await createSafeAction(parsed.data);
+      const result = await createSafeAction(input);
+      // Not fresh enough: confirm identity, then create the same Safe.
+      if (stepUp.check(result, () => create(input))) return;
       if ("error" in result) {
         setError(result.error);
         return;
@@ -151,6 +219,51 @@ export function SafeCreateForm({
       onCreated(result.safeId);
     });
   };
+
+  const memberName = (userId: string) => members.find((m) => m.userId === userId)?.name ?? "";
+
+  if (review) {
+    return (
+      <>
+        <div className="space-y-4">
+          <CreateReview
+            name={review.name}
+            rows={reviewRows({
+              memberUserIds: review.memberUserIds,
+              candidates: candidates ?? [],
+              externals: review.externalOwners,
+              memberName,
+            })}
+            threshold={review.threshold}
+            distinctPeople={ownersAreDistinctPeople(ruleOwners)}
+          />
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+        </div>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              setError(null);
+              setReview(null);
+            }}
+            disabled={busy}
+          >
+            {t("review.back")}
+          </Button>
+          <Button type="button" onClick={() => create(review)} disabled={busy}>
+            {pending ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
+            {t("confirm")}
+          </Button>
+        </DialogFooter>
+        {stepUp.dialog}
+      </>
+    );
+  }
 
   return (
     <>
@@ -177,12 +290,13 @@ export function SafeCreateForm({
               {members.map((m) => {
                 const id = `safe-member-${m.userId}`;
                 const ready = canOwn(m);
+                const problem = candidates === null ? null : problemOf(m.userId);
                 const isMe = m.userId === currentUserId;
                 return (
                   <li key={m.userId} className="flex items-center gap-3 px-3 py-2">
                     <Checkbox
                       id={id}
-                      checked={selected.has(m.userId)}
+                      checked={ready && selected.has(m.userId)}
                       disabled={!ready}
                       onCheckedChange={(c) => toggleMember(m.userId, c === true)}
                     />
@@ -198,13 +312,24 @@ export function SafeCreateForm({
                       <span className="truncate text-xs text-muted-foreground">
                         {m.email}
                       </span>
-                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                        <Fingerprint className="size-3" />
-                        {ready
-                          ? tPasskey("memberReady")
-                          : m.passkeyAddress
-                            ? tPasskey("memberNotDeployed")
-                            : tPasskey("memberMissing")}
+                      <span
+                        className={cn(
+                          "flex items-start gap-1 text-xs",
+                          problem === null || problem === "missing" || problem === "notDeployed"
+                            ? "text-muted-foreground"
+                            : "text-destructive",
+                        )}
+                      >
+                        <Fingerprint className="mt-0.5 size-3 shrink-0" />
+                        {candidates === null
+                          ? t("candidatesLoading")
+                          : problem === null
+                            ? tPasskey("memberReady")
+                            : problem === "missing"
+                              ? tPasskey("memberMissing")
+                              : problem === "notDeployed"
+                                ? tPasskey("memberNotDeployed")
+                                : t(`check.${problem}`)}
                       </span>
                     </Label>
                     {isMe && !m.passkeyAddress && (
@@ -222,6 +347,7 @@ export function SafeCreateForm({
                             ),
                           );
                           if (pk.deployed) toggleMember(currentUserId, true);
+                          reloadCandidates();
                         }}
                       />
                     )}
@@ -229,6 +355,16 @@ export function SafeCreateForm({
                 );
               })}
             </ul>
+          )}
+          {candidatesError && (
+            <Alert variant="destructive">
+              <AlertDescription className="space-y-2">
+                <p>{t("candidatesFailed")}</p>
+                <Button type="button" size="xs" variant="outline" onClick={reloadCandidates}>
+                  {t("retry")}
+                </Button>
+              </AlertDescription>
+            </Alert>
           )}
         </fieldset>
 
@@ -238,37 +374,52 @@ export function SafeCreateForm({
           {externals.map((r, i) => {
             const invalid =
               r.address.trim() !== "" && !ADDRESS.safeParse(r.address).success;
+            const full = checksummed(r.address);
             return (
-              <div key={r.key} className="flex items-start gap-2">
-                <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-[1fr_10rem]">
-                  <Input
-                    aria-label={t("externalAddress", { index: i + 1 })}
-                    value={r.address}
-                    onChange={(e) => updateExternal(r.key, { address: e.target.value })}
-                    placeholder="0x…"
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-invalid={invalid || undefined}
-                    className="font-mono text-xs"
-                  />
-                  <Input
-                    aria-label={t("externalLabel", { index: i + 1 })}
-                    value={r.label}
-                    onChange={(e) => updateExternal(r.key, { label: e.target.value })}
-                    placeholder={t("externalLabelPlaceholder")}
-                    autoComplete="off"
-                    maxLength={60}
-                  />
+              <div key={r.key} className="space-y-2 rounded-lg p-2 ring-1 ring-foreground/10">
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <Input
+                      aria-label={t("externalAddress", { index: i + 1 })}
+                      value={r.address}
+                      // Another address: the holder has to be confirmed again.
+                      onChange={(e) =>
+                        updateExternal(r.key, {
+                          address: e.target.value,
+                          holder: { ...r.holder, acknowledged: false },
+                        })
+                      }
+                      placeholder="0x…"
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-invalid={invalid || undefined}
+                      className="font-mono text-xs"
+                    />
+                    {full && <p className="font-mono text-xs break-all text-muted-foreground">{full}</p>}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("removeExternal")}
+                    onClick={() => removeExternal(r.key)}
+                  >
+                    <Trash2 />
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("removeExternal")}
-                  onClick={() => removeExternal(r.key)}
-                >
-                  <Trash2 />
-                </Button>
+                <Input
+                  aria-label={t("externalLabel", { index: i + 1 })}
+                  value={r.label}
+                  onChange={(e) => updateExternal(r.key, { label: e.target.value })}
+                  placeholder={t("externalLabelPlaceholder")}
+                  autoComplete="off"
+                  maxLength={60}
+                />
+                <HolderFields
+                  value={r.holder}
+                  onChange={(holder) => updateExternal(r.key, { holder })}
+                  members={members}
+                />
               </div>
             );
           })}
@@ -284,11 +435,10 @@ export function SafeCreateForm({
             value={effectiveThreshold}
             total={total}
             onChange={setThreshold}
-            disabled={pending}
           />
         )}
 
-        {total > 0 && <RecoveryRulesNote violation={violation} teamOwners={selected.size} />}
+        {total > 0 && <RecoveryRulesNote violation={violation} teamOwners={selectedIds.length} />}
 
         <p className="flex items-start gap-2 text-xs text-muted-foreground">
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
@@ -303,20 +453,21 @@ export function SafeCreateForm({
       </div>
 
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
+        <Button type="button" variant="ghost" onClick={onCancel}>
           {tRoot("common.cancel")}
         </Button>
         <Button
           type="button"
-          onClick={onCreate}
-          disabled={pending || name.trim() === "" || total === 0 || violation !== null}
+          onClick={onReview}
+          disabled={
+            name.trim() === "" ||
+            total === 0 ||
+            violation !== null ||
+            (selected.size > 0 && candidates === null)
+          }
         >
-          {pending ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <CheckCircle2 className="size-4" />
-          )}
-          {t("confirm")}
+          <ListChecks className="size-4" />
+          {t("review.open")}
         </Button>
       </DialogFooter>
     </>

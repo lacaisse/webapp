@@ -7,8 +7,10 @@ import { reencryptStep } from "@/services/crypto/reencrypt";
 // APP_CRED_KEY rotation step for the self-hosted platform
 // (docs/container.md): `POST` with the cron bearer re-encrypts at most one
 // batch of cells sealed under APP_CRED_KEY_PREVIOUS and answers
-// `{"done": bool, "reencrypted": int, "remaining": int}`. The rotation
-// recipe calls it until `done` is true, then drops the previous key.
+// `{"done": bool, "reencrypted": int, "remaining": int, "skippedSeals": int}`.
+// The rotation recipe calls it until `done` is true, then drops the previous
+// key. `skippedSeals` counts Safe address seals neither key made: left as they
+// are (row ids in the app's log), see docs/container.md for the recovery.
 //
 // Exists only in the container image (DEPLOY_TARGET=container): anywhere
 // else, Vercel included, an empty 404 (there is no rotation through this
@@ -30,7 +32,12 @@ export async function POST(request: NextRequest) {
   switch (step.kind) {
     case "ok":
       return NextResponse.json(
-        { done: step.done, reencrypted: step.reencrypted, remaining: step.remaining },
+        {
+          done: step.done,
+          reencrypted: step.reencrypted,
+          remaining: step.remaining,
+          skippedSeals: step.skippedSeals,
+        },
         { headers: NO_STORE },
       );
     case "failed":

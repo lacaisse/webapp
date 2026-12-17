@@ -21,6 +21,7 @@ const RESERVED_SUBDOMAINS = new Set([
   "docs",
   "blog",
   "status",
+  "sign", // signing host (SIGNING_HOST)
 ]);
 
 export const SUBDOMAIN_MIN_LENGTH = 3;

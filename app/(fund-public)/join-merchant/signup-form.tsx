@@ -10,6 +10,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { parseNavigationTarget } from "@/lib/http-url";
 import {
   signupMerchantAction,
   type SignupMerchantField,
@@ -93,7 +94,7 @@ export function MerchantSignupForm({
         }
         return;
       }
-      window.location.href = result.redirectTo;
+      window.location.href = parseNavigationTarget(result.redirectTo) ?? "/";
     });
 
   const errors = form.formState.errors;

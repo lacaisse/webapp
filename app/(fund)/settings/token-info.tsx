@@ -2,6 +2,7 @@
 import { CheckCircle2, Coins, HelpCircle, XCircle } from "lucide-react";
 import { getFormatter, getTranslations } from "next-intl/server";
 
+import { parseHttpUrl } from "@/lib/http-url";
 import { CopyButton } from "@/components/copy-button";
 import { checkAndRecordMinterRole } from "@/services/citizenpay/token-roles";
 import type { RoleStatus } from "@/services/token/permissions";
@@ -98,10 +99,10 @@ export async function TokenInfo({
       {hasAny ? (
         <div className="space-y-4">
           <div className="flex items-center gap-3">
-            {token.logoUrl ? (
+            {parseHttpUrl(token.logoUrl) ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={token.logoUrl}
+                src={parseHttpUrl(token.logoUrl) ?? undefined}
                 alt={token.name ? `${token.name} logo` : "Token logo"}
                 className="size-10 rounded-full bg-muted object-contain ring-1 ring-foreground/10"
               />

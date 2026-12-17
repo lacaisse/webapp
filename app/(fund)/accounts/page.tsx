@@ -37,7 +37,7 @@ import {
 import { SigningKeyCard } from "./safes/signing-key-card";
 import { formatNative, isDeployedAddress, thresholdLabel } from "./safes/format";
 import { RetryDeployButton } from "./safes/retry-deploy-button";
-import { SafeAddress } from "./safes/safe-address";
+import { SafeAddress, SafeListAddress } from "./safes/safe-address";
 import { SafeStatusBadge } from "./safes/status-badge";
 import { UnarchiveButton } from "./safes/unarchive-button";
 import { AccountsTableSkeleton } from "./skeleton";
@@ -93,6 +93,9 @@ async function AccountsHeader() {
           <p className="max-w-2xl text-sm text-muted-foreground">
             {t("description")}
           </p>
+          <p className="max-w-2xl text-sm text-muted-foreground">
+            {t("reservesHint")}
+          </p>
         </div>
         <CreateAccountDialog
           canCreateAccount={canCreateAccount}
@@ -118,21 +121,24 @@ async function AccountsHeader() {
       )}
 
       {canCreateSafe && relayer.address && (
-        // Where a Safe's gas comes from: the relayer EOA and what it has
-        // left, so an operator knows which address to top up with xDAI.
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-          <Fuel className="size-4 shrink-0" />
-          <span>
-            {tSafes("relayer.status", {
+        // The relayer EOA pays the network fees of Safes. Closed by default,
+        // so nobody takes its address for a place to send the fund's money.
+        <details className="text-sm text-muted-foreground">
+          <summary className="cursor-pointer">
+            <Fuel className="mr-2 inline size-4" />
+            {t("relayer.summary", {
               balance: relayer.balanceWei ? formatNative(relayer.balanceWei) : "—",
             })}
-          </span>
-          <SafeAddress
-            address={relayer.address}
-            href={explorerAddressUrl(chainId, relayer.address)}
-            full
-          />
-        </div>
+          </summary>
+          <div className="mt-2 space-y-1 pl-6">
+            <p>{t("relayer.notDeposit")}</p>
+            <SafeAddress
+              address={relayer.address}
+              href={explorerAddressUrl(chainId, relayer.address)}
+              linkLabel={t("relayer.explorer")}
+            />
+          </div>
+        </details>
       )}
 
       {canCreateSafe && <SigningKeyCard status={signingPasskey} hasPasskey={hasPasskey} />}
@@ -224,8 +230,9 @@ async function AccountsTable() {
                 <TableCell className="font-mono text-xs text-muted-foreground">
                   {shortAddress(a.address)}
                 </TableCell>
-                <TableCell className="text-muted-foreground">
+                <TableCell className="min-w-52 text-muted-foreground">
                   {t("security.fundKey")}
+                  <div className="text-xs">{t("security.fundKeyUse")}</div>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {formatBalance(a.balance)}
@@ -247,8 +254,9 @@ async function AccountsTable() {
                 </TableCell>
                 <TableCell>
                   {isDeployedAddress(s.address) && s.status === "ACTIVE" ? (
-                    <SafeAddress
+                    <SafeListAddress
                       address={s.address}
+                      proof={s.addressProof}
                       href={safeWalletUrl(s.chainId, s.address)}
                       linkLabel={tSafes("openInSafeWallet")}
                     />

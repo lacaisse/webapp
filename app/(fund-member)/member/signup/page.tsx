@@ -15,6 +15,7 @@ import { SignupForm } from "@/app/(fund-public)/join/signup-form";
 import { getCurrentMember } from "@/services/auth/dal";
 import { isServerActionRequest } from "@/services/host/server";
 import { memberEmailStatusAction, signUpMemberAction } from "@/services/member/auth-actions";
+import { PASSWORD_MIN_LENGTH } from "@/services/member/auth-schema";
 import { loadMemberSignupForm } from "@/services/member/signup-form-data";
 
 // Member LOGIN sign-up: the /join application form (same fields, steps and
@@ -60,7 +61,7 @@ export default async function MemberSignupPage({
             submitting: t("submitting"),
             password: t("password"),
             confirmPassword: t("confirmPassword"),
-            passwordHint: t("passwordHint"),
+            passwordHint: t("passwordHint", { min: PASSWORD_MIN_LENGTH }),
             linkHint: t("linkHint", { fundName: fund.name }),
           }}
         />

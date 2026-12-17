@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 
+import { useStepUp } from "@/components/reauth-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,11 +33,13 @@ export function SigningKeyCard({
   const router = useRouter();
   const [deploying, startDeploy] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const stepUp = useStepUp(hasPasskey);
 
   const onDeploy = () => {
     setError(null);
     startDeploy(async () => {
       const res = await deploySigningPasskeyAction();
+      if (stepUp.check(res, onDeploy)) return;
       if ("error" in res) {
         setError(res.error);
         return;
@@ -65,7 +68,7 @@ export function SigningKeyCard({
         {status ? (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <SafeAddress address={status.address} />
+              <SafeAddress address={status.address} full className="max-w-full" />
               {status.backupState ? (
                 <Badge variant="success">
                   <CheckCircle2 className="size-3" />
@@ -94,7 +97,7 @@ export function SigningKeyCard({
             {!status.deployed && (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted-foreground">{t("notDeployedHint")}</span>
-                <Button type="button" size="xs" variant="outline" onClick={onDeploy} disabled={deploying}>
+                <Button type="button" size="xs" variant="outline" onClick={onDeploy} disabled={deploying || stepUp.pending}>
                   {deploying ? <Loader2 className="animate-spin" /> : <RotateCcw />}
                   {t("retryDeploy")}
                 </Button>
@@ -126,6 +129,7 @@ export function SigningKeyCard({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
+        {stepUp.dialog}
       </CardContent>
     </Card>
   );

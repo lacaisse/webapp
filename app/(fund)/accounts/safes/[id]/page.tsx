@@ -9,6 +9,7 @@ import {
   Loader2,
   Repeat,
   Send,
+  ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -52,12 +53,16 @@ import {
   getSafeBalance,
   getSafeTransfersFirstPage,
   getSigningPasskeyStatus,
+  type SafeDetail,
 } from "../data";
+import { addressOfferedForDeposit } from "@/services/safe/safe-address";
 import { formatNative, isDeployedAddress, isLowGas, thresholdLabel } from "../format";
+import { SignTxHost } from "../passkey-hooks";
 import { RetryDeployButton } from "../retry-deploy-button";
 import { SafeAddress } from "../safe-address";
 import { SafeDetailSkeleton, SafeTxListSkeleton } from "../skeleton";
 import { SafeStatusBadge } from "../status-badge";
+import { ConfirmAddressDialog } from "./confirm-address-dialog";
 import { ConversionsCard } from "./conversions-card";
 import { ConvertDialog, type ConvertPairOption } from "./convert-dialog";
 import { HistoryList } from "./history-list";
@@ -180,7 +185,14 @@ async function SafeDetailView({
     getSafeBalance(safe.chainId, safe.address, token),
     getExtraBalances(display, sameChain ? [safe.address] : []),
   ]).then(([main, extra]) => ({ main, extra }));
-  const active = safe.status === "ACTIVE";
+  // A Safe whose address differs from its seal or setup is shown, never
+  // driven: no proposing, signing or execution from this page. Only a proven
+  // (sealed) address is offered for copying and deposits.
+  const addressDiffers = safe.addressProof === "differs";
+  const addressProven = addressOfferedForDeposit(safe.addressProof);
+  const canConfirmAddress =
+    membership.role === "OWNER" || safe.owners.some((o) => o.userId === user.id);
+  const active = safe.status === "ACTIVE" && !addressDiffers;
   // Token conversions (services/convert): the pairs this fund is offered
   // (both ends among its display tokens) and this Safe's conversions.
   const [pairs, conversions] = await Promise.all([
@@ -213,7 +225,8 @@ async function SafeDetailView({
     if (m.passkeyAddress) names[m.passkeyAddress.toLowerCase()] = m.name;
   }
   for (const o of [...safe.formerOwners, ...safe.owners]) {
-    names[o.address.toLowerCase()] = o.displayName;
+    // An owner nobody named shows as its short address: no name to give.
+    if (o.userId || o.label) names[o.address.toLowerCase()] = o.displayName;
   }
 
   // Counterparty names for the on-chain history: the fund's accounts, the
@@ -254,6 +267,7 @@ async function SafeDetailView({
   }));
 
   return (
+    <SignTxHost labels={names}>
     <div className="space-y-6">
       <div>
         <Link
@@ -278,7 +292,7 @@ async function SafeDetailView({
           </div>
           {deployed && (
             <div className="flex flex-wrap items-center gap-3">
-              <SafeAddress address={safe.address} full />
+              <SafeAddress address={safe.address} full copyable={addressProven} />
               {safe.status !== "DEPLOYING" && (
                 <a
                   href={safeWalletUrl(safe.chainId, safe.address)}
@@ -361,6 +375,37 @@ async function SafeDetailView({
           <Info className="size-4" />
           <AlertDescription>{t("relayerMissing")}</AlertDescription>
         </Alert>
+      )}
+
+      {deployed && addressDiffers && (
+        <Alert variant="destructive" data-testid="address-differs">
+          <AlertTriangle className="size-4" />
+          <AlertTitle>{t("detail.addressDiffersTitle")}</AlertTitle>
+          <AlertDescription>{t("detail.addressDiffersBody")}</AlertDescription>
+        </Alert>
+      )}
+      {deployed && safe.status === "ACTIVE" && safe.addressProof === "unproven" && (
+        <Alert variant="warning" data-testid="address-unproven">
+          <AlertTriangle className="size-4" />
+          <AlertTitle>{t("detail.addressUnprovenTitle")}</AlertTitle>
+          <AlertDescription>
+            <p>{t("detail.addressUnproven")}</p>
+            {canConfirmAddress && (
+              <div className="mt-2">
+                <ConfirmAddressDialog safeId={safe.id} hasPasskey={hasPasskey} names={names} />
+              </div>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {deployed && safe.status === "ACTIVE" && addressProven && (
+        <DepositCheckNote
+          chainId={safe.chainId}
+          address={safe.address}
+          threshold={safe.threshold}
+          owners={safe.owners}
+          hasExternalOwner={hasExternalOwner}
+        />
       )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -484,7 +529,7 @@ async function SafeDetailView({
                 hasPasskey={hasPasskey}
                 currentUserId={user.id}
                 isFundOwner={membership.role === "OWNER"}
-                configBlocked={Boolean(safe.configWarning)}
+                configBlocked={Boolean(safe.configWarning) || addressDiffers}
               />
             ))}
           </div>
@@ -584,6 +629,75 @@ async function SafeDetailView({
         </>
       )}
     </div>
+    </SignTxHost>
+  );
+}
+
+// Before anyone deposits: what to check outside La Caisse, and where. The
+// owners are listed with their full addresses; the names next to them were
+// typed in La Caisse and prove nothing.
+async function DepositCheckNote({
+  chainId,
+  address,
+  threshold,
+  owners,
+  hasExternalOwner,
+}: {
+  chainId: number;
+  address: string;
+  threshold: number;
+  owners: SafeDetail["owners"];
+  hasExternalOwner: boolean;
+}) {
+  const t = await getTranslations("fund.safes.verify.page");
+  const tSafes = await getTranslations("fund.safes");
+  return (
+    <section
+      className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-sm"
+      data-testid="deposit-check"
+    >
+      <h2 className="flex items-center gap-1.5 font-medium">
+        <ShieldCheck className="size-4 text-muted-foreground" />
+        {t("title")}
+      </h2>
+      <p className="text-muted-foreground">{t("body")}</p>
+      <a
+        href={safeWalletUrl(chainId, address)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 text-xs font-medium underline underline-offset-3 hover:text-foreground"
+      >
+        {t("openSafeWallet")}
+        <ExternalLink className="size-3" />
+      </a>
+      <details className="text-xs">
+        <summary className="cursor-pointer text-muted-foreground select-none">
+          {t("ownersSummary", { count: owners.length, threshold })}
+        </summary>
+        <ul className="mt-1.5 space-y-1.5">
+          {owners.map((o) => (
+            <li key={o.address} className="min-w-0">
+              <SafeAddress
+                address={o.address}
+                href={explorerAddressUrl(chainId, o.address)}
+                linkLabel={tSafes("tx.details.viewOnExplorer")}
+                full
+                className="max-w-full min-w-0 items-start"
+              />
+              {(o.userId || o.label) && (
+                <span className="block text-muted-foreground italic">
+                  {t("ownerName", { name: o.displayName })}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </details>
+      <p className="text-xs text-muted-foreground">
+        {hasExternalOwner ? t("hashExternal") : t("hashNoExternal")}
+      </p>
+      {hasExternalOwner && <p className="text-xs text-muted-foreground">{t("externalOnly")}</p>}
+    </section>
   );
 }
 

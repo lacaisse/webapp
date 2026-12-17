@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "guard": "node scripts/check-conventions.mjs",
+    "db:check-lockdown": "node scripts/check-db-lockdown.mjs",
     "audit:ci": "node scripts/audit-check.mjs",
     "licenses:generate": "node scripts/generate-licenses.mjs",
     "postinstall": "prisma generate && node scripts/generate-licenses.mjs",
@@ -18,9 +19,9 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
-    "@better-auth/mcp": "~1.7.14",
-    "@better-auth/oauth-provider": "~1.7.14",
-    "@better-auth/passkey": "~1.7.14",
+    "@better-auth/mcp": "~1.7.30",
+    "@better-auth/oauth-provider": "~1.7.30",
+    "@better-auth/passkey": "~1.7.30",
     "@hookform/resolvers": "^5.9.1",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@prisma/adapter-pg": "^7.10.0",
@@ -28,12 +29,12 @@
     "@react-pdf/renderer": "^4.9.0",
     "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.3",
-    "better-auth": "~1.7.14",
+    "better-auth": "~1.7.30",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.46.0",
-    "next": "^16.3.5",
+    "next": "^16.4.6",
     "next-intl": "^4.14.5",
     "pg": "^8.23.0",
     "qrcode": "^1.5.4",
@@ -58,7 +59,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "^16.4.2",
+    "eslint-config-next": "^16.4.6",
     "license-checker-rseidelsohn": "^5.0.1",
     "playwright-core": "^1.58.2",
     "prisma": "^7.10.0",
@@ -67,7 +68,11 @@
     "vitest": "^4.1.10"
   },
   "overrides": {
-    "@better-auth/core": "~1.7.14",
-    "effect": "~3.22.1"
+    "@better-auth/core": "~1.7.30",
+    "better-call": "1.4.6",
+    "effect": "~3.22.1",
+    "license-checker-rseidelsohn": {
+      "tar": "^8.1.9"
+    }
   }
 }

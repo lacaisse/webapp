@@ -35,12 +35,10 @@ const ALLOWLIST = {
   // undici, proxy-addr, http-cache-semantics, source-map-js, engine.io and
   // @modelcontextprotocol/sdk past their advisories, and the 2026-08 entries
   // (deepmerge-ts, mysql2) cleared with prisma/better-auth and were removed.
-  "GHSA-vfj7-8cjw-p6xm": {
-    pkg: "braces (transitive via eslint-config-next → @next/eslint-plugin-next → fast-glob → micromatch, and via the shadcn CLI)",
-    reason:
-      "Stack exhaustion on deeply nested brace patterns. NOT fixable today: the advisory lists no patched version (GitHub: patched_versions null) and 3.0.3 is the newest braces on npm, so every consumer of micromatch carries it; npm's only 'fix' is a breaking downgrade to eslint-config-next 14 / shadcn 1. Both reach braces only from dev tooling run by hand on repo-authored globs (the Next lint plugin, the shadcn CLI) — never the app at runtime, never attacker-supplied patterns. Re-check for a braces release past 3.0.3 and drop this entry the day one ships.",
-    reviewBy: "2026-12-01",
-  },
+  // 2026-12-16: the braces entry (GHSA-vfj7-8cjw-p6xm) was removed: npm audit
+  // no longer reports it for braces 3.0.3. The dev-only tar advisories (via
+  // license-checker-rseidelsohn → @npmcli/arborist → pacote / node-gyp) are
+  // fixed by the scoped `tar` override in package.json, not accepted here.
 
   // 2026-10-29: the three better-auth 1.6 advisories (GHSA-965c-763c-88jm,
   // GHSA-r4xp-prcw-77qf, GHSA-q84f-53jg-9ppm) were allowlisted here for a

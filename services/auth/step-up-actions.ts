@@ -3,15 +3,15 @@
 
 import { getTranslations } from "next-intl/server";
 import { auth } from "./better-auth";
-import { AttemptLimiter } from "./attempt-limiter";
+import { stepUpPasswordLimited, stepUpPasswordSucceeded } from "./auth-guards";
 import { getCurrentSession } from "./dal";
 import { issueRecentAuthProof } from "./step-up";
 
 export type ReauthActionResult = { error: string } | { ok: true };
 
-// 5 wrong passwords in a minute lock the step-up for that user until the
-// window slides (in-memory, per instance — see attempt-limiter.ts).
-const limiter = new AttemptLimiter(5, 60_000);
+// Password re-entries count against the per-account step-up limit shared by
+// every instance (5 per 10 minutes, cleared on success; auth-guards.ts), the
+// same counter as Better Auth's /verify-password and /change-password.
 
 // Better Auth's own cap (emailAndPassword.maxPasswordLength, default 128):
 // anything longer is never a valid password and would only cost a hash.
@@ -37,7 +37,7 @@ export async function reauthWithPasswordAction(input: {
   if (password === "" || password.length > MAX_PASSWORD_LENGTH) {
     return { error: t("incorrectPassword") };
   }
-  if (!limiter.allowed(userId)) return { error: t("tooManyAttempts") };
+  if (await stepUpPasswordLimited(userId)) return { error: t("tooManyAttempts") };
 
   const ctx = await auth.$context;
   const credential = (await ctx.internalAdapter.findAccounts(userId)).find(
@@ -46,11 +46,8 @@ export async function reauthWithPasswordAction(input: {
   if (!credential?.password) return { error: t("noPassword") };
 
   const ok = await ctx.password.verify({ hash: credential.password, password });
-  if (!ok) {
-    limiter.fail(userId);
-    return { error: t("incorrectPassword") };
-  }
-  limiter.reset(userId);
+  if (!ok) return { error: t("incorrectPassword") };
+  await stepUpPasswordSucceeded(userId);
 
   await issueRecentAuthProof({
     userId,

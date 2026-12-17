@@ -19,6 +19,7 @@ import {
 export function ResetPasswordForm({ token }: { token: string }) {
   const t = useTranslations("auth.resetPassword");
   const tRoot = useTranslations();
+  const tConfirm = useTranslations("auth.confirm");
 
   const [pending, startTransition] = useTransition();
   const form = useForm<ResetPasswordInput>({
@@ -69,6 +70,8 @@ export function ResetPasswordForm({ token }: { token: string }) {
           </p>
         )}
       </div>
+
+      <p className="text-sm text-muted-foreground">{tConfirm("resetPasskeys")}</p>
 
       {errors.root && (
         <Alert variant="destructive">

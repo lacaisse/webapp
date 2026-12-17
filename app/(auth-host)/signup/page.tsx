@@ -11,7 +11,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { getCurrentUser } from "@/services/auth/dal";
-import { buildPostAuthRedirect } from "@/services/auth/redirects";
+import {
+  buildPostAuthRedirect,
+  customDomainTarget,
+} from "@/services/auth/redirects";
 import { getApexUrl } from "@/services/fund/server";
 import { SignupForm } from "./signup-form";
 
@@ -25,6 +28,11 @@ export default async function SignupPage({
   // Already signed in (e.g. shared the signup URL between tabs) — bounce
   // through the exchange flow so the target host gets its own cookie.
   const user = await getCurrentUser();
+  const destination = await customDomainTarget(return_to);
+  if (user && destination && return_to) {
+    // The login page asks before handing a session to a custom domain.
+    redirect(`/login?return_to=${encodeURIComponent(return_to)}`);
+  }
   if (user) {
     redirect(
       await buildPostAuthRedirect({
@@ -52,6 +60,11 @@ export default async function SignupPage({
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
+        {destination && (
+          <p className="text-sm font-medium break-words">
+            {(await getTranslations("auth.confirm"))("destination", destination)}
+          </p>
+        )}
       </CardHeader>
       <CardContent>
         <SignupForm returnTo={return_to} />

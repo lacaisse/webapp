@@ -10,6 +10,7 @@ import {
   getAddress,
   hexToBigInt,
   http,
+  keccak256,
   parseEventLogs,
   toHex,
   type Chain,
@@ -19,7 +20,7 @@ import {
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { gnosis } from "viem/chains";
 
-import { alchemyNetwork } from "@/services/alchemy/client";
+import { alchemyNetwork, localChainRpcUrl } from "@/services/alchemy/client";
 import {
   ERC1271_ABI,
   ERC1271_MAGIC_VALUE,
@@ -28,7 +29,10 @@ import {
   SAFE_WEBAUTHN_SIGNER_FACTORY_ABI,
 } from "@/services/safe/abi";
 import { safeContractsFor, safePasskeyContractsFor } from "@/services/safe/config";
+import { redactRpcKey } from "@/services/safe/redact";
+import { safeProxyCreationCodeFor } from "@/services/safe/safe-address";
 import { predictSafeAddress, safeSetupData } from "@/services/safe/safe-tx";
+import { derivePasskeySignerAddress, passkeySignerInitCode } from "@/services/safe/signer-address";
 import { SafeError, isSafeError, type Address, type Hex, type SafeTx } from "@/services/safe/types";
 
 // Chain I/O for the Safe feature, through La Caisse's relayer EOA
@@ -134,6 +138,13 @@ function rpcUrl(chainId: number): string {
   if (!network) {
     throw new SafeError("unsupported_chain", `No Alchemy network for chainId ${chainId}`);
   }
+  let local: string | null;
+  try {
+    local = localChainRpcUrl(chainId);
+  } catch (e) {
+    throw new SafeError("config", (e as Error).message);
+  }
+  if (local) return local;
   const key = process.env.ALCHEMY_API_KEY;
   if (!key) throw new SafeError("config", "ALCHEMY_API_KEY is not set");
   return `https://${network}.g.alchemy.com/v2/${key}`;
@@ -363,11 +374,22 @@ export async function deploySafe(a: {
     threshold: BigInt(a.threshold),
     fallbackHandler: contracts.fallbackHandler,
   });
-  const proxyCreationCode = await client.readContract({
-    address: contracts.proxyFactory,
-    abi: SAFE_PROXY_FACTORY_ABI,
-    functionName: "proxyCreationCode",
-  });
+  // The address is computed from the creation code kept in the repo (pinned
+  // by hash in config.ts); a factory answering other code is refused.
+  const proxyCreationCode = safeProxyCreationCodeFor(a.chainId);
+  let liveCode: Hex;
+  try {
+    liveCode = await client.readContract({
+      address: contracts.proxyFactory,
+      abi: SAFE_PROXY_FACTORY_ABI,
+      functionName: "proxyCreationCode",
+    });
+  } catch (e) {
+    throw new SafeError("relayer_failed", `Proxy creation code not read: ${shortMessage(e)}`, { cause: e });
+  }
+  if (keccak256(liveCode) !== keccak256(proxyCreationCode)) {
+    throw new SafeError("config", `The proxy factory on chain ${a.chainId} returns unexpected creation code`);
+  }
   const predicted = predictSafeAddress({
     proxyFactory: contracts.proxyFactory,
     singleton: contracts.singleton,
@@ -424,15 +446,21 @@ export async function deploySafe(a: {
 // Passkey signer contracts (Safe passkey module v0.2.1)
 // ---------------------------------------------------------------------------
 
-/** Whether `address` has code on chain (a deployed signer proxy, a Safe…). */
+/**
+ * Whether `address` has code on chain (a deployed signer proxy, a Safe…).
+ * An RPC failure is a relayer_failed error, never a "no".
+ */
 export async function hasContractCode(chainId: number, address: Address): Promise<boolean> {
-  return hasCode(publicClientFor(chainId), getAddress(address));
+  const code = await rpcRead("Code read", () =>
+    publicClientFor(chainId).getCode({ address: getAddress(address) }),
+  );
+  return !!code && code !== "0x";
 }
 
 /**
  * The address SafeWebAuthnSignerFactory.createSigner deploys the proxy for
- * (x, y, verifiers) to — CREATE2 with salt 0, read from the factory so the
- * proxy creation code never has to be mirrored here.
+ * (x, y, verifiers) to: CREATE2 with salt 0, computed offline
+ * (signer-address.ts), no RPC.
  */
 export async function predictPasskeySignerAddress(a: {
   chainId: number;
@@ -440,22 +468,43 @@ export async function predictPasskeySignerAddress(a: {
   y: bigint;
   verifiers: bigint;
 }): Promise<Address> {
-  const { signerFactory } = safePasskeyContractsFor(a.chainId);
-  const signer = await publicClientFor(a.chainId).readContract({
-    address: signerFactory,
-    abi: SAFE_WEBAUTHN_SIGNER_FACTORY_ABI,
-    functionName: "getSigner",
-    args: [a.x, a.y, a.verifiers],
-  });
-  return getAddress(signer);
+  return derivePasskeySignerAddress(a);
+}
+
+export type PasskeySignerCodeState = "absent" | "match" | "mismatch";
+
+/**
+ * What sits at a passkey signer's derived address: nothing, exactly the
+ * runtime code the proxy's init code produces for (x, y, verifiers) (an
+ * `eth_call` without `to` runs the init code and returns it), or anything
+ * else. RPC failures throw relayer_failed.
+ */
+export async function passkeySignerCodeState(a: {
+  chainId: number;
+  address: Address;
+  x: bigint;
+  y: bigint;
+  verifiers: bigint;
+}): Promise<PasskeySignerCodeState> {
+  const client = publicClientFor(a.chainId);
+  const code = await rpcRead("Code read", () => client.getCode({ address: getAddress(a.address) }));
+  if (!code || code === "0x") return "absent";
+  const initCode = passkeySignerInitCode(a);
+  const expected = await rpcRead("Signer code simulation", async () => (await client.call({ data: initCode })).data);
+  if (!expected || expected === "0x") {
+    throw new SafeError("relayer_failed", "Signer code simulation returned no code");
+  }
+  return code.toLowerCase() === expected.toLowerCase() ? "match" : "mismatch";
 }
 
 /**
  * Deploy the member's signer proxy through the relayer. Idempotent: when
- * the predicted address already has code nothing is sent (txHash "0x").
- * The proxy must exist before a Safe lists it as an owner — a Safe deploys
- * fine with a code-less owner address, but the first signature would then
- * fail GS024 (no contract to call).
+ * the derived address already holds the expected code nothing is sent
+ * (txHash "0x"). Before anything is sent the factory must agree with the
+ * offline address; after, the address must hold exactly the expected code,
+ * else signer_mismatch. The proxy must exist before a Safe lists it as an
+ * owner: a Safe deploys fine with a code-less owner address, but the first
+ * signature would then fail GS024 (no contract to call).
  */
 export async function deployPasskeySigner(a: {
   chainId: number;
@@ -465,8 +514,28 @@ export async function deployPasskeySigner(a: {
 }): Promise<{ address: Address; txHash: Hex }> {
   const { signerFactory } = safePasskeyContractsFor(a.chainId);
   const client = publicClientFor(a.chainId);
-  const address = await predictPasskeySignerAddress(a);
-  if (await hasCode(client, address)) return { address, txHash: "0x" };
+  const address = derivePasskeySignerAddress(a);
+  const key = { chainId: a.chainId, address, x: a.x, y: a.y, verifiers: a.verifiers };
+
+  const before = await passkeySignerCodeState(key);
+  if (before === "match") return { address, txHash: "0x" };
+  if (before === "mismatch") {
+    throw new SafeError("signer_mismatch", `Unexpected code at signer address ${address}`);
+  }
+  const fromFactory = await rpcRead("Signer address read", () =>
+    client.readContract({
+      address: signerFactory,
+      abi: SAFE_WEBAUTHN_SIGNER_FACTORY_ABI,
+      functionName: "getSigner",
+      args: [a.x, a.y, a.verifiers],
+    }),
+  );
+  if (getAddress(fromFactory) !== address) {
+    throw new SafeError(
+      "signer_mismatch",
+      `Signer factory answers ${getAddress(fromFactory)}, derived address is ${address}`,
+    );
+  }
 
   const wallet = walletClientFor(a.chainId);
   let txHash: Hex;
@@ -486,13 +555,35 @@ export async function deployPasskeySigner(a: {
   if (receipt.status !== "success") {
     throw withTxHash(new SafeError("tx_reverted", `Signer deployment reverted (tx ${txHash})`), txHash);
   }
-  if (!(await hasCode(client, address))) {
+  let after: PasskeySignerCodeState;
+  try {
+    after = await passkeySignerCodeState(key);
+  } catch (e) {
+    throw isSafeError(e) ? withTxHash(e, txHash) : e;
+  }
+  if (after === "absent") {
     throw withTxHash(
       new SafeError("relayer_failed", `Signer deployment mined but ${address} has no code (tx ${txHash})`),
       txHash,
     );
   }
+  if (after === "mismatch") {
+    throw withTxHash(
+      new SafeError("signer_mismatch", `Signer deployment mined but ${address} holds other code (tx ${txHash})`),
+      txHash,
+    );
+  }
   return { address, txHash };
+}
+
+/** Run an RPC read; a failure becomes relayer_failed with the RPC key redacted. */
+async function rpcRead<T>(what: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (e) {
+    if (isSafeError(e)) throw e;
+    throw new SafeError("relayer_failed", `${what} failed: ${redactRpcKey(shortMessage(e))}`, { cause: e });
+  }
 }
 
 /**

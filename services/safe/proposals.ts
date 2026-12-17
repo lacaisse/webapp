@@ -19,21 +19,33 @@ import {
 
 import {
   deploySafe,
+  describeSafeConfigDrift,
   errorTxHash,
   execSafeTransaction,
   findSafeExecution,
   isRelayerConfigured,
+  publicClientFor,
+  readSafeConfig,
   readSafeState,
+  relayerAddress,
   verifyContractSignature,
 } from "./relayer";
+import { notifySafe } from "./alerts";
 import { safeHoldsValue } from "./holdings";
-import { checkOwnerChange, ownerRuleViolation, type RuleOwner } from "./owner-rules";
+import { checkOwnerChange, externalPersonId, ownerRuleViolation, type RuleOwner } from "./owner-rules";
 import { contractSignature } from "./passkey-signature";
 import {
   activePasskeySignersByUser,
   ensurePasskeySignerDeployed,
+  passkeyForSafe,
+  passkeySignerRowMismatch,
   type PasskeySignerRow,
 } from "./passkey-signers";
+import { requireSafeAddressNotDiffering, safeAddressProof, sealSafeAddress } from "./address-seal";
+import { txContextFor } from "./verify/context";
+import { onlyProposerSigned, withdrawRight, type WithdrawRight } from "./withdraw-rule";
+import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "./verify/context-rule";
+import { checkSafeTx, type RawSafeTx, type TxCheck, type TxContext, type TxMismatch } from "./verify/types";
 import { onConversionProposalGone, onConversionTxExecuted } from "@/services/convert/progress";
 
 import {
@@ -55,6 +67,7 @@ import {
 } from "./safe-tx";
 import type {
   CreateSafeInput,
+  ExternalOwnerHolder,
   ProposeOwnerChangeInput,
   ProposeTransferInput,
   TransferToken,
@@ -92,6 +105,15 @@ import {
 // failure never fails a proposal / signature, but it is kept on the row
 // (`errorMessage`, prefix `tx_service:`) so the card says the external
 // owners can't see it yet; sync's re-propose clears it.
+//
+// Every stored transaction is checked against its proposal (services/safe/
+// verify: the raw fields decode to exactly what kind + summary say, and hash
+// to safeTxHash) before it is created, before any signature is stored, and
+// after the EXECUTING claim on the re-read row, on exactly the fields then
+// sent. A row that fails is blocked (no signature, no execution, the reason
+// on errorMessage as `tx_mismatch: <reason>`); rejecting or withdrawing it
+// stays possible, so it cannot hold up the nonces behind it. A check that
+// cannot run (RPC down) never executes: the row stays PENDING.
 
 export type ProposeResult = {
   transactionId: string;
@@ -107,7 +129,9 @@ export type TryExecuteReason =
   | "threshold"
   | "relayer_not_configured"
   | "not_pending"
-  | "config" // configuration drift (FundSafe.configWarning) — see sync.ts
+  | "config" // configuration drift (FundSafe.configWarning, read live before sending) — see sync.ts
+  | "mismatch" // the row does not decode to its proposal (errorMessage `tx_mismatch: <reason>`)
+  | "unavailable" // the pre-send checks could not run (RPC failure): stays PENDING, retried later
   // Queued behind an earlier nonce (or the nonce is already consumed on
   // chain — sync settles that). Not in the original contract; it saves a
   // guaranteed-revert relayer tx.
@@ -133,6 +157,16 @@ const OWNER_CHANGE_KINDS: FundSafeTxKind[] = [
 ];
 // A DEPLOYING row older than this is considered crashed and may be retried.
 const STALE_DEPLOYING_MS = 5 * 60 * 1000;
+// Every creation deploys a Safe on the relayer's gas.
+export const MAX_SAFE_CREATIONS_PER_DAY = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+const SENTINEL_ADDRESS = "0x0000000000000000000000000000000000000001";
+
+// errorMessage prefixes the pages read (with MIRROR_ERROR_PREFIX below).
+export const MISMATCH_ERROR_PREFIX = "tx_mismatch:";
+export const UNAVAILABLE_ERROR_PREFIX = "check_unavailable:";
 
 // Open-proposal caps (review S9): one owner can't queue unlimited
 // transactions that each need a full-threshold rejection to clear.
@@ -213,6 +247,139 @@ function requireOwnerChangeRules(
 }
 
 // ---------------------------------------------------------------------------
+// Checks shared by creation, owner changes, signing and execution
+// ---------------------------------------------------------------------------
+
+/**
+ * The context a kind's check needs (verify/context-rule.ts: owner changes and
+ * rejections need none). Throws when it cannot be loaded (e.g. the fund is gone).
+ */
+async function contextFor(
+  fundId: string,
+  chainId: number,
+  kind: string,
+  conversionId: string | null,
+): Promise<TxContext> {
+  if (!kindNeedsContext(kind)) return EMPTY_TX_CONTEXT;
+  return txContextFor({ fundId, chainId, conversionId });
+}
+
+type CheckedFields = {
+  to: string;
+  value: string;
+  data: string;
+  operation: number;
+  nonce: number;
+  safeTxHash: string;
+  kind: string;
+  summary: unknown;
+};
+
+/**
+ * checkSafeTx on a row's stored fields. Throws relayer_failed (never a
+ * mismatch) when the check involves a token the context could not read now.
+ */
+function checkFields(chainId: number, safeAddress: Address, row: CheckedFields, ctx: TxContext): TxCheck {
+  if (row.operation !== 0 && row.operation !== 1) return { ok: false, reason: "operation", decoded: null };
+  const raw: RawSafeTx = {
+    chainId,
+    safeAddress,
+    to: row.to as Address,
+    value: row.value,
+    data: row.data as Hex,
+    operation: row.operation,
+    nonce: row.nonce,
+  };
+  const check = checkSafeTx({
+    raw,
+    safeTxHash: row.safeTxHash as Hex,
+    kind: row.kind as FundSafeTxKind,
+    summary: row.summary as SafeTxSummary,
+    ctx,
+  });
+  // A token of this transaction could not be read now: no verdict either way.
+  if (checkNotPossible(check, { raw, summary: row.summary, ctx })) {
+    throw new SafeError("relayer_failed", "A token of this transaction could not be read now; try again later");
+  }
+  return check;
+}
+
+function mismatchError(reason: TxMismatch): SafeError {
+  return new SafeError("tx_mismatch", `The transaction does not match its proposal (${reason})`);
+}
+
+type AccountCode = "none" | "delegated" | "contract";
+
+// What sits at an address: nothing (an EOA or an address nobody uses yet),
+// an EIP-7702 delegation (an EOA: code 0xef0100 ‖ 20-byte address), or a
+// contract. An RPC failure is relayer_failed, never a "none".
+async function accountCode(chainId: number, address: Address): Promise<AccountCode> {
+  let code: Hex | undefined;
+  try {
+    code = await publicClientFor(chainId).getCode({ address });
+  } catch (e) {
+    throw new SafeError("relayer_failed", `Code read failed: ${errorMessageOf(e)}`);
+  }
+  if (!code || code === "0x") return "none";
+  if (/^0xef0100[0-9a-fA-F]{40}$/.test(code)) return "delegated";
+  return "contract";
+}
+
+/**
+ * An external (wallet) owner the app may list: not the zero or sentinel
+ * address, not the Safe itself, not the relayer, not a La Caisse Safe
+ * (deployed or not), and no contract code at the address (a Safe, a signer
+ * contract, any smart account). EIP-7702 delegated EOAs are wallets and
+ * pass. Only new owners are checked; existing ones are never re-judged.
+ */
+async function requireAllowedExternalOwner(a: {
+  chainId: number;
+  address: Address;
+  safeAddress: Address | null;
+}): Promise<void> {
+  const refuse = (message: string) => new SafeError("owner_refused", message);
+  if (sameAddress(a.address, ZERO_ADDRESS) || sameAddress(a.address, SENTINEL_ADDRESS)) {
+    throw refuse("This address cannot be an owner");
+  }
+  if (a.safeAddress && sameAddress(a.address, a.safeAddress)) {
+    throw refuse("A Safe cannot be its own owner");
+  }
+  const relayer = relayerAddress();
+  if (relayer && sameAddress(a.address, relayer)) {
+    throw refuse("The relayer cannot be an owner");
+  }
+  const knownSafe = await prisma.fundSafe.findFirst({
+    where: { address: { in: [getAddress(a.address), lc(a.address)] } },
+    select: { id: true },
+  });
+  if (knownSafe) {
+    throw refuse("A Safe cannot be an owner of another Safe: add the people who own it instead");
+  }
+  if ((await accountCode(a.chainId, a.address)) === "contract") {
+    throw refuse("This address is a contract (for example a Safe or a smart account): only wallet addresses can be owners");
+  }
+}
+
+// The holder columns for an external owner: a team member of this fund, or
+// a typed name. Missing (forms that do not send it yet) = not recorded.
+async function holderColumns(
+  fundId: string,
+  holder: ExternalOwnerHolder | undefined,
+): Promise<{ holderUserId: string | null; holderName: string | null }> {
+  if (!holder) return { holderUserId: null, holderName: null };
+  if ("userId" in holder) {
+    const member = await prisma.fundMember.findMany({
+      where: { fundId, userId: holder.userId },
+      select: { userId: true },
+    });
+    if (member.length === 0) throw new SafeError("invalid_state", "The holder is not a member of this fund");
+    return { holderUserId: holder.userId, holderName: null };
+  }
+  const name = holder.name.trim();
+  return { holderUserId: null, holderName: name || null };
+}
+
+// ---------------------------------------------------------------------------
 // Safe lifecycle
 // ---------------------------------------------------------------------------
 
@@ -242,10 +409,17 @@ export async function createSafe(a: {
   if (!isRelayerConfigured()) {
     throw new SafeError("relayer_not_configured", "Safe relayer is not configured");
   }
+  const recent = await prisma.fundSafe.count({
+    where: { fundId: fund.id, createdAt: { gt: new Date(Date.now() - DAY_MS) } },
+  });
+  if (recent >= MAX_SAFE_CREATIONS_PER_DAY) {
+    throw new SafeError("rate_limited", "Too many Safes created today: try again tomorrow");
+  }
 
   // Team owners are their passkey signer contracts — never a server-held
-  // key. Every selected member must have registered one for this fund, and
-  // the proxy must be on chain before the Safe lists it.
+  // key. Every selected member must have registered one for this fund; the
+  // row is validated against its key (signer_mismatch) and the proxy must be
+  // on chain before the Safe lists it.
   const passkeyOwners: { address: Address; passkeyId: string; userId: string }[] = [];
   const passkeys = await activePasskeySignersByUser(fund.id, memberUserIds);
   for (const userId of memberUserIds) {
@@ -253,11 +427,17 @@ export async function createSafe(a: {
     if (!row) {
       throw new SafeError("passkey_missing", "A team owner has no signing passkey for this fund");
     }
+    requireReviewedKey(row.address, input.memberSignerAddresses?.[userId]);
     const deployed = await ensurePasskeySignerDeployed(row, fund.tokenChainId);
     passkeyOwners.push({ address: deployed.address, passkeyId: deployed.id, userId });
   }
 
-  const externalOwners: { address: Address; label: string | null }[] = [];
+  const externalOwners: {
+    address: Address;
+    label: string | null;
+    holderUserId: string | null;
+    holderName: string | null;
+  }[] = [];
   for (const ext of input.externalOwners) {
     let address: Address;
     try {
@@ -265,7 +445,12 @@ export async function createSafe(a: {
     } catch {
       throw new SafeError("invalid_state", "Invalid owner address");
     }
-    externalOwners.push({ address, label: ext.label?.trim() || null });
+    await requireAllowedExternalOwner({ chainId: fund.tokenChainId, address, safeAddress: null });
+    externalOwners.push({
+      address,
+      label: ext.label?.trim() || null,
+      ...(await holderColumns(fund.id, ext.holder)),
+    });
   }
 
   const all = [...passkeyOwners.map((o) => o.address), ...externalOwners.map((o) => o.address)];
@@ -278,7 +463,7 @@ export async function createSafe(a: {
   requireOwnerRules(
     [
       ...passkeyOwners.map((o): RuleOwner => ({ kind: "PASSKEY", personId: o.userId })),
-      ...externalOwners.map((): RuleOwner => ({ kind: "EXTERNAL", personId: null })),
+      ...externalOwners.map((o): RuleOwner => ({ kind: "EXTERNAL", personId: externalPersonId(o) })),
     ],
     input.threshold,
   );
@@ -292,6 +477,9 @@ export async function createSafe(a: {
       saltNonce: saltNonce.toString(),
       address: `pending:${saltNonce.toString()}`,
       threshold: input.threshold,
+      // The setup the address is proven from (safe-address.ts).
+      setupOwners: sortAddresses(all),
+      setupThreshold: input.threshold,
       status: "DEPLOYING",
       createdById: a.userId,
       owners: {
@@ -306,6 +494,8 @@ export async function createSafe(a: {
             address: o.address,
             kind: "EXTERNAL" as const,
             label: o.label,
+            holderUserId: o.holderUserId,
+            holderName: o.holderName,
           })),
         ],
       },
@@ -313,61 +503,158 @@ export async function createSafe(a: {
     select: { id: true },
   });
 
+  // What was chosen, from the request: the deployed Safe must have exactly this.
   await deployAndActivate({
+    fundId: fund.id,
     safeId: safe.id,
     chainId: fund.tokenChainId,
     owners: sortAddresses(all),
     threshold: input.threshold,
     saltNonce,
+    actorUserId: a.userId,
   });
   return { safeId: safe.id };
 }
 
+// Deploy, then read owners and threshold back from the chain: ACTIVE only when
+// they are exactly `owners` / `threshold`, else FAILED with the difference.
 async function deployAndActivate(a: {
+  fundId: string;
   safeId: string;
   chainId: number;
   owners: Address[];
   threshold: number;
   saltNonce: bigint;
+  actorUserId?: string;
 }): Promise<void> {
-  try {
-    const { address, txHash } = await deploySafe({
-      chainId: a.chainId,
-      owners: a.owners,
-      threshold: a.threshold,
-      saltNonce: a.saltNonce,
-    });
-    await prisma.fundSafe.update({
-      where: { id: a.safeId },
-      data: {
-        status: "ACTIVE",
-        address: getAddress(address),
-        // "0x" = already deployed by an earlier attempt (nothing sent now).
-        deployTxHash: txHash && txHash !== "0x" ? txHash : undefined,
-        errorMessage: null,
-        lastSyncedAt: new Date(),
-      },
-    });
-  } catch (e) {
-    console.error("[safe] deployment failed", a.safeId, e);
-    // Keep the broadcast hash (receipt timeout) so the attempt stays traceable.
-    const sent = errorTxHash(e);
+  const fail = async (message: string, sent: Hex | null) => {
     await prisma.fundSafe.update({
       where: { id: a.safeId },
       data: {
         status: "FAILED",
-        errorMessage: errorMessageOf(e),
+        errorMessage: redactRpcKey(message).slice(0, 400),
         ...(sent ? { deployTxHash: sent } : {}),
       },
     });
+  };
+
+  let address: Address;
+  let txHash: Hex;
+  try {
+    ({ address, txHash } = await deploySafe({
+      chainId: a.chainId,
+      owners: a.owners,
+      threshold: a.threshold,
+      saltNonce: a.saltNonce,
+    }));
+    address = getAddress(address);
+  } catch (e) {
+    console.error("[safe] deployment failed", a.safeId, errorMessageOf(e));
+    // Keep the broadcast hash (receipt timeout) so the attempt stays traceable.
+    await fail(errorMessageOf(e), errorTxHash(e));
     throw e;
   }
+  // "0x" = already deployed by an earlier attempt (nothing sent now).
+  const sent = txHash && txHash !== "0x" ? txHash : null;
+
+  let state: Awaited<ReturnType<typeof readSafeState>>;
+  try {
+    state = await readSafeState({ chainId: a.chainId, safeAddress: address });
+  } catch (e) {
+    console.error("[safe] post-deployment read failed", a.safeId, errorMessageOf(e));
+    await fail(`Deployed at ${address}, but its owners could not be read back: ${errorMessageOf(e)}`, sent);
+    throw new SafeError("relayer_failed", "The Safe's owners could not be read back after deployment", { cause: e });
+  }
+  const difference = setupDifference(state, a.owners, a.threshold);
+  if (difference) {
+    console.error("[safe] deployed Safe differs from the chosen setup", a.safeId, address, difference);
+    await fail(`The Safe at ${address} ${difference}; it was not activated. Create a new Safe.`, sent);
+    throw new SafeError("invalid_state", `The deployed Safe ${difference}`);
+  }
+
+  // The server's seal over what was just deployed and read back
+  // (address-seal.ts). Without a key the Safe stays unsealed: the page then
+  // asks to compare its address.
+  let addressSeal: string | null = null;
+  try {
+    addressSeal = sealSafeAddress({
+      id: a.safeId,
+      fundId: a.fundId,
+      chainId: a.chainId,
+      address,
+      setupOwners: a.owners,
+      setupThreshold: a.threshold,
+    });
+  } catch (e) {
+    console.error("[safe] address not sealed", a.safeId, errorMessageOf(e));
+  }
+
+  await prisma.fundSafe.update({
+    where: { id: a.safeId },
+    data: {
+      status: "ACTIVE",
+      address,
+      // Exactly the setup just deployed and read back.
+      setupOwners: a.owners,
+      setupThreshold: a.threshold,
+      addressSeal,
+      deployTxHash: sent ?? undefined,
+      errorMessage: null,
+      lastSyncedAt: new Date(),
+    },
+  });
+  notifySafe({ fundId: a.fundId, safeId: a.safeId, actorUserId: a.actorUserId, event: "safe_created" });
 }
 
-export async function retrySafeDeployment(a: { fundId: string; safeId: string }): Promise<void> {
+/** How the chain's owners / threshold differ from the chosen ones (null = identical). */
+function setupDifference(
+  state: { deployed: boolean; owners: Address[]; threshold: number },
+  owners: Address[],
+  threshold: number,
+): string | null {
+  if (!state.deployed) return "has no code on chain";
+  const want = new Set(owners.map(lc));
+  const have = new Set(state.owners.map(lc));
+  const sameOwners = want.size === have.size && state.owners.length === owners.length && [...want].every((o) => have.has(o));
+  if (!sameOwners) {
+    return `has owners ${state.owners.join(", ")} instead of ${owners.join(", ")}`;
+  }
+  if (state.threshold !== threshold) return `has threshold ${state.threshold} instead of ${threshold}`;
+  return null;
+}
+
+/**
+ * Deploy a FAILED (or crashed DEPLOYING) Safe again. Every creation check is
+ * repeated on the stored owner rows first: the members are still ADMIN+, each
+ * PASSKEY row is still that member's active key and matches its derived
+ * address (deployed if need be), each external owner is still allowed, the
+ * holders are still members and the owner rules hold. A key that changed
+ * since setup refuses the retry (passkey_replaced): create a new Safe. The
+ * deployment then must yield exactly the stored owner addresses and threshold
+ * (the rows are the only record of the choice; they were just re-validated).
+ * When `userId` is given it must be one of the Safe's team owners or its creator.
+ */
+export async function retrySafeDeployment(a: { fundId: string; safeId: string; userId?: string }): Promise<void> {
   if (!isRelayerConfigured()) {
     throw new SafeError("relayer_not_configured", "Safe relayer is not configured");
   }
+  const safe = await prisma.fundSafe.findFirst({
+    where: { id: a.safeId, fundId: a.fundId, archivedAt: null },
+    include: ownerInclude,
+  });
+  if (!safe) throw new SafeError("not_found", "Safe not found");
+  const retryable =
+    safe.status === "FAILED" ||
+    (safe.status === "DEPLOYING" && safe.updatedAt.getTime() < Date.now() - STALE_DEPLOYING_MS);
+  if (!retryable) throw new SafeError("invalid_state", "Safe is not awaiting deployment");
+  if (a.userId) {
+    const ownerUsers = safe.owners.map((o) => o.passkey?.userId ?? o.holderUserId ?? null);
+    if (safe.createdById !== a.userId && !ownerUsers.includes(a.userId)) {
+      throw new SafeError("not_owner", "Only the Safe's creator or one of its owners can retry");
+    }
+  }
+  const { owners, threshold } = await revalidateStoredSetup(a.fundId, safe);
+
   // Guarded claim: FAILED, or a DEPLOYING row that has been stuck long enough
   // to be a crashed attempt. A concurrent retry gets count 0.
   const claim = await prisma.fundSafe.updateMany({
@@ -382,33 +669,59 @@ export async function retrySafeDeployment(a: { fundId: string; safeId: string })
     },
     data: { status: "DEPLOYING", errorMessage: null },
   });
-  if (claim.count === 0) {
-    const exists = await prisma.fundSafe.findFirst({
-      where: { id: a.safeId, fundId: a.fundId },
-      select: { id: true },
-    });
-    if (!exists) throw new SafeError("not_found", "Safe not found");
-    throw new SafeError("invalid_state", "Safe is not awaiting deployment");
-  }
-
-  const safe = await prisma.fundSafe.findFirst({
-    where: { id: a.safeId, fundId: a.fundId },
-    include: { owners: { where: { removedAt: null } } },
-  });
-  if (!safe) throw new SafeError("not_found", "Safe not found");
+  if (claim.count === 0) throw new SafeError("invalid_state", "Safe is not awaiting deployment");
 
   await deployAndActivate({
+    fundId: a.fundId,
     safeId: safe.id,
     chainId: safe.chainId,
-    owners: sortAddresses(safe.owners.map((o) => getAddress(o.address))),
-    threshold: safe.threshold,
+    owners: sortAddresses(owners),
+    threshold,
     saltNonce: BigInt(safe.saltNonce),
+    actorUserId: a.userId,
   });
+}
+
+async function revalidateStoredSetup(
+  fundId: string,
+  safe: LoadedSafe,
+): Promise<{ owners: Address[]; threshold: number }> {
+  const owners: Address[] = [];
+  const rules: RuleOwner[] = [];
+  const changed = () =>
+    new SafeError("passkey_replaced", "An owner's signing key changed since this Safe was set up: create a new Safe");
+  for (const o of safe.owners) {
+    const address = getAddress(o.address);
+    if (o.kind === "PASSKEY") {
+      const row = o.passkey;
+      if (!row || row.fundId !== fundId || row.replacedAt || !sameAddress(row.address, address)) throw changed();
+      await requireAdminMembers(fundId, [row.userId]);
+      const active = (await activePasskeySignersByUser(fundId, [row.userId])).get(row.userId);
+      if (!active || active.id !== row.id) throw changed();
+      const deployed = await ensurePasskeySignerDeployed(active, safe.chainId);
+      if (!sameAddress(deployed.address, address)) throw changed();
+      rules.push({ kind: "PASSKEY", personId: row.userId });
+    } else if (o.kind === "EXTERNAL") {
+      await requireAllowedExternalOwner({ chainId: safe.chainId, address, safeAddress: null });
+      if (o.holderUserId) await holderColumns(fundId, { userId: o.holderUserId });
+      rules.push({ kind: "EXTERNAL", personId: externalPersonId(o) });
+    } else {
+      // New Safes never list a server-held key.
+      throw new SafeError("invalid_state", "This Safe lists a server-held key: create a new Safe");
+    }
+    owners.push(address);
+  }
+  if (new Set(owners.map(lc)).size !== owners.length) throw new SafeError("invalid_state", "Duplicate owner");
+  if (owners.length === 0 || safe.threshold < 1 || safe.threshold > owners.length) {
+    throw new SafeError("invalid_state", "Threshold must be between 1 and the number of owners");
+  }
+  requireOwnerRules(rules, safe.threshold);
+  return { owners, threshold: safe.threshold };
 }
 
 // Review S7: renaming or archiving a Safe is for someone who answers for it
 // — a current owner (their signer is on it) or a fund OWNER — not any ADMIN.
-async function requireSafeSteward(a: {
+export async function requireSafeSteward(a: {
   fundId: string;
   safeId: string;
   userId: string;
@@ -548,7 +861,9 @@ export async function loadActiveSafe(fundId: string, safeId: string): Promise<Lo
 // (PASSKEY owner row of theirs), or through a legacy server-held key still
 // listed as a MEMBER owner. Never creates anything: proposing / signing is
 // for existing owners only. A member who is both (mid-migration) acts with
-// the passkey.
+// the passkey. The active passkey first; else a replaced one the Safe still
+// lists (it keeps signing until the swap that moves it executes), the same
+// choice as passkeyForSafe.
 type ActingOwner =
   | { kind: "PASSKEY"; address: Address; passkeyId: string }
   | { kind: "MEMBER"; address: Address; signer: SignerRow };
@@ -557,7 +872,7 @@ type OwnerRowLike = {
   address: string;
   kind: "MEMBER" | "EXTERNAL" | "PASSKEY";
   passkeyId?: string | null;
-  passkey?: { userId: string; replacedAt: Date | null } | null;
+  passkey?: { userId: string; replacedAt: Date | null; address?: string; createdAt?: Date } | null;
 };
 
 async function requireActingOwner(
@@ -565,29 +880,30 @@ async function requireActingOwner(
   userId: string,
   owners: OwnerRowLike[],
 ): Promise<ActingOwner> {
-  const mine = owners.filter((o) => o.kind === "PASSKEY" && o.passkey?.userId === userId && o.passkeyId);
-  // Only the ACTIVE credential signs (the browser asserts with it); a row
-  // whose passkey was replaced is an owner the swap has not reached yet.
-  const active = mine.find((o) => !o.passkey?.replacedAt);
-  if (active) {
-    return { kind: "PASSKEY", address: getAddress(active.address), passkeyId: active.passkeyId! };
+  const mine = owners.filter(
+    (o) =>
+      o.kind === "PASSKEY" &&
+      o.passkeyId &&
+      o.passkey?.userId === userId &&
+      (o.passkey.address === undefined || sameAddress(o.passkey.address, o.address)),
+  );
+  const newest = [...mine].sort(
+    (x, y) => (y.passkey?.createdAt?.getTime() ?? 0) - (x.passkey?.createdAt?.getTime() ?? 0),
+  );
+  const pick = mine.find((o) => !o.passkey?.replacedAt) ?? newest[0];
+  if (pick) {
+    return { kind: "PASSKEY", address: getAddress(pick.address), passkeyId: pick.passkeyId! };
   }
   const signer = await findFundSigner(fundId, userId);
   if (signer && owners.some((o) => o.kind === "MEMBER" && sameAddress(o.address, signer.address))) {
     return { kind: "MEMBER", address: signer.address, signer };
   }
-  if (mine.length > 0) {
-    throw new SafeError(
-      "passkey_replaced",
-      "Your passkey on this Safe was replaced: finish the owner swap first",
-    );
-  }
   throw new SafeError("not_owner", "You are not an owner of this Safe");
 }
 
 /**
- * How `userId` would act on this Safe: with a passkey, a legacy server key,
- * or not at all (null, including a replaced passkey awaiting its swap). For
+ * How `userId` would act on this Safe: with a passkey (active, or a replaced
+ * one the Safe still lists), a legacy server key, or not at all (null). For
  * the actions, which skip the pre-proposal step-up for passkey owners.
  */
 export async function actingOwnerKind(a: {
@@ -620,8 +936,10 @@ function ruleOwnerOf(o: {
   kind: "MEMBER" | "EXTERNAL" | "PASSKEY";
   signer?: { userId: string } | null;
   passkey?: { userId: string } | null;
+  holderUserId?: string | null;
+  holderName?: string | null;
 }): RuleOwner {
-  if (o.kind === "EXTERNAL") return { kind: "EXTERNAL", personId: null };
+  if (o.kind === "EXTERNAL") return { kind: "EXTERNAL", personId: externalPersonId(o) };
   return { kind: o.kind, personId: o.signer?.userId ?? o.passkey?.userId ?? null };
 }
 
@@ -636,13 +954,18 @@ function shouldMirror(chainId: number, owners: { kind: string }[]): boolean {
   return isTxServiceEnabled(chainId) && owners.some((o) => o.kind === "EXTERNAL");
 }
 
+// A FAILED row that gathered signatures keeps its nonce: it can still be
+// retried or rejected, and a new proposal at that nonce would race it.
 async function nextNonce(safe: { id: string; chainId: number; address: string }): Promise<number> {
   const state = await readSafeState({ chainId: safe.chainId, safeAddress: safe.address as Address });
   const open = await prisma.fundSafeTransaction.findMany({
-    where: { safeId: safe.id, status: { in: ["PENDING", "EXECUTING"] } },
-    select: { nonce: true },
+    where: { safeId: safe.id, status: { in: ["PENDING", "EXECUTING", "FAILED"] } },
+    include: { signatures: { select: { id: true } } },
   });
-  return lowestFreeNonce(state.nonce, open.map((t) => t.nonce));
+  return lowestFreeNonce(
+    state.nonce,
+    open.filter((t) => t.status !== "FAILED" || t.signatures.length > 0).map((t) => t.nonce),
+  );
 }
 
 // Review S9: a bounded queue per Safe and per proposer. Rejections are
@@ -673,6 +996,7 @@ async function propose(a: {
   conversionId?: string; // CONVERSION: the FundConversion this is a step of
 }): Promise<ProposeResult> {
   const { safe } = a;
+  requireSafeAddressNotDiffering(safe);
   const acting = await requireActingOwner(a.fundId, a.userId, safe.owners);
   const safeAddress = getAddress(safe.address);
   if (a.kind !== "REJECTION") await requireQueueRoom(safe.id, a.userId);
@@ -687,6 +1011,24 @@ async function propose(a: {
   });
   assertAllowedOperation(safe.chainId, tx);
   const hash = safeTxHash({ chainId: safe.chainId, safeAddress, tx });
+  // The row about to be written must decode to its own summary.
+  const ctx = await contextFor(a.fundId, safe.chainId, a.kind, a.conversionId ?? null);
+  const check = checkFields(
+    safe.chainId,
+    safeAddress,
+    {
+      to: tx.to,
+      value: tx.value.toString(),
+      data: tx.data,
+      operation: tx.operation,
+      nonce,
+      safeTxHash: hash,
+      kind: a.kind,
+      summary: a.summary,
+    },
+    ctx,
+  );
+  if (!check.ok) throw mismatchError(check.reason);
   // A legacy server key signs right here. A passkey owner's signature is a
   // WebAuthn ceremony in the browser: the row is stored without it and
   // `signTransactionWithPasskey` adds it next (the proposal is a plain
@@ -736,6 +1078,13 @@ async function propose(a: {
     }
     throw e;
   }
+  notifySafe({
+    fundId: a.fundId,
+    safeId: safe.id,
+    actorUserId: a.userId,
+    event: "proposed",
+    transactionId: created.id,
+  });
 
   if (!signature) {
     // Mirrored to the Transaction Service with the first signature instead
@@ -860,6 +1209,14 @@ export async function proposeTokenTransfer(a: {
   if (units <= BigInt(0)) throw new SafeError("invalid_state", "Invalid amount");
 
   const recipient = getAddress(input.recipient);
+  if (
+    sameAddress(recipient, ZERO_ADDRESS) ||
+    sameAddress(recipient, safe.address) ||
+    (tok.contract && sameAddress(recipient, tok.contract)) ||
+    (fund.tokenAddress && sameAddress(recipient, fund.tokenAddress))
+  ) {
+    throw new SafeError("recipient_refused", "This address cannot receive a transfer from the Safe");
+  }
   return propose({
     fundId: fund.id,
     safe,
@@ -914,19 +1271,40 @@ export async function proposeConversionStep(a: {
 }
 
 // Resolve the "new owner" of an ADD / SWAP: a fund member (ADMIN/OWNER) —
-// their active passkey signer contract, deployed if need be; never a
-// server-held key — or an external address with a label.
+// their active passkey signer contract, validated against its key and
+// deployed if need be; never a server-held key — or an allowed external
+// wallet address with a label and (optionally, until the forms send it) its
+// holder.
+/**
+ * The member's active signing key must be the one the form showed: a key
+ * replaced between review and submit is refused (owner_key_changed), so no
+ * address enters a Safe unseen.
+ */
+function requireReviewedKey(active: string, reviewed: string | undefined): void {
+  if (!reviewed || active.toLowerCase() !== reviewed.toLowerCase()) {
+    throw new SafeError("owner_key_changed", "A team member's signing key is not the one reviewed");
+  }
+}
+
 async function resolveNewOwner(
   fundId: string,
   chainId: number,
-  v: { memberUserId?: string; address?: string; label?: string },
-): Promise<{ address: Address; label: string | null; rule: RuleOwner; passkey: PasskeySignerRow | null }> {
+  safeAddress: Address,
+  v: { memberUserId?: string; memberSignerAddress?: string; address?: string; label?: string; holder?: ExternalOwnerHolder },
+): Promise<{
+  address: Address;
+  label: string | null;
+  rule: RuleOwner;
+  passkey: PasskeySignerRow | null;
+  holder: { holderUserId: string | null; holderName: string | null } | null;
+}> {
   if (v.memberUserId) {
     await requireAdminMembers(fundId, [v.memberUserId]);
     const row = (await activePasskeySignersByUser(fundId, [v.memberUserId])).get(v.memberUserId);
     if (!row) {
       throw new SafeError("passkey_missing", "This member has no signing passkey for this fund");
     }
+    requireReviewedKey(row.address, v.memberSignerAddress);
     const passkey = await ensurePasskeySignerDeployed(row, chainId);
     const user = await prisma.user.findUnique({
       where: { id: v.memberUserId },
@@ -937,15 +1315,27 @@ async function resolveNewOwner(
       label: userLabel(user),
       rule: { kind: "PASSKEY", personId: v.memberUserId },
       passkey,
+      holder: null,
     };
   }
   if (!v.address) throw new SafeError("invalid_state", "New owner is required");
+  const address = getAddress(v.address);
+  await requireAllowedExternalOwner({ chainId, address, safeAddress });
+  const holder = await holderColumns(fundId, v.holder);
   return {
-    address: getAddress(v.address),
+    address,
     label: v.label?.trim() || null,
-    rule: { kind: "EXTERNAL", personId: null },
+    rule: { kind: "EXTERNAL", personId: externalPersonId(holder) },
     passkey: null,
+    holder: holder.holderUserId || holder.holderName ? holder : null,
   };
+}
+
+// The holder travels on the ADD / SWAP summary until sync writes the owner
+// row after execution (refreshOwners). Display data like the labels.
+type SummaryHolder = { holderUserId: string | null; holderName: string | null };
+function withHolder(summary: SafeTxSummary, holder: SummaryHolder | null): SafeTxSummary {
+  return holder ? ({ ...summary, holder } as SafeTxSummary) : summary;
 }
 
 export async function proposeOwnerChange(a: {
@@ -977,7 +1367,7 @@ export async function proposeOwnerChange(a: {
 
   switch (change.kind) {
     case "ADD_OWNER": {
-      const owner = await resolveNewOwner(fund.id, safe.chainId, change);
+      const owner = await resolveNewOwner(fund.id, safe.chainId, safeAddress, change);
       if (isOwner(owner.address)) throw new SafeError("invalid_state", "Already an owner");
       if (change.threshold < 1 || change.threshold > chainOwners.length + 1) {
         throw new SafeError("invalid_state", "Invalid threshold");
@@ -985,13 +1375,16 @@ export async function proposeOwnerChange(a: {
       requireOwnerChangeRules(before, { owners: [...currentRules, owner.rule], threshold: change.threshold });
       kind = "ADD_OWNER";
       data = addOwnerWithThresholdData(owner.address, BigInt(change.threshold));
-      summary = {
-        kind,
-        owner: owner.address,
-        ownerLabel: owner.label,
-        threshold: change.threshold,
-        previousThreshold: state.threshold,
-      };
+      summary = withHolder(
+        {
+          kind,
+          owner: owner.address,
+          ownerLabel: owner.label,
+          threshold: change.threshold,
+          previousThreshold: state.threshold,
+        },
+        owner.holder,
+      );
       break;
     }
     case "REMOVE_OWNER": {
@@ -1019,7 +1412,7 @@ export async function proposeOwnerChange(a: {
     case "SWAP_OWNER": {
       const oldOwner = getAddress(change.oldOwner);
       if (!isOwner(oldOwner)) throw new SafeError("invalid_state", "Not an owner");
-      const next = await resolveNewOwner(fund.id, safe.chainId, change);
+      const next = await resolveNewOwner(fund.id, safe.chainId, safeAddress, change);
       if (isOwner(next.address)) throw new SafeError("invalid_state", "Already an owner");
       requireOwnerChangeRules(before, {
         owners: chainOwners.map((o) => (sameAddress(o, oldOwner) ? next.rule : ruleOwnerAt(o))),
@@ -1028,14 +1421,17 @@ export async function proposeOwnerChange(a: {
       kind = "SWAP_OWNER";
       data = swapOwnerData(chainOwners, oldOwner, next.address);
       const migration = migrationReasonFor(safe, oldOwner, next);
-      summary = {
-        kind,
-        oldOwner,
-        oldOwnerLabel: ownerLabel(safe, oldOwner),
-        newOwner: next.address,
-        newOwnerLabel: next.label,
-        ...(migration ? { migration } : {}),
-      };
+      summary = withHolder(
+        {
+          kind,
+          oldOwner,
+          oldOwnerLabel: ownerLabel(safe, oldOwner),
+          newOwner: next.address,
+          newOwnerLabel: next.label,
+          ...(migration ? { migration } : {}),
+        },
+        next.holder,
+      );
       break;
     }
     case "CHANGE_THRESHOLD": {
@@ -1127,12 +1523,71 @@ export async function proposeRejection(a: {
 /**
  * Withdraw an open proposal: the row and its signatures are deleted and the
  * nonce becomes free again (nothing was executed; the Safe never saw it).
- * Allowed to the proposer, or to a fund OWNER for anyone's proposal (e.g. a
- * demoted admin's leftovers). Only PENDING / FAILED rows — an EXECUTING one
+ * Who may: withdraw-rule.ts. Only PENDING / FAILED rows — an EXECUTING one
  * may be on chain. For a Safe with external owners the proposal was also
  * mirrored to the Transaction Service, where it stays visible; Safe{Wallet}
  * can still gather signatures for it there, so the dialog says so and the
  * rejection flow remains the way to kill a nonce for good (review S9).
+ */
+/**
+ * The acting user's right to withdraw this proposal (services/safe/
+ * withdraw-rule.ts); throws not_owner when they have none.
+ */
+export async function withdrawRightFor(a: {
+  fundId: string;
+  safeId: string;
+  transactionId: string;
+  userId: string;
+  isFundOwner: boolean;
+}): Promise<WithdrawRight> {
+  const { right } = await loadWithdrawable(a, await withdrawActor(a));
+  return right;
+}
+
+/** The Safe, and whether the acting user owns it. */
+async function withdrawActor(a: { fundId: string; safeId: string; userId: string }) {
+  const safe = await loadActiveSafe(a.fundId, a.safeId);
+  const isSafeOwner = await requireActingOwner(a.fundId, a.userId, safe.owners).then(
+    () => true,
+    () => false,
+  );
+  return { safe, isSafeOwner };
+}
+
+async function loadWithdrawable(
+  a: { fundId: string; transactionId: string; userId: string; isFundOwner: boolean },
+  { safe, isSafeOwner }: Awaited<ReturnType<typeof withdrawActor>>,
+  // Where the transaction and its signatures are read: inside withdraw's
+  // transaction, after the row lock.
+  db: Pick<Prisma.TransactionClient, "fundSafeTransaction"> = prisma,
+) {
+  const tx = await db.fundSafeTransaction.findFirst({
+    where: { id: a.transactionId, safeId: safe.id, safe: { fundId: a.fundId } },
+    include: { signatures: { select: { userId: true } } },
+  });
+  if (!tx) throw new SafeError("not_found", "Transaction not found");
+  if (tx.status !== "PENDING" && tx.status !== "FAILED") {
+    throw new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
+  }
+  const right = withdrawRight({
+    userId: a.userId,
+    proposerId: tx.proposedById,
+    isSafeOwner,
+    isFundOwner: a.isFundOwner,
+    signerUserIds: tx.signatures.map((s) => s.userId ?? null),
+  });
+  if (!right) {
+    throw new SafeError(
+      "not_owner",
+      "Only the proposer, an owner of the Safe, or a fund owner before anyone else signed can withdraw it",
+    );
+  }
+  return { tx, right };
+}
+
+/**
+ * Delete an open proposal. Who may: withdraw-rule.ts (the caller asks for
+ * step-up first when the rule says so).
  */
 export async function withdrawProposal(a: {
   fundId: string;
@@ -1141,33 +1596,40 @@ export async function withdrawProposal(a: {
   userId: string;
   isFundOwner: boolean;
 }): Promise<{ mirrored: boolean }> {
-  const safe = await loadActiveSafe(a.fundId, a.safeId);
-  const tx = await prisma.fundSafeTransaction.findFirst({
-    where: { id: a.transactionId, safeId: safe.id, safe: { fundId: a.fundId } },
-    select: { id: true, status: true, proposedById: true, kind: true, conversionId: true },
-  });
-  if (!tx) throw new SafeError("not_found", "Transaction not found");
-  if (tx.status !== "PENDING" && tx.status !== "FAILED") {
-    throw new SafeError("invalid_state", "Transaction cannot be withdrawn in its current state");
-  }
-  if (tx.proposedById !== a.userId && !a.isFundOwner) {
-    throw new SafeError("not_owner", "Only the proposer or a fund owner can withdraw it");
-  }
-  const res = await prisma.fundSafeTransaction.deleteMany({
-    where: {
-      id: tx.id,
-      safe: { fundId: a.fundId },
-      status: { in: ["PENDING", "FAILED"] },
+  // One short transaction. The row lock comes first: a signature being
+  // stored holds a FOR KEY SHARE lock on this row (its foreign key) until it
+  // commits, so the lock waits for it and the rule below then sees it; a
+  // signature stored after the lock waits for this transaction, and fails
+  // once the row is gone. Signatures are stored in their own single-statement
+  // transactions, which take no other lock this one waits for. Everything
+  // else is read before it opens, so it needs no second connection.
+  const actor = await withdrawActor(a);
+  const { safe } = actor;
+  const tx = await prisma.$transaction(
+    async (db) => {
+      await db.$queryRaw`SELECT id FROM "FundSafeTransaction" WHERE id = ${a.transactionId} FOR UPDATE`;
+      const { tx, right } = await loadWithdrawable(a, actor, db);
+      const res = await db.fundSafeTransaction.deleteMany({
+        where: {
+          id: tx.id,
+          safe: { fundId: a.fundId },
+          status: { in: ["PENDING", "FAILED"] },
+          // Not the proposer: the same condition again, in the delete itself.
+          ...(right === "proposer" ? {} : onlyProposerSigned(tx.proposedById)),
+        },
+      });
+      if (res.count === 0) throw new SafeError("invalid_state", "Transaction already changed");
+      return tx;
     },
-  });
-  if (res.count === 0) throw new SafeError("invalid_state", "Transaction already changed");
+    { maxWait: 5_000, timeout: 10_000 },
+  );
   // A conversion step withdrawn: the conversion waits to be proposed again
   // (or cancelled). Best effort — the conversions cron repairs a miss.
   if (tx.kind === "CONVERSION" && tx.conversionId) {
     try {
       await onConversionProposalGone({ fundId: a.fundId, conversionId: tx.conversionId });
     } catch (e) {
-      console.error("[safe] conversion hand-back failed", tx.conversionId, e);
+      console.error("[safe] conversion hand-back failed", tx.conversionId, errorMessageOf(e));
     }
   }
   return { mirrored: shouldMirror(safe.chainId, safe.owners) };
@@ -1192,19 +1654,45 @@ async function loadSignableTx(fundId: string, transactionId: string) {
   if (tx.safe.status !== "ACTIVE" || tx.safe.archivedAt) {
     throw new SafeError("invalid_state", "Safe is not active");
   }
+  requireSafeAddressNotDiffering(tx.safe);
   return tx;
 }
 
-// The SafeTx of a stored row, checked against its stored hash — and against
-// the operation rule, so a row altered underneath us is never signed.
-function checkedSafeTx(tx: SignableTx) {
+// The SafeTx of a stored row, checked against the operation rule and against
+// its proposal (hash, kind, summary: services/safe/verify), so a row altered
+// underneath us is never signed. Throws tx_mismatch; a context that cannot
+// be loaded throws too (no signature without a check).
+async function checkedSafeTx(fundId: string, tx: SignableTx) {
   const safeAddress = getAddress(tx.safe.address);
   const safeTx = safeTxFromRow(tx);
   assertAllowedOperation(tx.safe.chainId, safeTx);
-  if (lc(safeTxHash({ chainId: tx.safe.chainId, safeAddress, tx: safeTx })) !== lc(tx.safeTxHash)) {
-    throw new SafeError("invalid_state", "Stored transaction does not match its hash");
-  }
+  const ctx = await contextFor(fundId, tx.safe.chainId, tx.kind, tx.conversionId);
+  const check = checkFields(tx.safe.chainId, safeAddress, tx, ctx);
+  if (!check.ok) throw mismatchError(check.reason);
+  // A mismatch recorded by an earlier check no longer holds.
+  if (tx.errorMessage?.startsWith(MISMATCH_ERROR_PREFIX)) await clearStoredMismatch(fundId, tx.id);
   return { safeAddress, safeTx };
+}
+
+/**
+ * Drop a recorded `tx_mismatch:` once a later check of the same row passes
+ * (e.g. a token that was missing from the context is back). Only that prefix
+ * is cleared, and only on a PENDING row. Never throws.
+ */
+export async function clearStoredMismatch(fundId: string, transactionId: string): Promise<void> {
+  try {
+    await prisma.fundSafeTransaction.updateMany({
+      where: {
+        id: transactionId,
+        safe: { fundId },
+        status: "PENDING",
+        errorMessage: { startsWith: MISMATCH_ERROR_PREFIX },
+      },
+      data: { errorMessage: null },
+    });
+  } catch (err) {
+    console.warn("[safe] could not clear a recorded mismatch", transactionId, errorMessageOf(err));
+  }
 }
 
 /**
@@ -1225,7 +1713,7 @@ export async function signTransaction(a: {
   if (tx.signatures.some((s) => sameAddress(s.ownerAddress, acting.address))) {
     throw new SafeError("already_signed", "Already signed");
   }
-  const { safeAddress, safeTx } = checkedSafeTx(tx);
+  const { safeAddress, safeTx } = await checkedSafeTx(a.fundId, tx);
   const signature = await signSafeTxWithSigner(acting.signer, {
     chainId: tx.safe.chainId,
     safeAddress,
@@ -1244,9 +1732,13 @@ export async function signTransaction(a: {
 /**
  * Sign as a PASSKEY owner with the signer contract's signature bytes
  * (`dynamicPart`: the module's abi-encoded WebAuthn signature, already
- * checked against the member's credential by the caller). The contract
- * itself is asked whether it accepts it — the same EIP-1271 call the Safe
- * makes — before the row is stored.
+ * checked against the member's credential by the caller — the credential of
+ * the key passkeyForSafe names). The key is the caller's key this Safe lists
+ * (passkeyForSafe: the active one, else a replaced one that still owns the
+ * Safe), re-validated against its derived address. Refused unless the
+ * transaction is PENDING on an active Safe and passes its check
+ * (tx_mismatch); the contract itself is asked whether it accepts the
+ * signature — the same EIP-1271 call the Safe makes — before it is stored.
  */
 export async function signTransactionWithPasskey(a: {
   fundId: string;
@@ -1255,17 +1747,26 @@ export async function signTransactionWithPasskey(a: {
   dynamicPart: Hex;
 }): Promise<{ executed: boolean; txHash: Hex | null; ownerAddress: Address }> {
   const tx = await loadSignableTx(a.fundId, a.transactionId);
-  const acting = await requireActingOwner(a.fundId, a.userId, tx.safe.owners);
-  if (acting.kind !== "PASSKEY") {
-    throw new SafeError("invalid_state", "This owner signs with a server-held key");
+  const key = await passkeyForSafe({ fundId: a.fundId, safeId: tx.safeId, userId: a.userId });
+  if (!key) {
+    const acting = await requireActingOwner(a.fundId, a.userId, tx.safe.owners);
+    if (acting.kind === "MEMBER") {
+      throw new SafeError("invalid_state", "This owner signs with a server-held key");
+    }
+    throw new SafeError("not_owner", "You are not an owner of this Safe");
   }
-  if (tx.signatures.some((s) => sameAddress(s.ownerAddress, acting.address))) {
+  const mismatch = passkeySignerRowMismatch(key, tx.safe.chainId);
+  if (mismatch) {
+    throw new SafeError("signer_mismatch", `Signing key ${key.id} failed validation (${mismatch})`);
+  }
+  const owner = getAddress(key.address);
+  if (tx.signatures.some((s) => sameAddress(s.ownerAddress, owner))) {
     throw new SafeError("already_signed", "Already signed");
   }
-  const { safeTx } = checkedSafeTx(tx);
+  const { safeTx } = await checkedSafeTx(a.fundId, tx);
   const accepted = await verifyContractSignature({
     chainId: tx.safe.chainId,
-    owner: acting.address,
+    owner,
     hash: tx.safeTxHash as Hex,
     signature: a.dynamicPart,
   });
@@ -1276,11 +1777,11 @@ export async function signTransactionWithPasskey(a: {
     fundId: a.fundId,
     tx,
     safeTx,
-    owner: acting.address,
-    signature: contractSignature(acting.address, a.dynamicPart),
-    row: { source: "PASSKEY", passkeyId: acting.passkeyId, userId: a.userId },
+    owner,
+    signature: contractSignature(owner, a.dynamicPart),
+    row: { source: "PASSKEY", passkeyId: key.id, userId: a.userId },
   });
-  return { ...res, ownerAddress: acting.address };
+  return { ...res, ownerAddress: owner };
 }
 
 // Store a signature, mirror it to the Transaction Service (the proposal
@@ -1309,6 +1810,13 @@ async function storeSignatureAndExecute(a: {
     if (isUniqueViolation(e)) throw new SafeError("already_signed", "Already signed", { cause: e });
     throw e;
   }
+  notifySafe({
+    fundId: a.fundId,
+    safeId: tx.safeId,
+    actorUserId: a.row.userId,
+    event: "signed",
+    transactionId: tx.id,
+  });
 
   const mirror = shouldMirror(tx.safe.chainId, tx.safe.owners);
   if (mirror) {
@@ -1340,6 +1848,20 @@ async function storeSignatureAndExecute(a: {
   return { executed: exec.executed, txHash: exec.txHash };
 }
 
+/**
+ * The stored row checked against its proposal (services/safe/verify), for
+ * sync before it mirrors or imports anything. Throws when the context cannot
+ * be loaded (the caller decides later).
+ */
+export async function checkStoredTransaction(
+  fundId: string,
+  safe: { chainId: number; address: string },
+  row: CheckedFields & { conversionId: string | null },
+): Promise<TxCheck> {
+  const ctx = await contextFor(fundId, safe.chainId, row.kind, row.conversionId);
+  return checkFields(safe.chainId, getAddress(safe.address), row, ctx);
+}
+
 export const MIRROR_ERROR_PREFIX = "tx_service:";
 
 /** Keep a Transaction Service failure on the (still PENDING) row. Never throws. */
@@ -1369,11 +1891,18 @@ export async function clearMirrorFailure(fundId: string, transactionId: string):
 }
 
 // Execute when the threshold is met. Returns a reason (not an error) for the
-// "not yet" outcomes. When the relayer tx fails the row is marked FAILED
-// (signatures kept, retryable) and the SafeError is rethrown so the caller can
-// surface it. After a success it refreshes owners/threshold (owner changes) and
-// tries the next nonce; `fromSync` skips both because syncSafe does them itself
-// (owners refreshed at the end, transactions walked in nonce order).
+// "not yet" outcomes. After the guarded EXECUTING claim the row is read again
+// and everything that decides the send is checked on that copy: the Safe's
+// wiring read live (readSafeConfig), the row against its proposal
+// (checkSafeTx), its signatures against the chain's owners — and exactly
+// those fields are sent. A failed check hands the row back to PENDING with
+// the reason (`mismatch`, `config`); a check that could not run (RPC) hands
+// it back too (`unavailable`) and the next sync tries again. When the relayer
+// tx fails the row is marked FAILED (signatures kept, retryable) and the
+// SafeError is rethrown so the caller can surface it. After a success it
+// refreshes owners/threshold (owner changes) and tries the next nonce;
+// `fromSync` skips both because syncSafe does them itself (owners refreshed
+// at the end, transactions walked in nonce order).
 export async function tryExecute(a: {
   fundId: string;
   transactionId: string;
@@ -1401,8 +1930,8 @@ export async function tryExecute(a: {
     (state.deployed ? state.owners : safe.owners.map((o) => o.address)).map(lc),
   );
   const threshold = state.deployed ? state.threshold : safe.threshold;
-  const valid = tx.signatures.filter((s) => owners.has(lc(s.ownerAddress)));
-  if (threshold < 1 || valid.length < threshold) {
+  const validOf = (sigs: typeof tx.signatures) => sigs.filter((s) => owners.has(lc(s.ownerAddress)));
+  if (threshold < 1 || validOf(tx.signatures).length < threshold) {
     return { executed: false, txHash: null, reason: "threshold" };
   }
   if (!isRelayerConfigured()) {
@@ -1413,12 +1942,62 @@ export async function tryExecute(a: {
   // guard, another singleton — review S6) is shown, never driven: the
   // relayer stops executing until sync sees it clean again.
   if (safe.configWarning) return { executed: false, txHash: null, reason: "config" };
+  // A Safe whose address differs from its seal or setup is never driven.
+  if (safeAddressProof(safe) === "differs") return { executed: false, txHash: null, reason: "config" };
 
   const claim = await prisma.fundSafeTransaction.updateMany({
     where: { id: tx.id, safe: { fundId: a.fundId }, status: "PENDING" },
     data: { status: "EXECUTING", errorMessage: null },
   });
   if (claim.count === 0) return { executed: false, txHash: null, reason: "not_pending" };
+
+  const release = async (errorMessage: string | null) => {
+    await prisma.fundSafeTransaction.updateMany({
+      where: { id: tx.id, safe: { fundId: a.fundId }, status: "EXECUTING" },
+      data: { status: "PENDING", errorMessage: errorMessage?.slice(0, 400) ?? null },
+    });
+  };
+
+  // The row as it is now, under our claim: what gets checked is what gets sent.
+  const row = await prisma.fundSafeTransaction.findFirst({
+    where: { id: tx.id, safe: { fundId: a.fundId } },
+    include: { signatures: true },
+  });
+  if (!row || row.status !== "EXECUTING") return { executed: false, txHash: null, reason: "not_pending" };
+
+  let ctx: TxContext;
+  let check: TxCheck;
+  try {
+    assertAllowedOperation(safe.chainId, row);
+  } catch (e) {
+    await release(`${MISMATCH_ERROR_PREFIX} operation`);
+    throw e;
+  }
+  try {
+    const drift = describeSafeConfigDrift(safe.chainId, await readSafeConfig({ chainId: safe.chainId, safeAddress }));
+    if (drift) {
+      await prisma.fundSafe.updateMany({ where: { id: safe.id, fundId: a.fundId }, data: { configWarning: drift } });
+      notifySafe({ fundId: a.fundId, safeId: safe.id, event: "config_drift", warning: drift });
+      await release(null);
+      return { executed: false, txHash: null, reason: "config" };
+    }
+    ctx = await contextFor(a.fundId, safe.chainId, row.kind, row.conversionId);
+    check = checkFields(safe.chainId, safeAddress, row, ctx);
+  } catch (e) {
+    console.warn("[safe] pre-send checks unavailable", tx.id, errorMessageOf(e));
+    await release(`${UNAVAILABLE_ERROR_PREFIX} ${errorMessageOf(e)}`);
+    return { executed: false, txHash: null, reason: "unavailable" };
+  }
+  if (!check.ok) {
+    console.warn("[safe] transaction does not match its proposal, not executed", tx.id, check.reason);
+    await release(`${MISMATCH_ERROR_PREFIX} ${check.reason}`);
+    return { executed: false, txHash: null, reason: "mismatch" };
+  }
+  const valid = validOf(row.signatures);
+  if (valid.length < threshold) {
+    await release(null);
+    return { executed: false, txHash: null, reason: "threshold" };
+  }
 
   // Exactly `threshold` signatures, in ascending owner order (packSignatures
   // sorts; we pick the first `threshold` of that same order).
@@ -1434,7 +2013,7 @@ export async function tryExecute(a: {
     ({ txHash } = await execSafeTransaction({
       chainId: safe.chainId,
       safeAddress,
-      tx: safeTxFromRow(tx),
+      tx: safeTxFromRow(row),
       signatures,
       // Persist the broadcast hash before the receipt wait (review S15): a
       // timeout or crash then still leaves the hash on the EXECUTING row.
@@ -1472,16 +2051,16 @@ export async function tryExecute(a: {
       executedAt: new Date(),
     });
   } catch (e) {
-    console.error("[safe] executed but bookkeeping failed", tx.id, txHash, e);
+    console.error("[safe] executed but bookkeeping failed", tx.id, txHash, errorMessageOf(e));
   }
 
   if (a.fromSync) return { executed: true, txHash, reason: null };
 
   if (OWNER_CHANGE_KINDS.includes(tx.kind)) {
     try {
-      await syncSafe({ fundId: a.fundId, safeId: safe.id, force: true });
+      await syncSafe({ fundId: a.fundId, safeId: safe.id, force: true, source: "app" });
     } catch (e) {
-      console.warn("[safe] post-execution sync failed", safe.id, e);
+      console.warn("[safe] post-execution sync failed", safe.id, errorMessageOf(e));
     }
   }
 
@@ -1501,15 +2080,24 @@ export async function tryExecute(a: {
   return { executed: true, txHash, reason: null };
 }
 
+/**
+ * Hand a FAILED transaction back for another attempt. Its signatures are
+ * kept and its nonce stays reserved (nextNonce); rejecting it stays possible.
+ * When `userId` is given it must be an owner of the Safe (passkey, a replaced
+ * passkey the Safe still lists, or a legacy server key); the actions pass it.
+ * The attempt runs every pre-send check again (tryExecute).
+ */
 export async function retryExecution(a: {
   fundId: string;
   transactionId: string;
+  userId?: string;
 }): Promise<{ executed: boolean; txHash: Hex | null }> {
   const tx = await prisma.fundSafeTransaction.findFirst({
     where: { id: a.transactionId, safe: { fundId: a.fundId } },
-    include: { safe: true },
+    include: { safe: { include: ownerInclude } },
   });
   if (!tx) throw new SafeError("not_found", "Transaction not found");
+  if (a.userId) await requireActingOwner(a.fundId, a.userId, tx.safe.owners);
   if (tx.status !== "FAILED") throw new SafeError("invalid_state", "Transaction has not failed");
   const safeAddress = getAddress(tx.safe.address);
   const state = await readSafeState({ chainId: tx.safe.chainId, safeAddress });
@@ -1596,6 +2184,7 @@ export async function recordExecuted(a: {
     },
   });
   if (res.count === 0) return { recorded: false };
+  notifySafe({ fundId: a.fundId, safeId: tx.safeId, event: "executed", transactionId: tx.id });
 
   await prisma.fundSafeTransaction.updateMany({
     where: {
@@ -1627,7 +2216,7 @@ export async function recordExecuted(a: {
     try {
       await onConversionTxExecuted({ fundId: a.fundId, conversionId: tx.conversionId, txHash: a.txHash });
     } catch (e) {
-      console.error("[safe] conversion advance failed", tx.conversionId, e);
+      console.error("[safe] conversion advance failed", tx.conversionId, errorMessageOf(e));
     }
     return { recorded: true };
   }
@@ -1656,7 +2245,7 @@ export async function recordExecuted(a: {
           data: { tokenOperationId: op.id },
         });
       } catch (e) {
-        console.error("[safe] TokenOperation record failed", tx.id, e);
+        console.error("[safe] TokenOperation record failed", tx.id, errorMessageOf(e));
       }
     }
     // We hold the mined tx hash (not a userOp hash), so annotate directly

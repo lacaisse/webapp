@@ -24,6 +24,7 @@ import { proposeTransferAction } from "@/services/safe/admin-actions";
 import { ProposeTransferSchema, type TransferToken } from "@/services/safe/schemas";
 
 import { sameAddress, shortAddress } from "../format";
+import { checksummed } from "../owner-forms";
 import { useStepUp } from "@/components/reauth-dialog";
 import { useProposeAndSign, type ProposalOutcome } from "../passkey-hooks";
 import { ProposalResult } from "./proposal-result";
@@ -78,6 +79,8 @@ export function ProposeTransferDialog({
   const [note, setNote] = useState("");
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // A refusal about the recipient, shown on that field.
+  const [recipientError, setRecipientError] = useState<string | null>(null);
   const [result, setResult] = useState<ProposalOutcome | null>(null);
   const stepUp = useStepUp(hasPasskey);
   const { finish } = useProposeAndSign(safeId, me);
@@ -85,6 +88,11 @@ export function ProposeTransferDialog({
   const picked = options.find((o) => sameAddress(o.address, to.trim()));
   const token = tokens.find((tok) => tok.key === tokenKey) ?? tokens[0];
   const symbol = token?.symbol ?? null;
+  const fullRecipient = checksummed(to);
+  const changeTo = (v: string) => {
+    setTo(v);
+    setRecipientError(null);
+  };
   const accounts = options.filter((o) => o.kind === "ACCOUNT");
   const cards = options.filter((o) => o.kind === "CARD");
 
@@ -97,6 +105,7 @@ export function ProposeTransferDialog({
       setTokenKey(tokens[0]?.key ?? "fund");
       setNote("");
       setError(null);
+      setRecipientError(null);
       if (result) router.refresh();
       setResult(null);
     }
@@ -104,6 +113,7 @@ export function ProposeTransferDialog({
 
   const onSubmit = () => {
     setError(null);
+    setRecipientError(null);
     const parsed = ProposeTransferSchema.safeParse({
       safeId,
       recipient: to,
@@ -113,7 +123,9 @@ export function ProposeTransferDialog({
       note: note.trim() === "" ? undefined : note,
     });
     if (!parsed.success) {
-      setError(tRoot(parsed.error.issues[0]!.message as never));
+      const issue = parsed.error.issues[0]!;
+      const show = issue.path[0] === "recipient" ? setRecipientError : setError;
+      show(tRoot(issue.message as never));
       return;
     }
     startTransition(async () => {
@@ -124,7 +136,9 @@ export function ProposeTransferDialog({
       // (execution reverted), and should show up in the pending list.
       router.refresh();
       if ("error" in res) {
-        setError(res.error);
+        // Same request, same locale: the refusal's text identifies it.
+        const refusal = res.error === tRoot("fund.safes.errors.recipient_refused");
+        (refusal ? setRecipientError : setError)(res.error);
         return;
       }
       // A passkey owner signs their own proposal right away (one more tap).
@@ -146,7 +160,7 @@ export function ProposeTransferDialog({
           </Button>
         }
       />
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description", { threshold })}</DialogDescription>
@@ -170,7 +184,7 @@ export function ProposeTransferDialog({
                   <select
                     aria-label={t("pickRecipient")}
                     value={picked?.address ?? ""}
-                    onChange={(e) => e.target.value && setTo(e.target.value)}
+                    onChange={(e) => e.target.value && changeTo(e.target.value)}
                     className={SELECT_CLASS}
                   >
                     <option value="">{t("pickRecipient")}</option>
@@ -197,16 +211,25 @@ export function ProposeTransferDialog({
                 <Input
                   id={`safe-transfer-to-${safeId}`}
                   value={to}
-                  onChange={(e) => setTo(e.target.value)}
+                  onChange={(e) => changeTo(e.target.value)}
+                  aria-invalid={recipientError ? true : undefined}
                   placeholder="0x…"
                   autoComplete="off"
                   spellCheck={false}
                   className="font-mono text-xs"
                 />
-                {picked && (
-                  <p className="text-xs text-muted-foreground">
-                    {t("recipientIs", { label: picked.label })}
+                {recipientError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {recipientError}
                   </p>
+                )}
+                {fullRecipient && (
+                  <div className="space-y-0.5 rounded-lg bg-muted/40 px-3 py-2">
+                    <p className="text-xs text-muted-foreground">
+                      {picked ? t("recipientIs", { label: picked.label }) : t("sendsTo")}
+                    </p>
+                    <p className="font-mono text-xs break-all">{fullRecipient}</p>
+                  </div>
                 )}
               </div>
 

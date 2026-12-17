@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, resolveActiveTab } from "@/components/ui/tabs";
 import { prisma } from "@/services/db/prisma";
 import { requireFundRole } from "@/services/auth/dal";
+import { userHasPasskey } from "@/services/auth/passkeys";
 import { getFundUrl, requireCurrentFund } from "@/services/fund/server";
 import { eventsWebhookUrlFor } from "@/services/citizenpay/events-webhook-url";
 import { parseVisibleIf } from "@/services/onboarding/visibility";
@@ -240,8 +241,12 @@ async function TerminalSettingsSection({ fund }: { fund: Fund }) {
 
 // The fund's registered custom display tokens (Settings → Token).
 async function CustomTokensSection({ fundId }: { fundId: string }) {
-  const tokens = await listCustomDisplayTokens(fundId);
-  return <CustomTokensForm tokens={tokens} />;
+  const { user } = await requireFundRole("ADMIN");
+  const [tokens, hasPasskey] = await Promise.all([
+    listCustomDisplayTokens(fundId),
+    userHasPasskey(user.id),
+  ]);
+  return <CustomTokensForm tokens={tokens} hasPasskey={hasPasskey} />;
 }
 
 function SettingsHeaderSkeleton() {

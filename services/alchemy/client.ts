@@ -24,6 +24,44 @@ export function alchemyNetwork(chainId: number): string | null {
   return ALCHEMY_NETWORK[chainId] ?? null;
 }
 
+function chainIdForNetwork(network: string): number | undefined {
+  const hit = Object.entries(ALCHEMY_NETWORK).find(([, n]) => n === network);
+  return hit ? Number(hit[0]) : undefined;
+}
+
+/**
+ * `LOCAL_CHAIN_RPC_URL` points the RPC clients (this one and the Safe
+ * relayer) at a local node, e.g. a forked chain for end-to-end tests.
+ * Accepted only as http://127.0.0.1[:port] or http://localhost[:port];
+ * any other value is a configuration error. Unset = Alchemy.
+ * `LOCAL_CHAIN_ID` (optional) limits it to that chain: calls for any other
+ * chain keep going to Alchemy. Unset = every chain goes to the local node.
+ */
+export function localChainRpcUrl(chainId?: number): string | null {
+  const raw = process.env.LOCAL_CHAIN_RPC_URL?.trim();
+  if (!raw) return null;
+  const only = process.env.LOCAL_CHAIN_ID?.trim();
+  if (only) {
+    if (!/^[1-9][0-9]*$/.test(only)) throw new Error("LOCAL_CHAIN_ID must be a chain id");
+    if (chainId !== undefined && Number(only) !== chainId) return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("LOCAL_CHAIN_RPC_URL is not a URL");
+  }
+  if (
+    url.protocol !== "http:" ||
+    (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") ||
+    url.username !== "" ||
+    url.password !== ""
+  ) {
+    throw new Error("LOCAL_CHAIN_RPC_URL must be http://127.0.0.1 or http://localhost");
+  }
+  return url.toString();
+}
+
 function requireApiKey(): string {
   const key = process.env.ALCHEMY_API_KEY;
   if (!key) {
@@ -46,7 +84,7 @@ export async function alchemyRpc<T>(
   method: string,
   params: unknown[],
 ): Promise<T> {
-  const url = `https://${network}.g.alchemy.com/v2/${requireApiKey()}`;
+  const url = localChainRpcUrl(chainIdForNetwork(network)) ?? `https://${network}.g.alchemy.com/v2/${requireApiKey()}`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },

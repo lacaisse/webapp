@@ -107,3 +107,39 @@ export const GNOSIS_ASSETS = {
   WXDAI: erc20Asset(GNOSIS_CHAIN_ID, BREAD_CONTRACTS_BY_CHAIN[GNOSIS_CHAIN_ID].wxdai),
   BREAD: erc20Asset(GNOSIS_CHAIN_ID, BREAD_CONTRACTS_BY_CHAIN[GNOSIS_CHAIN_ID].bread),
 } as const;
+
+// ---------------------------------------------------------------------------
+// Reference price (decision 13: a swap's minimum is checked against it)
+// ---------------------------------------------------------------------------
+
+export type PriceCurrency = "EUR" | "USD";
+
+export type PriceFeedConfig = {
+  feed: Address; // Chainlink aggregator proxy, EUR / USD (USD per 1 EUR)
+  decimals: number; // the feed's decimals(): read on every use and compared
+  // Seconds a round may be old. The feed has a 24 h heartbeat that also runs
+  // on weekends (checked 2026-12-16: the largest gap over 400 rounds was
+  // 24.0 h), so 36 h covers one late heartbeat and refuses after a missed one.
+  maxAgeS: number;
+  // A plausible EUR/USD answer, in feed units: anything outside is a broken
+  // feed, not a market.
+  minAnswer: bigint;
+  maxAnswer: bigint;
+  // What each swap end is worth, by asset: EURe = 1 EUR, WXDAI = 1 USD.
+  // An asset without an entry cannot be priced: its swaps are refused.
+  assets: Partial<Record<Erc20AssetId, { currency: PriceCurrency; decimals: number }>>;
+};
+
+export const PRICE_FEED_BY_CHAIN: Record<number, PriceFeedConfig> = {
+  [GNOSIS_CHAIN_ID]: {
+    feed: "0xab70BCB260073d036d1660201e9d5405F5829b7a", // description() "EUR / USD", checked 2026-12-16
+    decimals: 8,
+    maxAgeS: 36 * 3600,
+    minAnswer: BigInt(50_000_000), // 0.5
+    maxAnswer: BigInt(200_000_000), // 2.0
+    assets: {
+      [GNOSIS_ASSETS.EURE]: { currency: "EUR", decimals: 18 },
+      [GNOSIS_ASSETS.WXDAI]: { currency: "USD", decimals: 18 },
+    },
+  },
+};

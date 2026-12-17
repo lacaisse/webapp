@@ -15,6 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requireFundRole } from "@/services/auth/dal";
+import { userHasPasskey } from "@/services/auth/passkeys";
 import { prisma } from "@/services/db/prisma";
 import type { InvitableRole } from "@/services/fund-team/schema";
 import { InviteMemberDialog } from "./invite-member-dialog";
@@ -38,7 +39,8 @@ export default function TeamPage() {
 
 async function TeamHeader() {
   const t = await getTranslations("fund.team");
-  const { membership } = await requireFundRole("ADMIN");
+  const { user, membership } = await requireFundRole("ADMIN");
+  const hasPasskey = await userHasPasskey(user.id);
   const grantableRoles: InvitableRole[] =
     membership.role === "OWNER"
       ? ["OWNER", "ADMIN", "OPERATOR"]
@@ -53,6 +55,7 @@ async function TeamHeader() {
       <InviteMemberDialog
         triggerLabel={t("invite")}
         grantableRoles={grantableRoles}
+        hasPasskey={hasPasskey}
       />
     </header>
   );
@@ -60,13 +63,15 @@ async function TeamHeader() {
 
 async function TeamTables() {
   const t = await getTranslations("fund.team");
+  const tTeam = await getTranslations("team");
   const roleLabel = await getTranslations("team.roles");
   const format = await getFormatter();
   // The (fund) layout already requires ADMIN; we re-resolve here to read the
   // actor's own role, which drives what they're allowed to grant.
   const { fund, user, membership } = await requireFundRole("ADMIN");
 
-  const [staff, invites] = await Promise.all([
+  const [hasPasskey, staff, invites] = await Promise.all([
+    userHasPasskey(user.id),
     prisma.fundMember.findMany({
       where: { fundId: fund.id },
       orderBy: { createdAt: "asc" },
@@ -102,6 +107,9 @@ async function TeamTables() {
         <h2 className="text-sm font-medium text-muted-foreground">
           {t("staffHeading")}
         </h2>
+        <p className="text-sm text-muted-foreground">
+          {tTeam("adminRoleHint")}
+        </p>
         <Table>
           <TableHeader>
             <TableRow>
@@ -146,6 +154,7 @@ async function TeamTables() {
                       grantableRoles={grantableRoles}
                       canModify={canModify}
                       canRemove={canRemove}
+                      hasPasskey={hasPasskey}
                     />
                   </TableCell>
                 </TableRow>
