@@ -7,6 +7,10 @@ import type { FundSafeStatus } from "@/services/db/generated/enums";
 
 export async function SafeStatusBadge({ status }: { status: FundSafeStatus }) {
   const t = await getTranslations("fund.safes.status");
+  if (status === "ACTIVATING") {
+    const tCelo = await getTranslations("fund.safes.celo.phase.ready");
+    return <Badge variant="warning">{tCelo("title")}</Badge>;
+  }
   if (status === "DEPLOYING") {
     return (
       <Badge variant="info">
