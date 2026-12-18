@@ -184,8 +184,9 @@ Set by the image (do not put them in a bundle): `NODE_ENV=production`, `HOSTNAME
 | `PLATFORM_BILLING_EMAIL` | no | no | where subscription notices go; unset = logged only |
 | `ALCHEMY_API_KEY` | no | yes | Gnosis and Celo RPC and token reads (Celo Mainnet enabled for the app) |
 | `SAFE_RELAYER_PRIVATE_KEY` | no | yes | Safe relayer; unset = Safe actions report "relayer not configured" |
-| `SAFE_API_KEY` | no | yes | Safe Transaction Service |
-| `SAFE_TX_SERVICE_URL` | no | no | override of the Transaction Service base (Gnosis only) |
+| `SAFE_API_KEY` | no | yes | Safe Queue Service (and Transaction Service for Safe info) |
+| `SAFE_QUEUE_SERVICE_URL` | no | no | override of the Safe Queue Service base (default `https://api.safe.global/queue`, both chains) |
+| `SAFE_TX_SERVICE_URL` | no | no | override of the Transaction Service base (Gnosis only); now only for Safe info |
 | `SAFE_TX_SERVICE_URL_CELO` | no | no | same for Celo (default: the public `celo` service) |
 | `COW_API_URL` | no | no | override of the CoW orderbook base |
 | `SIGNING_HOST` | no | no | the signing host, e.g. `sign.staging.lacaisse.eu`; unset = off (see "Signing host" below) |

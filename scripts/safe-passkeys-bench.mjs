@@ -39,11 +39,11 @@ const HEADED = process.argv.includes("--headed");
 const SKIP_CREATE = process.argv.includes("--skip-create");
 const SKIP_MIGRATE = process.argv.includes("--skip-migrate");
 // --mirror: on BENCH_SAFE_ID (a Safe with an EXTERNAL owner), propose a
-// threshold change with a passkey, check the Safe Transaction Service got the
+// threshold change with a passkey, check the Safe Queue Service got the
 // proposal with its contract signature, have a second passkey confirm it.
 const MIRROR = process.argv.includes("--mirror");
 const MIRROR_SAFE_ID = process.env.BENCH_SAFE_ID ?? null;
-const TX_SERVICE = process.env.SAFE_TX_SERVICE_URL ?? "https://api.safe.global/tx-service/gno/api";
+const QUEUE = process.env.SAFE_QUEUE_SERVICE_URL ?? "https://api.safe.global/queue";
 const EXTERNAL_OWNER = process.env.BENCH_EXTERNAL_OWNER ?? "0x308bCBa768Ad9a1d95f4a64F7ee309fABB9963a4";
 // Display names of the users (the migration banner shows names, not emails).
 const NAMES = (process.env.BENCH_NAMES ?? "").split(",").map((s) => s.trim());
@@ -252,10 +252,10 @@ async function proposeThreshold(page, safeId, threshold) {
 }
 
 async function txServicePending(safeAddress) {
-  const res = await fetch(`${TX_SERVICE}/v2/safes/${safeAddress}/multisig-transactions/?executed=false&limit=20`, {
+  const res = await fetch(`${QUEUE}/api/v1/multisig-transactions/queue?safes=${safeAddress}:100&nonceOrder=asc&limit=20`, {
     headers: { accept: "application/json" },
   });
-  if (!res.ok) throw new Error(`tx-service HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw new Error(`queue-service HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const json = await res.json();
   return (json.results ?? []).map((t) => ({
     safeTxHash: t.safeTxHash,
@@ -320,10 +320,10 @@ try {
       seen = await txServicePending(address);
       if (seen.length === 0) await new Promise((r) => setTimeout(r, 5_000));
     }
-    log("tx-service pending after the passkey proposal:", JSON.stringify(seen));
+    log("queue service pending after the passkey proposal:", JSON.stringify(seen));
     await signPending(pages[second], MIRROR_SAFE_ID, true);
     await new Promise((r) => setTimeout(r, 5_000));
-    log("tx-service pending after the second passkey signature:", JSON.stringify(await txServicePending(address)));
+    log("queue service pending after the second passkey signature:", JSON.stringify(await txServicePending(address)));
     log("pending in La Caisse:", await pendingCount(pages[first], MIRROR_SAFE_ID));
     report.mirror = { safeId: MIRROR_SAFE_ID, address, seen };
   }

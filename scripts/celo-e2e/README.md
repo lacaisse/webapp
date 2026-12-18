@@ -87,7 +87,7 @@ pair dialog, the done state with the link to the Celo side, the send).
   that chain. Every other host, including Alchemy for other chains, is refused and written to `/tmp/lc3-e2e/egress.log`.
   This covers both `fetch` and `node:http(s)`.
 - The browser aborts non-local requests too.
-- The Safe Transaction Service is refused, so mirroring fails and is logged.
+- Safe's services (`SAFE_QUEUE_SERVICE_URL`, the Transaction Service) are refused, so mirroring fails and is logged.
 - Each `eth_sendRawTransaction` goes to anvil and is logged in `rpc.log`.
 - Keys are made for each run: the relayer key in `env.sh` (mode 600), passkeys in `people/`. They live in
   `/tmp/lc3-e2e` and nowhere else.

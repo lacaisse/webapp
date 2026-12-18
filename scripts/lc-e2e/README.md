@@ -42,7 +42,7 @@ app logs.
 | chain | `anvil --fork-url … --chain-id 100` on 127.0.0.1; reads go to the fork URL, every write stays on the fork |
 | RPC | `LOCAL_CHAIN_RPC_URL` → a small proxy that answers `alchemy_getTokenBalances` / `alchemy_getAssetTransfers` / `alchemy_getTokenMetadata` from plain `eth_call`s and forwards the rest to anvil |
 | relayer | a key generated for the run (`SAFE_RELAYER_PRIVATE_KEY`), funded with `anvil_setBalance` |
-| Safe Transaction Service | an in-memory mock (`SAFE_TX_SERVICE_URL`) |
+| Safe Queue Service and Transaction Service | one in-memory mock serving both (`SAFE_QUEUE_SERVICE_URL`, `SAFE_TX_SERVICE_URL`) |
 | CoW orderbook | `api.cow.fi` answered locally (`lib/cow.mjs`) for the app (through the egress trap, throwaway CA) and the browser (through the front proxy): quotes follow the fork's Chainlink EUR/USD feed, an order post answers the uid computed from the EIP-712 order |
 | mail | an in-memory sink speaking the Resend API (`RESEND_BASE_URL`, read by the `resend` package) |
 | the app's other egress | `NODE_USE_ENV_PROXY=1` + `HTTP(S)_PROXY` to a trap that refuses and records every non-local host. The old code has no `LOCAL_CHAIN_RPC_URL`: its fixed Alchemy URL is answered by the trap from the fork, with a throwaway CA (`NODE_EXTRA_CA_CERTS`) |
@@ -53,7 +53,7 @@ request's own host name and with 127.0.0.1 takes every rewrite (member pages, si
 and answers 404.
 
 The harness builds the app's environment itself (nothing from your shell, no `.env*` file: it refuses to run
-if the checkout has one) and **refuses to start** unless the RPC, transaction service, mail and proxy URLs are
+if the checkout has one) and **refuses to start** unless the RPC, queue and transaction service, mail and proxy URLs are
 on 127.0.0.1/localhost, the database URLs point at its scratch cluster, the relayer key is the one it just
 generated (and has no history on the fork), and the Citizen Pay URLs are unset.
 
@@ -132,7 +132,7 @@ and the full recipient and the amount are shown. Each flow also fails on any CSP
 | tampered-row | a pending row's calldata is swapped and its hash recomputed: every dialog is blocked, nothing executes, Reject and Withdraw both still work and free the queue |
 | step-up | create, role change, invite of an admin each ask; a Safe signature leaves no proof cookie |
 | owner-add-external | external owner with holder + acknowledgement; holder stored; on chain |
-| mirror | with an external owner, proposals and confirmations reach the (mock) transaction service |
+| mirror | with an external owner, proposals and confirmations reach the (mock) queue service |
 | foreign-signer | D's signer row points at a foreign address: refused, never on chain |
 | owner-add-member | D added and on chain |
 | replace-key | C replaces the key; the old key (still an owner) must still sign a pending transfer until the swap |
