@@ -19,16 +19,23 @@ import "server-only";
 // not fit the place is refused with `signing_key_elsewhere`
 // (passkey-rp.ts::signingKeyPlace).
 //
+// A Celo activation approval (the nonce-0 MATCH_OWNERS of an ACTIVATING Celo
+// row, which load() refuses as not active) is signed on the signing host
+// through activation.ts (prepareActivationSigningOnHost /
+// approveActivationOnHost): membership, founder passkey, key place and the
+// activation's own checks, with the same expected origin.
+//
 // The signing host's key page uses the registration functions at the end:
 // they take the fund explicitly and check the membership themselves.
 
+import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { getAddress } from "viem";
 
 import { hasMinFundRole } from "@/services/auth/roles";
 import type { FundSafeTxKind } from "@/services/db/generated/enums";
 import { prisma } from "@/services/db/prisma";
 import { getFundUrl, toRoutableFundHost } from "@/services/fund/host";
-import { signingHost, signingOrigin } from "@/services/host/signing";
+import { signingHost, signingOrigin, transactionSigningUrl } from "@/services/host/signing";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
 import { encodeWebAuthnSignature } from "@/services/safe/passkey-signature";
 import { passkeyRowRpId, signingKeyPlace } from "@/services/safe/passkey-rp";
@@ -44,10 +51,21 @@ import {
   type PasskeySignerRow,
   type QuorumRisk,
 } from "@/services/safe/passkey-signers";
-import { signTransactionWithPasskey } from "@/services/safe/proposals";
+import {
+  requireMatchCurrent,
+  requireNotLoneOwnerChange,
+  signTransactionWithPasskey,
+} from "@/services/safe/proposals";
 import { requireSafeAddressNotDiffering } from "@/services/safe/address-seal";
+import { appDomain, onSigningHost, requireKeyPlace } from "@/services/safe/key-place";
+import { getPairs } from "@/services/safe/paired";
+import {
+  activationOfTransaction,
+  approveActivationOnHost,
+  prepareActivationSigningOnHost,
+} from "@/services/safe/activation";
 import { FinishPasskeyRegistrationSchema, PasskeyAssertionResponseSchema } from "@/services/safe/schemas";
-import { SafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
+import { SafeError, isSafeError, type Hex, type SafeTxSummary } from "@/services/safe/types";
 import { checkSafeTx } from "@/services/safe/verify/check";
 import { txContextFor } from "@/services/safe/verify/context";
 import { checkNotPossible, EMPTY_TX_CONTEXT, kindNeedsContext } from "@/services/safe/verify/context-rule";
@@ -69,7 +87,7 @@ export type SignableTx = {
   backUrl: string;
 };
 
-type Loaded = SignableTx & { row: PasskeySignerRow };
+type Loaded = SignableTx & { row: PasskeySignerRow; pairId: string | null };
 
 /**
  * The origin a signing-host caller passes as `expectedOrigin`, from
@@ -82,31 +100,6 @@ export function signingHostOrigin(): string | null {
 /** The Safe's page on the fund's own host (the way back from the signing host). */
 export function fundSafeUrl(fundDomain: string, safeId: string): string {
   return `${getFundUrl(fundDomain)}/accounts/safes/${encodeURIComponent(safeId)}`;
-}
-
-/** Where the caller serves, as passkey-rp.ts::signingKeyPlace needs it. */
-function onSigningHost(expectedOrigin: string): boolean {
-  const origin = signingOrigin();
-  return !!origin && expectedOrigin === origin;
-}
-
-/** Refuse a key that may not be used at the caller's place (see the header). */
-function requireKeyPlace(rowRpId: string | null, fundHost: string, expectedOrigin: string): void {
-  const place = signingKeyPlace({
-    rowRpId,
-    appDomain: appDomain(),
-    fundHost,
-    signingHost: signingHost(),
-    onSigningHost: onSigningHost(expectedOrigin),
-  });
-  if (place === "signing_moved") throw new SafeError("signing_moved", "Signing happens on the signing host");
-  if (place === "elsewhere") {
-    throw new SafeError("signing_key_elsewhere", "This signing key cannot be used at this address");
-  }
-}
-
-function appDomain(): string {
-  return process.env.APP_DOMAIN ?? "localhost";
 }
 
 /** The row's fields as a RawSafeTx; null when a field cannot be one. */
@@ -156,6 +149,7 @@ async function load(a: {
       safeTxHash: true,
       summary: true,
       conversionId: true,
+      pairId: true,
       signatures: { select: { ownerAddress: true } },
       safe: {
         select: {
@@ -169,6 +163,7 @@ async function load(a: {
           saltNonce: true,
           setupOwners: true,
           setupThreshold: true,
+          primarySafeId: true,
           addressSeal: true,
           fund: { select: { domain: true } },
         },
@@ -217,6 +212,10 @@ async function load(a: {
   if (!check.ok) {
     throw new SafeError("tx_mismatch", `Transaction ${tx.id} does not match its proposal (${check.reason})`);
   }
+  // What signTransactionWithPasskey refuses after the ceremony, refused
+  // before it: a match Gnosis has moved past, a lone change on a paired account.
+  await requireMatchCurrent(fundId, tx);
+  await requireNotLoneOwnerChange(fundId, tx);
 
   const routableHost = toRoutableFundHost(tx.safe.fund.domain, appDomain());
   const row = await passkeyForSafe({ fundId, safeId: tx.safe.id, userId: a.userId });
@@ -252,7 +251,41 @@ async function load(a: {
     },
     fundDomain: tx.safe.fund.domain,
     backUrl: fundSafeUrl(tx.safe.fund.domain, tx.safe.id),
+    pairId: tx.pairId ?? null,
   };
+}
+
+/** The other network's side of a pair, still to be signed by the same person on the signing host. */
+export type NextPairSide = { url: string; chainId: number };
+
+/**
+ * After a side of a pair was signed on the signing host: another side of the
+ * same pair that is still PENDING and that this user may sign now with their
+ * passkey, as a same-origin link. Decided by load() itself (membership, Safe
+ * active, the user's own passkey owner, key place, already signed, the
+ * transaction's check), so a side someone could not sign is never named.
+ * Null on a fund host, for a single transaction, or when nothing is left.
+ */
+async function nextPairSide(a: {
+  userId: string;
+  fundId: string;
+  transactionId: string;
+  pairId: string | null;
+  expectedOrigin: string;
+}): Promise<NextPairSide | null> {
+  if (!a.pairId || !onSigningHost(a.expectedOrigin)) return null;
+  const sides = (await getPairs(a.fundId, [a.pairId], a.userId)).get(a.pairId) ?? [];
+  for (const side of sides) {
+    if (side.transactionId === a.transactionId || side.status !== "PENDING" || side.iSigned) continue;
+    try {
+      await load({ userId: a.userId, transactionId: side.transactionId, expectedOrigin: a.expectedOrigin, fundId: a.fundId });
+    } catch {
+      continue;
+    }
+    const url = transactionSigningUrl(side.transactionId);
+    if (url) return { url, chainId: side.chainId };
+  }
+  return null;
 }
 
 /**
@@ -267,6 +300,10 @@ export async function prepareSigning(a: {
   expectedOrigin: string;
   fundId?: string;
 }): Promise<SignableTx> {
+  // A Celo activation approval (signing host only): its own checks, same rules.
+  if (onSigningHost(a.expectedOrigin) && (await activationOfTransaction(a.transactionId))) {
+    return prepareActivationSigningOnHost(a);
+  }
   const t = await load(a);
   return {
     transactionId: t.transactionId,
@@ -296,9 +333,25 @@ export async function submitSignature(a: {
   response: unknown;
   expectedOrigin: string;
   fundId?: string;
-}): Promise<{ executed: boolean; txHash: Hex | null; backUrl: string }> {
+}): Promise<SubmitResult> {
   const parsed = PasskeyAssertionResponseSchema.safeParse(a.response);
   if (!parsed.success) throw new SafeError("invalid_signature", "Malformed passkey assertion");
+
+  if (onSigningHost(a.expectedOrigin) && (await activationOfTransaction(a.transactionId))) {
+    const res = await approveActivationOnHost({
+      userId: a.userId,
+      transactionId: a.transactionId,
+      response: parsed.data as unknown as AuthenticationResponseJSON,
+      expectedOrigin: a.expectedOrigin,
+    });
+    // Enough approvals deployed it (or it is being sent): as from the panel.
+    const executed = res.deploy?.outcome === "active" || res.deploy?.outcome === "deploying";
+    // The approval is stored but the deployment it started failed: say so
+    // (the panel behind backUrl has "Try again").
+    const notSent: NotSent | null =
+      res.deploy?.outcome === "failed" ? { reason: notSentReason(res.deploy.code), activation: true } : null;
+    return { executed, txHash: null, backUrl: res.backUrl, next: null, notSent };
+  }
 
   const tx = await load(a);
   if (parsed.data.id !== tx.row.credentialId || parsed.data.rawId !== tx.row.credentialId) {
@@ -314,13 +367,64 @@ export async function submitSignature(a: {
     chainId: tx.raw.chainId,
   });
 
-  const res = await signTransactionWithPasskey({
+  let res: { executed: boolean; txHash: Hex | null };
+  let notSent: NotSent | null = null;
+  try {
+    res = await signTransactionWithPasskey({
+      fundId: tx.fundId,
+      transactionId: tx.transactionId,
+      userId: a.userId,
+      dynamicPart: encodeWebAuthnSignature(verified.signature),
+    });
+  } catch (e) {
+    // On the signing host only: the signature may be stored and only the
+    // sending after it failed (no gas, the relayer). Then this is a stored
+    // signature, not an error. Every refusal before the store stays an error,
+    // and the fund pages answer as before.
+    if (!onSigningHost(a.expectedOrigin) || !(await signatureStored(tx.transactionId, tx.row))) throw e;
+    res = { executed: false, txHash: null };
+    notSent = { reason: notSentReason(isSafeError(e) ? e.code : null), activation: false };
+  }
+  // A pair: the other network's side, when this person can sign it too.
+  const next = await nextPairSide({
+    userId: a.userId,
     fundId: tx.fundId,
     transactionId: tx.transactionId,
-    userId: a.userId,
-    dynamicPart: encodeWebAuthnSignature(verified.signature),
-  });
-  return { executed: res.executed, txHash: res.txHash, backUrl: tx.backUrl };
+    pairId: tx.pairId,
+    expectedOrigin: a.expectedOrigin,
+  }).catch(() => null);
+  return { executed: res.executed, txHash: res.txHash, backUrl: tx.backUrl, next, notSent };
+}
+
+/**
+ * Signed but not sent: `reason` "no_gas" when the relayer lacks the network's
+ * coin, else "failed"; `activation` for a Celo activation's deployment.
+ */
+export type NotSent = { reason: "no_gas" | "failed"; activation: boolean };
+
+export type SubmitResult = {
+  executed: boolean;
+  txHash: Hex | null;
+  backUrl: string;
+  next: NextPairSide | null;
+  notSent?: NotSent | null;
+};
+
+function notSentReason(code: string | null | undefined): NotSent["reason"] {
+  return code === "relayer_no_gas" ? "no_gas" : "failed";
+}
+
+/** This key's signature on the transaction is in the database (load() found none before). */
+async function signatureStored(transactionId: string, row: PasskeySignerRow): Promise<boolean> {
+  try {
+    const found = await prisma.fundSafeSignature.findFirst({
+      where: { transactionId, passkeyId: row.id, ownerAddress: { equals: row.address, mode: "insensitive" } },
+      select: { id: true },
+    });
+    return found !== null;
+  } catch {
+    return false;
+  }
 }
 
 

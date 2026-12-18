@@ -7,28 +7,28 @@ import { getDisplayTokens } from "@/services/token/display-tokens";
 import type { TransferFund } from "./proposals";
 
 // Does the Safe hold anything La Caisse shows for this fund — the fund
-// token, or one of the display tokens (xDAI / EURe / custom)? Null when a
-// balance read failed (the caller decides; archive refuses). A Safe on
-// another chain than the fund token holds nothing we can see.
+// token, or one of the display tokens (xDAI / EURe / CELO / custom)? Read on
+// the Safe's own chain; the fund token only counts on the token's chain. Null
+// when a balance read failed (the caller decides; archive refuses).
 
 export async function safeHoldsValue(
   fund: TransferFund,
   safe: { chainId: number; address: string },
 ): Promise<boolean | null> {
-  if (safe.chainId !== fund.tokenChainId) return false;
+  const { chainId } = safe;
   const addresses = [safe.address.toLowerCase()];
   try {
     const reads: Promise<{ rawBalance: string | bigint }[]>[] = [];
-    if (fund.tokenAddress) {
+    if (fund.tokenAddress && chainId === fund.tokenChainId) {
       reads.push(
-        getBalances({ chainId: fund.tokenChainId, contractAddress: fund.tokenAddress, addresses }),
+        getBalances({ chainId, contractAddress: fund.tokenAddress, addresses }),
       );
     }
-    for (const tok of await getDisplayTokens(fund)) {
+    for (const tok of await getDisplayTokens(fund, chainId)) {
       reads.push(
         tok.address
-          ? getBalances({ chainId: fund.tokenChainId, contractAddress: tok.address, addresses })
-          : getNativeBalances({ chainId: fund.tokenChainId, addresses }),
+          ? getBalances({ chainId, contractAddress: tok.address, addresses })
+          : getNativeBalances({ chainId, addresses }),
       );
     }
     const rows = (await Promise.all(reads)).flat();

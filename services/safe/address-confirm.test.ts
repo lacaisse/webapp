@@ -17,6 +17,9 @@ const relayer = vi.hoisted(() => ({
 vi.mock("./relayer", () => relayer);
 const alerts = vi.hoisted(() => ({ notifySafe: vi.fn() }));
 vi.mock("./alerts", () => alerts);
+// The activation's verdict (activation.ts, tested there): passes unless a test says otherwise.
+const activation = vi.hoisted(() => ({ requireCeloSafeOurs: vi.fn(async () => {}) }));
+vi.mock("./activation", () => activation);
 vi.mock("./proposals", async () => {
   const { SafeError } = await import("./types");
   return {
@@ -143,5 +146,60 @@ describe("confirming an old Safe's address", () => {
     await expect(confirmSafeAddress({ ...who, address: OLD_ADDRESS })).rejects.toThrow();
     expect(row().addressSeal).toBeNull();
     expect(safeAddressProof(row())).toBe("unproven");
+  });
+});
+
+describe("confirming a Celo Safe's address (lc3)", () => {
+  const CELO_ID = "safe-celo";
+  const celoWho = { ...who, safeId: CELO_ID };
+  const celo = () => db.fundSafe.find((s) => s.id === CELO_ID)! as unknown as ProofRow;
+
+  beforeEach(() => {
+    Object.assign(row(), { primarySafeId: null });
+    db.fundSafe.push({
+      id: CELO_ID, fundId: FUND_ID, name: "Reserve", chainId: 42220, saltNonce: "1", address: OLD_ADDRESS, threshold: 2,
+      status: "ACTIVE", archivedAt: null, setupOwners: [], setupThreshold: null, addressSeal: null, primarySafeId: SAFE_ID,
+    });
+  });
+
+  it("asks for the Gnosis address first (address_unconfirmed); writes nothing", async () => {
+    await expect(readSafeForConfirm(celoWho)).rejects.toMatchObject({ code: "address_unconfirmed" });
+    await expect(confirmSafeAddress({ ...celoWho, address: OLD_ADDRESS })).rejects.toMatchObject({
+      code: "address_unconfirmed",
+    });
+    expect(celo().addressSeal).toBeNull();
+  });
+
+  it("once Gnosis is confirmed: read and sealed on Celo, a seal of its own", async () => {
+    await confirmSafeAddress({ ...who, address: OLD_ADDRESS });
+    await confirmSafeAddress({ ...celoWho, address: OLD_ADDRESS });
+    expect(relayer.readSafeState).toHaveBeenLastCalledWith({ chainId: 42220, safeAddress: OLD_ADDRESS });
+    expect(relayer.readSafeConfig).toHaveBeenLastCalledWith({ chainId: 42220, safeAddress: OLD_ADDRESS });
+    expect(safeAddressProof(celo())).toBe("proven");
+    expect(celo().addressSeal).not.toBe(row().addressSeal);
+    // Gnosis's seal on the Celo row is no proof there.
+    expect(safeAddressProof({ ...celo(), addressSeal: row().addressSeal })).toBe("differs");
+  });
+
+  it("runs the activation's verdict first: taken or cannot verify refuses, nothing sealed (L4)", async () => {
+    await confirmSafeAddress({ ...who, address: OLD_ADDRESS });
+    expect(activation.requireCeloSafeOurs).not.toHaveBeenCalled(); // not for a Gnosis row
+    const { SafeError } = await import("./types");
+    for (const code of ["celo_address_taken", "relayer_failed"] as const) {
+      activation.requireCeloSafeOurs.mockRejectedValueOnce(new SafeError(code, "no"));
+      await expect(confirmSafeAddress({ ...celoWho, address: OLD_ADDRESS })).rejects.toMatchObject({ code });
+      expect(celo().addressSeal).toBeNull();
+    }
+    expect(activation.requireCeloSafeOurs).toHaveBeenCalledWith({ fundId: FUND_ID, celoSafeId: CELO_ID });
+    await confirmSafeAddress({ ...celoWho, address: OLD_ADDRESS });
+    expect(safeAddressProof(celo())).toBe("proven");
+  });
+
+  it("a Celo row at another address than its Gnosis Safe is refused (address_mismatch)", async () => {
+    await confirmSafeAddress({ ...who, address: OLD_ADDRESS });
+    const other = getAddress(`0x${"6b".repeat(20)}`);
+    Object.assign(celo(), { address: other });
+    await expect(confirmSafeAddress({ ...celoWho, address: other })).rejects.toMatchObject({ code: "address_mismatch" });
+    expect(celo().addressSeal).toBeNull();
   });
 });

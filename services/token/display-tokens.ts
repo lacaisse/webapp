@@ -16,6 +16,8 @@ import {
 // the built-in extra tokens it toggled on (xDAI / EURe, registry order), then
 // the custom ERC-20s it registered (FundDisplayToken, oldest first). One list
 // feeds the balance lines, the Safe history and the Safe transfer picker.
+// Lists are per chain: the fund's token chain unless a Safe lives on another
+// one (Celo).
 
 export type DisplayTokensFund = BalanceDisplaySettings & { id: string };
 
@@ -24,13 +26,17 @@ export type DisplayTokensFund = BalanceDisplaySettings & { id: string };
 const loadDisplayTokens = cache(
   async (
     fundId: string,
-    tokenChainId: number,
+    chainId: number,
     showNativeBalance: boolean,
     showEureBalance: boolean,
   ): Promise<ExtraToken[]> => {
-    const builtIns = enabledExtraTokens({ tokenChainId, showNativeBalance, showEureBalance });
+    const builtIns = enabledExtraTokens({
+      tokenChainId: chainId,
+      showNativeBalance,
+      showEureBalance,
+    });
     const rows = await prisma.fundDisplayToken.findMany({
-      where: { fundId },
+      where: { fundId, chainId },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: { address: true, symbol: true, decimals: true },
     });
@@ -48,11 +54,17 @@ const loadDisplayTokens = cache(
   },
 );
 
-/** The fund's display tokens: enabled built-ins first, then its custom tokens. */
-export function getDisplayTokens(fund: DisplayTokensFund): Promise<ExtraToken[]> {
+/**
+ * The fund's display tokens on one chain: enabled built-ins first, then its
+ * custom tokens of that chain.
+ */
+export function getDisplayTokens(
+  fund: DisplayTokensFund,
+  chainId: number = fund.tokenChainId,
+): Promise<ExtraToken[]> {
   return loadDisplayTokens(
     fund.id,
-    fund.tokenChainId,
+    chainId,
     fund.showNativeBalance,
     fund.showEureBalance,
   );
@@ -66,10 +78,16 @@ export type CustomDisplayToken = {
   decimals: number;
 };
 
-/** The fund's registered custom tokens, oldest first (Settings → Token). */
-export async function listCustomDisplayTokens(fundId: string): Promise<CustomDisplayToken[]> {
+/**
+ * The fund's registered custom tokens, oldest first (Settings → Token): those
+ * of one chain, or all of them when no chain is given.
+ */
+export async function listCustomDisplayTokens(
+  fundId: string,
+  chainId?: number,
+): Promise<CustomDisplayToken[]> {
   return prisma.fundDisplayToken.findMany({
-    where: { fundId },
+    where: { fundId, chainId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, address: true, symbol: true, name: true, decimals: true },
   });

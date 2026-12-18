@@ -433,6 +433,8 @@
         "addressDiffersTitle": "This address does not match what La Caisse recorded",
         "addressDiffersBody": "The address stored for this Safe does not match what La Caisse recorded when the Safe was created or its address confirmed. Do not deposit to it. Proposing, signing and executing are blocked. Check the Safe in Safe'{Wallet}' and contact the La Caisse team.",
         "addressUnproven": "La Caisse has not confirmed this address yet. Do not deposit until an owner has compared it with the address noted when the Safe was created, or with the one another owner reads out from their own Safe'{Wallet}', opened there directly and not through the link on this page.",
+        "addressConfirmGnosisFirst": "Confirm the address of this account on Gnosis first; this one can be confirmed after it.",
+        "addressOpenGnosis": "Open the account on Gnosis",
         "addressUnprovenTitle": "Confirm this Safe's address",
         "confirmAddress": {
           "open": "I compared this address",
@@ -589,6 +591,7 @@
           "REMOVE_OWNER": "Remove owner",
           "SWAP_OWNER": "Replace owner",
           "CHANGE_THRESHOLD": "Change threshold",
+          "MATCH_OWNERS": "Match signers",
           "REJECTION": "Rejection",
           "CONVERSION": "Conversion",
           "UNKNOWN": "Transaction"
@@ -681,7 +684,7 @@
       },
       "relayer": {
         "lowGas": "Relayer low on gas",
-        "lowGasBody": "The La Caisse relayer has {balance} xDAI left to pay for executions. Top it up soon:",
+        "lowGasBody": "The La Caisse relayer has {balance} {symbol} left to pay for executions. Top it up soon:",
         "status": "Relayer balance: {balance} xDAI. Send xDAI to this address to pay for deployments and executions:"
       },
       "conversion": {
@@ -781,6 +784,138 @@
           }
         }
       },
+      "celo": {
+        "switch": {
+          "gnosis": "Gnosis",
+          "celo": "Celo"
+        },
+        "panel": {
+          "manageOnGnosis": "Rename or archive on Gnosis",
+          "title": "Activate this account on Celo",
+          "intro": "Activating this account lets you hold and send money with it on the Celo network too.",
+          "sameAddress": "The account has the same address on Celo as on Gnosis.",
+          "doNotSendYet": "Do not send money to this address on Celo yet. Until the account is active there, that money would be under the control of the original signers, including any who have since been removed.",
+          "foundersTitle": "Original signers",
+          "foundersNeeded": "Approvals needed: {count} of the {total} original signers.",
+          "todayTitle": "Signers today",
+          "todayThreshold": "Once active, each transaction needs {threshold} of {total} signers to approve.",
+          "unchanged": "The signers have not changed since this account was created, so no other approvals are needed: you can activate it in one click."
+        },
+        "listTaken": "Address already used on Celo",
+        "phase": {
+          "ready": {
+            "title": "Not active on Celo yet",
+            "body": "Start the activation when you are ready."
+          },
+          "collecting": {
+            "title": "Waiting for approvals",
+            "body": "The account is activated as soon as enough original signers have approved. Approvals are saved, so you can leave this page and come back later."
+          },
+          "stale": {
+            "title": "The signers have changed on Gnosis",
+            "body": "The approvals collected so far are for the previous list of signers, so nothing was sent. Start again to collect new approvals."
+          },
+          "blocked": {
+            "title": "This account cannot be activated on Celo now",
+            "body": "Nothing was created on Celo and no money moved."
+          },
+          "deploying": {
+            "title": "Activating on Celo…",
+            "body": "The account is being created on Celo. This can take a few minutes. You can leave this page."
+          },
+          "failed": {
+            "title": "The activation did not go through",
+            "body": "The account could not be created on Celo. Any approvals already given are kept. Try again; if it keeps failing, contact support."
+          },
+          "noGas": {
+            "title": "Not enough CELO for the network fee",
+            "body": "La Caisse's relayer, the wallet that pays network fees, does not have enough CELO. Approvals are kept. Send CELO to the relayer address shown on the Accounts page, or contact support, then try again."
+          },
+          "active": {
+            "title": "Active on Celo",
+            "body": "This account now works on Celo, at the same address."
+          }
+        },
+        "founder": {
+          "approved": "Approved",
+          "ready": "Can approve",
+          "check": "Passkey replaced; the old one may still work",
+          "lost": "Old passkey no longer available",
+          "leftTeam": "No longer an admin: cannot approve",
+          "keyDeleted": "Old server key deleted: cannot approve",
+          "external": "Outside wallet: cannot approve here"
+        },
+        "block": {
+          "founders": "Too few of the original signers can approve. Nothing was created and no money moved. Unless enough of them can approve, this same address cannot be used on Celo. What may help: add an admin who left to the team again, or look for an old passkey on the old device.",
+          "foundingUnknown": "La Caisse could not find out who the original signers of this account were, so it cannot activate it on Celo. Nothing was created and no money moved. Contact support.",
+          "ownersMissing": "Some of today's signers do not exist on Celo. Without them there would be too few signers to approve anything, and the account would be locked. Change the signers on Gnosis, then try again. Nothing was created and no money moved.",
+          "config": "This account has a non-standard configuration on Gnosis, so it cannot be activated on Celo. Nothing was created and no money moved. Contact support.",
+          "ownerChangeOpen": "A signer change is still open on Gnosis. Finish or withdraw it, then activate the account on Celo.",
+          "limit": "The limit for Celo accounts or activation attempts has been reached. Contact support.",
+          "taken": "Someone with the original signers' keys has already used this address on Celo, so La Caisse cannot vouch for it. Do not send money there. The account on Gnosis is not affected. Contact support.",
+          "unconfirmed": "The address of this account on Gnosis must be confirmed first. An owner of the account or a fund owner confirms it once, on the Gnosis page; then the activation on Celo can go on. No money moved.",
+          "addressDiffers": "This account's address on Gnosis does not match what La Caisse recorded for it, so it cannot be activated on Celo. Nothing was created and no money moved. Do not send money to this address, and contact the La Caisse team."
+        },
+        "missingOnCelo": "This signer does not exist on Celo and will not be able to approve there.",
+        "action": {
+          "confirmOnGnosis": "Confirm the address on Gnosis",
+          "activate": "Activate on Celo",
+          "start": "Start activation",
+          "approve": "Approve",
+          "tryOldPasskey": "Try my old passkey",
+          "lostPasskey": "I no longer have this passkey",
+          "foundPasskey": "I still have this passkey",
+          "retry": "Try again",
+          "cancel": "Cancel activation",
+          "cancelConfirm": "Cancel this activation? The approvals collected so far are deleted and would have to be given again. The account keeps working on Gnosis as before.",
+          "startAgainConfirm": "Start again? The approvals collected so far are for the previous list of signers and are deleted. The original signers will have to approve again.",
+          "openOnCelo": "Open on Celo",
+          "startAgain": "Start again"
+        },
+        "pair": {
+          "badge": "Gnosis + Celo",
+          "approveOn": "Approve on {chain}",
+          "approvedOn": "Approved on {chain}",
+          "doneOn": "Done on {chain}",
+          "waitingOn": "Waiting on {chain}",
+          "step": "This change applies to both Gnosis and Celo. Approve it once for each. You can stop after one and approve the other later.",
+          "withdrawBoth": "The change is withdrawn on both Gnosis and Celo, wherever it is still open. Approvals already given there are lost. The signers stay as they are on those networks.",
+          "withdrawOneWarning": "This change is already done on one network and cannot be undone there. If you stop it on the other one, Gnosis and Celo will have different signers.",
+          "rejectBoth": "A rejection is proposed on both Gnosis and Celo, wherever the change is still open. On each network, it must be approved like any transaction; once it is, the change can no longer happen there.",
+          "doneWaiting": "Done on {done}, waiting on {waiting}",
+          "withdrawnOn": "Withdrawn on {chain}",
+          "notDoneOn": "Not done on {chain}: {error}"
+        },
+        "drift": {
+          "title": "Signers differ between Gnosis and Celo",
+          "body": "The signers, or the number of approvals needed, are not the same on both networks. Match Celo to Gnosis before you change signers again.",
+          "waiting": "A signer change is still open. Once it is done on both networks, check here that the signers are the same.",
+          "match": "Match Celo to Gnosis",
+          "matchConfirm": "This proposes to give Celo the same signers and number of approvals as Gnosis. Current Celo signers must approve it. Once done, anyone not on the Gnosis list can no longer approve on Celo. Gnosis and the money in the account are not affected.",
+          "gnosisOnlyOpen": "A signer change on Gnosis only is still open. Once it is done (or withdrawn), match Celo to Gnosis here."
+        },
+        "tx": {
+          "matchOwners": "Update Celo signers to match Gnosis",
+          "added": "Added: {names}",
+          "removed": "Removed: {names}"
+        },
+        "gnosisOnly": {
+          "badge": "Gnosis only",
+          "title": "This change cannot go on Gnosis and Celo together now",
+          "reason": {
+            "chains_differ": "The signers are not the same on Gnosis and Celo.",
+            "celo_unreadable": "Celo cannot be read right now.",
+            "celo_signer": "The new signer's key cannot be set up on Celo right now (the account that pays the fees may be out of CELO)."
+          },
+          "help": {
+            "chains_differ": "Best: close this. If a signer change is still waiting on one network, finish it first; otherwise use \"Match Celo to Gnosis\" on this page. Once the signers are the same, the change goes on both networks.",
+            "celo_unreadable": "Best: try again in a few minutes: the change then goes on both networks.",
+            "celo_signer": "Best: try again later: the change then goes on both networks."
+          },
+          "consequence": "If you change on Gnosis only, Celo keeps its current signers: anyone removed can still approve on Celo until Celo is matched to Gnosis. Match Celo to Gnosis afterwards.",
+          "action": "Change on Gnosis only"
+        }
+      },
       "errors": {
         "config": "The fund token is not configured yet. Connect Citizen Pay first.",
         "unsupported_chain": "This network is not supported for Safes.",
@@ -789,6 +924,7 @@
         "tx_reverted": "The transaction was rejected on chain.",
         "tx_service": "Safe'{Wallet}' could not be reached.",
         "not_owner": "You are not an owner of this Safe.",
+        "withdraw_signed": "Someone besides its proposer has already signed it, so only the proposer can withdraw it now. Propose a rejection instead.",
         "already_signed": "You have already signed this transaction.",
         "threshold": "Not enough signatures yet.",
         "nonce": "This transaction's slot has already been used by another transaction.",
@@ -796,6 +932,19 @@
         "not_found": "Safe or transaction not found.",
         "invalid_state": "This action is not possible in the current state.",
         "operation_refused": "This transaction would run another contract's code as the Safe (delegatecall). Only batches through MultiSendCallOnly are allowed.",
+        "celo_off": "Celo is turned off for this fund (Settings → Token).",
+        "celo_limit": "The limit for Celo accounts or activation attempts has been reached. Contact support.",
+        "chains_differ": "The signers are not the same on Gnosis and Celo. Match Celo to Gnosis first.",
+        "change_one_chain": "This change was proposed for Gnosis only, before the account was active on Celo. Withdraw or reject it and propose it again: it will then go on both networks.",
+        "pair_impossible": "This change cannot be made on Gnosis and Celo together right now.",
+        "pair_possible": "The change can now be made on Gnosis and Celo together. Propose it again: it will go on both networks.",
+        "match_stale": "The signers changed since this match was proposed. Withdraw it and match Celo to Gnosis again.",
+        "owner_change_open": "A signer change is still open on Gnosis. Finish or withdraw it first.",
+        "founding_unknown": "The original signers of this account could not be found, so it cannot be activated on Celo. Contact support.",
+        "founders_unavailable": "Too few of the original signers can approve. Nothing was created on Celo and no money moved.",
+        "activation_stale": "The signers changed on Gnosis in the meantime, so nothing was sent. Start the activation again.",
+        "relayer_no_gas": "La Caisse's relayer does not have enough CELO to pay the network fee. Send CELO to its address (shown on Accounts), then try again.",
+        "celo_address_taken": "Someone with the original signers' keys has already used this address on Celo. Do not send money there; the account on Gnosis is not affected. Contact support.",
         "unknown": "Something went wrong. Try again.",
         "tokenNotEnabled": "This token is not enabled for this fund (Settings → Token).",
         "nameRequired": "Enter a name.",
@@ -834,6 +983,7 @@
         "holderNameTooLong": "The name is too long (80 characters max).",
         "acknowledgeRequired": "Confirm that you checked the address with the person who holds it.",
         "address_mismatch": "This Safe's address does not match what La Caisse recorded for it. Nothing can be proposed, signed or executed on it.",
+        "address_unconfirmed": "The Gnosis account's address must be confirmed first. Open the Gnosis account and confirm its address, then come back here.",
         "owner_key_changed": "A team member's signing key changed since you reviewed it. Review the owners again.",
         "config_drift": "This Safe's configuration is not the expected one. Its address cannot be confirmed."
       },
@@ -1023,7 +1173,9 @@
           "finalThreshold": "Your signature is final and cannot be withdrawn. The transaction runs once {threshold, plural, one {# signature is} other {# signatures are}} collected.",
           "cancel": "Cancel",
           "close": "Close",
-          "sign": "Sign with passkey"
+          "sign": "Sign with passkey",
+          "gnosisOnlyTitle": "Gnosis only",
+          "gnosisOnlyBody": "This change is made on Gnosis alone. Celo keeps its current signers until it is matched to Gnosis: anyone removed here can still approve on Celo until then."
         },
         "page": {
           "title": "Before you deposit",
@@ -2846,7 +2998,7 @@
           "empty": "No custom tokens yet.",
           "decimals": "{decimals} decimals",
           "errors": {
-            "notErc20": "This address is not an ERC-20 token on the fund's chain.",
+            "notErc20": "This address is not an ERC-20 token on this network.",
             "alreadyShown": "This token is already offered above (fund token, xDAI or EURe).",
             "duplicate": "This token is already in the list.",
             "addressInvalid": "Enter a valid contract address (0x followed by 40 hex characters).",
@@ -2858,6 +3010,20 @@
             "tooManyDecimals": "This token uses more than {max} decimals. La Caisse cannot check its amounts, so it cannot be added."
           }
         }
+      },
+      "celo": {
+        "title": "Celo",
+        "body": "Use this fund's accounts on the Celo network too, at the same address as on Gnosis. Each account is activated separately, from its own page.",
+        "enable": "Turn on Celo",
+        "disable": "Turn off Celo",
+        "disableTitle": "Turn off Celo?",
+        "disableBody": "No new accounts can be activated on Celo, and activations still waiting are cancelled: their approvals are lost. Old server keys kept for them are then deleted for good, so some of those accounts may never be possible to activate. Accounts already active on Celo keep working, including signer changes.",
+        "activeCount": "{count, plural, =0 {No account is active on Celo.} one {# account is active on Celo.} other {# accounts are active on Celo.}}",
+        "tokensTitle": "Tokens on Celo",
+        "tokensEmpty": "No tokens added for Celo yet. CELO is always shown.",
+        "addToken": "Add token",
+        "nativeRefused": "CELO is already shown; you do not need to add it.",
+        "saved": "Saved"
       },
       "onboarding": {
         "title": "Onboarding",
@@ -5647,7 +5813,21 @@
       },
       "compareOwner": "Compare this address with the person who holds the key, by phone or in person, before you sign.",
       "memberLabel": "Team member: {email}",
-      "memberLabelReplaced": "Team member: {email} (replaced key)"
+      "memberLabelReplaced": "Team member: {email} (replaced key)",
+      "next": {
+        "celo": "Sign on Celo too",
+        "gnosis": "Sign on Gnosis too",
+        "body": "This change is made on Gnosis and Celo together. The other network needs your signature too."
+      },
+      "notSent": {
+        "title": "Signed, not sent yet",
+        "body": "Your signature is stored. Sending the transaction to the network failed.",
+        "noGas": "The account that pays the network fees has run out of funds.",
+        "retry": "Your fund can send it again from its page on {domain}.",
+        "activationTitle": "Approved, account not created yet",
+        "activationBody": "Your approval is stored and enough owners approved. Creating the account on Celo failed.",
+        "activationRetry": "Open the fund's page on {domain} and choose Try again."
+      }
     },
     "key": {
       "titleRegister": "Create your signing key",

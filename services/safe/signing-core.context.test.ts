@@ -34,7 +34,11 @@ vi.mock("@/services/safe/relayer", () => ({
   publicClientFor: () => ({ readContract }),
 }));
 vi.mock("@/services/safe/alerts", () => ({ notifySafe: vi.fn() }));
-vi.mock("@/services/safe/proposals", () => ({ signTransactionWithPasskey: vi.fn() }));
+vi.mock("@/services/safe/proposals", () => ({
+  signTransactionWithPasskey: vi.fn(),
+  requireMatchCurrent: vi.fn(async () => {}),
+  requireNotLoneOwnerChange: vi.fn(async () => {}),
+}));
 
 import { passkeyVerifiersFor } from "@/services/safe/config";
 import { swapOwnerData } from "@/services/safe/safe-tx";

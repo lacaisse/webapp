@@ -9,6 +9,7 @@ import {
   encodeEventTopics,
   getAddress,
   hexToBigInt,
+  InsufficientFundsError,
   http,
   keccak256,
   parseEventLogs,
@@ -18,7 +19,7 @@ import {
   type TransactionReceipt,
 } from "viem";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
-import { gnosis } from "viem/chains";
+import { celo, gnosis } from "viem/chains";
 
 import { alchemyNetwork, localChainRpcUrl } from "@/services/alchemy/client";
 import {
@@ -28,7 +29,7 @@ import {
   SAFE_PROXY_FACTORY_ABI,
   SAFE_WEBAUTHN_SIGNER_FACTORY_ABI,
 } from "@/services/safe/abi";
-import { safeContractsFor, safePasskeyContractsFor } from "@/services/safe/config";
+import { CELO_CHAIN_ID, safeContractsFor, safePasskeyContractsFor } from "@/services/safe/config";
 import { redactRpcKey } from "@/services/safe/redact";
 import { safeProxyCreationCodeFor } from "@/services/safe/safe-address";
 import { predictSafeAddress, safeSetupData } from "@/services/safe/safe-tx";
@@ -36,7 +37,8 @@ import { derivePasskeySignerAddress, passkeySignerInitCode } from "@/services/sa
 import { SafeError, isSafeError, type Address, type Hex, type SafeTx } from "@/services/safe/types";
 
 // Chain I/O for the Safe feature, through La Caisse's relayer EOA
-// (`SAFE_RELAYER_PRIVATE_KEY`, funded with xDAI). The relayer deploys Safes
+// (`SAFE_RELAYER_PRIVATE_KEY`, funded with xDAI on Gnosis
+// and CELO on Celo). The relayer deploys Safes
 // and broadcasts fully-signed `execTransaction` calls; it is never a Safe
 // owner, so it can't move funds on its own — it only pays gas.
 // RPC is Alchemy (`ALCHEMY_API_KEY`), same endpoint as services/alchemy.
@@ -52,6 +54,7 @@ import { SafeError, isSafeError, type Address, type Hex, type SafeTx } from "@/s
 
 const CHAIN_BY_ID: Record<number, Chain> = {
   100: gnosis,
+  42220: celo,
 };
 
 const RECEIPT_TIMEOUT_MS = 90_000;
@@ -154,7 +157,7 @@ export function publicClientFor(chainId: number): PublicClient {
   return createPublicClient({ chain: chainFor(chainId), transport: http(rpcUrl(chainId)) });
 }
 
-function walletClientFor(chainId: number) {
+export function walletClientFor(chainId: number) {
   return createWalletClient({
     account: requireRelayerAccount(),
     chain: chainFor(chainId),
@@ -166,7 +169,7 @@ function walletClientFor(chainId: number) {
 // Reads
 // ---------------------------------------------------------------------------
 
-/** Relayer xDAI balance in wei. */
+/** Relayer native balance (xDAI, CELO) in wei. */
 export async function relayerBalance(chainId: number): Promise<bigint> {
   const account = requireRelayerAccount();
   return publicClientFor(chainId).getBalance({ address: account.address });
@@ -275,12 +278,14 @@ const SENTINEL_MODULES: Address = "0x0000000000000000000000000000000000000001";
 const sameAddress = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
 
 // How far back findSafeExecution scans for the Safe's execution events.
-// Gnosis mines ~17k blocks a day; the cron reconciles every 2 minutes, so a
-// week covers any realistic gap. Alchemy caps an eth_getLogs call at 10 000
+// Gnosis mines ~17k blocks a day, Celo 86,400 (one a second); the cron
+// reconciles every 2 minutes, so a week (Gnosis) and three and a half days
+// (Celo, 30 requests at most) cover any realistic gap. Alchemy caps an eth_getLogs call at 10 000
 // blocks (-32600 "You can make eth_getLogs requests with up to a 10000 block
 // range"), so the window is walked in chunks of that size, newest first: the
 // execution we are looking for is almost always in the latest chunk.
 const EXECUTION_LOOKBACK_BLOCKS = BigInt(120_000);
+const CELO_EXECUTION_LOOKBACK_BLOCKS = BigInt(300_000);
 export const EXECUTION_SCAN_CHUNK_BLOCKS = BigInt(10_000);
 
 /**
@@ -299,8 +304,8 @@ export async function findSafeExecution(a: {
   const client = publicClientFor(a.chainId);
   const address = getAddress(a.safeAddress);
   const latest = await client.getBlockNumber();
-  const floor =
-    latest >= EXECUTION_LOOKBACK_BLOCKS ? latest - EXECUTION_LOOKBACK_BLOCKS + BigInt(1) : BigInt(0);
+  const lookback = a.chainId === CELO_CHAIN_ID ? CELO_EXECUTION_LOOKBACK_BLOCKS : EXECUTION_LOOKBACK_BLOCKS;
+  const floor = latest >= lookback ? latest - lookback + BigInt(1) : BigInt(0);
   const [successTopic, hashTopic] = encodeEventTopics({
     abi: SAFE_ABI,
     eventName: "ExecutionSuccess",
@@ -547,9 +552,14 @@ export async function deployPasskeySigner(a: {
       args: [a.x, a.y, a.verifiers],
     });
   } catch (e) {
-    throw new SafeError("relayer_failed", `Signer deployment not sent: ${shortMessage(e)}`, {
-      cause: e,
-    });
+    // On Celo the relayer pays in CELO: say so (relayer_no_gas), as the
+    // execution path does, instead of "try again in a moment".
+    const noFunds = e instanceof BaseError && Boolean(e.walk((x) => x instanceof InsufficientFundsError));
+    throw new SafeError(
+      noFunds && a.chainId === CELO_CHAIN_ID ? "relayer_no_gas" : "relayer_failed",
+      `Signer deployment not sent: ${shortMessage(e)}`,
+      { cause: e },
+    );
   }
   const receipt = await waitForReceipt(client, txHash, "Signer deployment");
   if (receipt.status !== "success") {
@@ -610,12 +620,40 @@ export async function verifyContractSignature(a: {
     });
     return magic.toLowerCase() === ERC1271_MAGIC_VALUE;
   } catch (e) {
-    if (e instanceof BaseError && e.walk((err) => err instanceof ContractFunctionRevertedError)) {
-      return false;
-    }
-    if (e instanceof BaseError && /revert|execution reverted|returned no data/i.test(e.shortMessage)) {
-      return false;
-    }
+    if (isRevert(e)) return false;
+    if (e instanceof BaseError && /returned no data/i.test(e.shortMessage)) return false;
+    throw new SafeError("relayer_failed", `Signature check failed: ${shortMessage(e)}`, {
+      cause: e,
+    });
+  }
+}
+
+/**
+ * The same check before the signer's proxy exists: the signer factory's
+ * `isValidSignatureForSigner` judges `dynamicPart` against (x, y, verifiers)
+ * as the proxy at that address would. False on a wrong answer or a revert;
+ * relayer_failed when the RPC fails (or the factory is not there).
+ */
+export async function verifyPasskeySignatureForSigner(a: {
+  chainId: number;
+  hash: Hex;
+  dynamicPart: Hex;
+  x: bigint;
+  y: bigint;
+  verifiers: bigint;
+}): Promise<boolean> {
+  const { signerFactory } = safePasskeyContractsFor(a.chainId);
+  const client = publicClientFor(a.chainId);
+  try {
+    const magic = await client.readContract({
+      address: signerFactory,
+      abi: SAFE_WEBAUTHN_SIGNER_FACTORY_ABI,
+      functionName: "isValidSignatureForSigner",
+      args: [a.hash, a.dynamicPart, a.x, a.y, a.verifiers],
+    });
+    return magic.toLowerCase() === ERC1271_MAGIC_VALUE;
+  } catch (e) {
+    if (isRevert(e)) return false;
     throw new SafeError("relayer_failed", `Signature check failed: ${shortMessage(e)}`, {
       cause: e,
     });
@@ -756,7 +794,7 @@ export async function execSafeTransaction(a: {
 // Internals
 // ---------------------------------------------------------------------------
 
-async function waitForReceipt(
+export async function waitForReceipt(
   client: PublicClient,
   txHash: Hex,
   what: string,
@@ -773,6 +811,12 @@ async function waitForReceipt(
       txHash,
     );
   }
+}
+
+function isRevert(e: unknown): boolean {
+  if (!(e instanceof BaseError)) return false;
+  if (e.walk((err) => err instanceof ContractFunctionRevertedError)) return true;
+  return /revert/i.test(e.shortMessage);
 }
 
 function shortMessage(e: unknown): string {

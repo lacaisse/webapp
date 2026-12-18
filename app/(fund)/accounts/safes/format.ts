@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { GNOSIS_CHAIN_ID, lowGasWei } from "@/services/safe/config";
 import type { SafeTxSummary } from "@/services/safe/types";
 
 // Pure display helpers for the Safes pages — shared by server components and
@@ -60,6 +61,7 @@ const KINDS = new Set([
   "CHANGE_THRESHOLD",
   "REJECTION",
   "CONVERSION",
+  "MATCH_OWNERS",
 ]);
 
 /** Narrow the Prisma `Json` summary column; null when it isn't one. */
@@ -88,7 +90,7 @@ function who(
 // rows written before carry neither, and a JSON column can hold anything, so
 // both are checked at runtime rather than trusted from the type.
 function previousThresholdOf(
-  summary: Extract<SafeTxSummary, { kind: "ADD_OWNER" | "REMOVE_OWNER" | "CHANGE_THRESHOLD" }>,
+  summary: Extract<SafeTxSummary, { kind: ThresholdChange["kind"] }>,
 ): number | undefined {
   const v: unknown = summary.previousThreshold;
   return typeof v === "number" && Number.isFinite(v) ? v : undefined;
@@ -106,7 +108,7 @@ export function transferContract(summary: SafeTxSummary): string | null | undefi
 }
 
 export type ThresholdChange = {
-  kind: "ADD_OWNER" | "REMOVE_OWNER" | "CHANGE_THRESHOLD";
+  kind: "ADD_OWNER" | "REMOVE_OWNER" | "CHANGE_THRESHOLD" | "MATCH_OWNERS";
   from: number | undefined; // undefined on rows recorded before the field
   to: number;
 };
@@ -118,6 +120,7 @@ export function thresholdChange(summary: SafeTxSummary | null): ThresholdChange 
     case "ADD_OWNER":
     case "REMOVE_OWNER":
     case "CHANGE_THRESHOLD":
+    case "MATCH_OWNERS":
       return { kind: summary.kind, from: previousThresholdOf(summary), to: summary.threshold };
     default:
       return null;
@@ -202,6 +205,8 @@ export function summaryLine(
       }
       return t("tx.summary.changeThreshold", { threshold: summary.threshold });
     }
+    case "MATCH_OWNERS":
+      return t("celo.tx.matchOwners");
     case "REJECTION":
       return t("tx.summary.rejection", { nonce: summary.rejectsNonce });
     case "CONVERSION": {
@@ -230,12 +235,10 @@ export function conversionExpired(summary: SafeTxSummary | null, now: Date = new
   return !Number.isNaN(until.getTime()) && until.getTime() < now.getTime();
 }
 
-const LOW_GAS_WEI = BigInt("50000000000000000"); // 0.05 xDAI
-
-export function isLowGas(balanceWei: string | null): boolean {
+export function isLowGas(balanceWei: string | null, chainId: number = GNOSIS_CHAIN_ID): boolean {
   if (balanceWei == null) return false;
   try {
-    return BigInt(balanceWei) < LOW_GAS_WEI;
+    return BigInt(balanceWei) < lowGasWei(chainId);
   } catch {
     return false;
   }
@@ -273,4 +276,16 @@ export function initials(name: string): string {
  */
 export function serverCanSignAlone(threshold: number, memberOwners: number): boolean {
   return memberOwners > 0 && threshold <= memberOwners;
+}
+
+/**
+ * The short text under an account's name on the list while its Celo row is not
+ * ACTIVE: being created, waiting for approvals, a taken address, or (nothing
+ * started or released) "not active yet". Keys of `fund.safes`.
+ */
+export function celoListTextKey(celo: { status: string; errorMessage: string | null }): string {
+  if (celo.status === "DEPLOYING") return "celo.phase.deploying.title";
+  if (celo.errorMessage === "celo_address_taken") return "celo.listTaken";
+  if (celo.status === "ACTIVATING") return "celo.phase.collecting.title";
+  return "celo.phase.ready.title";
 }

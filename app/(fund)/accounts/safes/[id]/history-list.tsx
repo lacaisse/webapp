@@ -8,6 +8,8 @@ import { explorerTxUrl } from "@/services/safe/config";
 
 import type { SafeTxView } from "../data";
 import { SUPERSEDED_EXTERNAL_MESSAGE, shortAddress, summaryLine } from "../format";
+import { rowErrorKind } from "../pair-rules";
+import { MatchChanges } from "./pair-sign";
 import { TxKindIcon } from "./tx-kind-icon";
 
 const STATUS_VARIANT: Record<
@@ -37,6 +39,7 @@ export async function HistoryList({
 }) {
   const t = await getTranslations("fund.safes");
   const tv = await getTranslations("fund.safes.verify");
+  const te = await getTranslations("fund.safes.errors");
   const format = await getFormatter();
 
   if (history.length === 0) {
@@ -72,6 +75,7 @@ export async function HistoryList({
                   {t(`tx.status.${tx.status}`)}
                 </Badge>
               </div>
+              <MatchChanges summary={tx.summary} names={names} />
               <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                 <time dateTime={when}>
                   {format.dateTime(new Date(when), {
@@ -107,7 +111,9 @@ export async function HistoryList({
                 <p className="text-xs text-muted-foreground italic">“{tx.note}”</p>
               )}
               {tx.status === "FAILED" && tx.errorMessage && (
-                <p className="text-xs break-words text-destructive">{tx.errorMessage}</p>
+                <p className="text-xs break-words text-destructive">
+                  {rowErrorKind(tx.errorMessage) ? te(rowErrorKind(tx.errorMessage)!) : tx.errorMessage}
+                </p>
               )}
               {tx.status === "SUPERSEDED" && (
                 // Displaced at its number: by a transaction made outside La

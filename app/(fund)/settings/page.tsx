@@ -19,6 +19,7 @@ import { eventsWebhookUrlFor } from "@/services/citizenpay/events-webhook-url";
 import { parseVisibleIf } from "@/services/onboarding/visibility";
 import { alchemyNetwork } from "@/services/alchemy/client";
 import { listCustomDisplayTokens } from "@/services/token/display-tokens";
+import { CELO_CHAIN_ID, GNOSIS_CHAIN_ID } from "@/services/safe/config";
 import { loadFeeWaiverState } from "@/services/fund/fee-waivers";
 import {
   loadFeeAccountOptions,
@@ -48,6 +49,7 @@ import { SubscriptionTab } from "./subscription-tab";
 import { TokenInfo } from "./token-info";
 import { BalanceDisplayForm } from "./balance-display-form";
 import { CustomTokensForm } from "./custom-tokens-form";
+import { CeloSection } from "./celo-section";
 import { FeeWaiversForm } from "./fee-waivers-form";
 import {
   EarlyPaidForm,
@@ -240,13 +242,33 @@ async function TerminalSettingsSection({ fund }: { fund: Fund }) {
 }
 
 // The fund's registered custom display tokens (Settings → Token).
-async function CustomTokensSection({ fundId }: { fundId: string }) {
+async function CustomTokensSection({ fundId, chainId }: { fundId: string; chainId: number }) {
   const { user } = await requireFundRole("ADMIN");
   const [tokens, hasPasskey] = await Promise.all([
-    listCustomDisplayTokens(fundId),
+    listCustomDisplayTokens(fundId, chainId),
     userHasPasskey(user.id),
   ]);
   return <CustomTokensForm tokens={tokens} hasPasskey={hasPasskey} />;
+}
+
+// Celo for the fund's Safe accounts (Settings → Token).
+async function CeloSettingsSection({ fundId, enabled }: { fundId: string; enabled: boolean }) {
+  const { user } = await requireFundRole("ADMIN");
+  const [activeCount, tokens, hasPasskey] = await Promise.all([
+    prisma.fundSafe.count({
+      where: { fundId, chainId: CELO_CHAIN_ID, status: "ACTIVE", archivedAt: null },
+    }),
+    listCustomDisplayTokens(fundId, CELO_CHAIN_ID),
+    userHasPasskey(user.id),
+  ]);
+  return (
+    <CeloSection
+      enabled={enabled}
+      activeCount={activeCount}
+      tokens={tokens}
+      hasPasskey={hasPasskey}
+    />
+  );
 }
 
 function SettingsHeaderSkeleton() {
@@ -405,9 +427,17 @@ async function SettingsContent({
                 )}
                 {alchemyNetwork(fund.tokenChainId) != null && (
                   <Suspense fallback={<Skeleton className="h-32 w-full" />}>
-                    <CustomTokensSection fundId={fund.id} />
+                    <CustomTokensSection fundId={fund.id} chainId={fund.tokenChainId} />
                   </Suspense>
                 )}
+              </div>
+            )}
+            {/* Celo goes alongside Gnosis only. */}
+            {fund.tokenChainId === GNOSIS_CHAIN_ID && (
+              <div className="mt-6 border-t border-border pt-6">
+                <Suspense fallback={<Skeleton className="h-24 w-full" />}>
+                  <CeloSettingsSection fundId={fund.id} enabled={fund.celoEnabledAt !== null} />
+                </Suspense>
               </div>
             )}
           </CardContent>

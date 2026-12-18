@@ -28,9 +28,9 @@ export type VerifyChain = {
   pinnedDecimals: Map<string | null, number>;
 };
 
-// Every token these chains know is an 18-decimal token (xDAI, EURe, WXDAI,
-// BREAD). A chain with a different native coin or token adds its own value.
-const NATIVE_DECIMALS: Record<number, number> = { 100: 18 };
+// Every token these chains know is an 18-decimal token (xDAI, CELO, EURe,
+// WXDAI, BREAD). A chain with a different native coin or token adds its own value.
+const NATIVE_DECIMALS: Record<number, number> = { 100: 18, 42220: 18 };
 const KNOWN_TOKEN_DECIMALS = 18;
 
 const cache = new Map<number, VerifyChain | null>();

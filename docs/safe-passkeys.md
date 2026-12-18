@@ -8,7 +8,7 @@ small on-chain contract — a `SafeWebAuthnSignerProxy` from the Safe passkey mo
 (`safe-global/safe-modules`, `modules/passkey`) — that verifies the passkey's signatures
 through EIP-1271.
 
-The guide for the people who run a fund is [safe-operations.md](./safe-operations.md). This
+The guide for the people who run a fund is [safe-operations.md](./safe-operations.md). The same accounts on Celo (activation, paired changes) are in [safe-celo.md](./safe-celo.md). This
 document also covers what every Safe transaction goes through, passkey-signed or not.
 
 The previous model (one secp256k1 key per fund × member, AES-GCM encrypted in
@@ -168,6 +168,21 @@ used on the fund's own host.
   contract address). Any other token shows "unknown token" and its address (`pinnedTokens`).
   The quorum warning lists Safes by address.
 - A missing transaction and one the user may not see get the same answer.
+
+**Celo** ([safe-celo.md](./safe-celo.md#the-signing-host)). Every Celo signature goes through
+the same rule:
+
+- A **paired change** is shown on the fund page as one row per network, each a link to its own
+  `/t/<id>` (`pair-sign.tsx`; no local ceremony, nothing opens by itself). After one side is
+  signed there, the done state links to the other side ("Sign on Celo too" / "on Gnosis") only
+  when the server's own `load()` accepts it for the same user (`signing-core.ts::nextPairSide`).
+- The **activation approval** of an `ACTIVATING` Celo row is signed at `/t/<activation tx>`:
+  the core hands that transaction to `activation.ts` (`prepareActivationSigningOnHost`,
+  `approveActivationOnHost`). The fund panel's two passkey actions answer `signing_moved`, and
+  the activation core applies `signingKeyPlace` itself (`key-place.ts`).
+- The page names the network (Celo, 42220), CELO as its native coin and celoscan. No Celo
+  token is pinned: any ERC-20 there shows as "unknown token" with its address.
+- Quorum warnings name the network next to each address (`QuorumRisk.chainId`).
 
 **Moving an old key.** An apex key keeps signing on the signing host, but it has the
 protection of that host only once it has been moved and the swap has been executed (see

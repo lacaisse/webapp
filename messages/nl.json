@@ -416,6 +416,8 @@
         "addressDiffersTitle": "Dit adres komt niet overeen met wat La Caisse vastlegde",
         "addressDiffersBody": "Het opgeslagen adres van deze Safe komt niet overeen met wat La Caisse vastlegde bij het aanmaken of bij de bevestiging van het adres. Stort er niets op. Voorstellen, ondertekenen en uitvoeren zijn geblokkeerd. Controleer de Safe in Safe'{Wallet}' en neem contact op met het La Caisse-team.",
         "addressUnproven": "La Caisse heeft dit adres nog niet bevestigd. Stort niets tot een eigenaar het heeft vergeleken met het adres dat bij het aanmaken van de Safe werd genoteerd, of met het adres dat een andere eigenaar voorleest uit zijn eigen Safe'{Wallet}', daar rechtstreeks geopend en niet via de link op deze pagina.",
+        "addressConfirmGnosisFirst": "Bevestig eerst het adres van deze rekening op Gnosis; dit adres kan daarna bevestigd worden.",
+        "addressOpenGnosis": "De rekening op Gnosis openen",
         "addressUnprovenTitle": "Bevestig het adres van deze Safe",
         "confirmAddress": {
           "open": "Ik heb dit adres vergeleken",
@@ -572,6 +574,7 @@
           "REMOVE_OWNER": "Ondertekenaar verwijderen",
           "SWAP_OWNER": "Ondertekenaar vervangen",
           "CHANGE_THRESHOLD": "Drempel wijzigen",
+          "MATCH_OWNERS": "Ondertekenaars afstemmen",
           "REJECTION": "Afwijzing",
           "CONVERSION": "Omzetting",
           "UNKNOWN": "Transactie"
@@ -664,7 +667,7 @@
       },
       "relayer": {
         "lowGas": "Relayer heeft bijna geen gas meer",
-        "lowGasBody": "De relayer van La Caisse heeft nog {balance} xDAI om uitvoeringen te betalen. Vul hem binnenkort aan:",
+        "lowGasBody": "De relayer van La Caisse heeft nog {balance} {symbol} om uitvoeringen te betalen. Vul hem binnenkort aan:",
         "status": "Saldo van de relayer: {balance} xDAI. Stuur xDAI naar dit adres om deployments en uitvoeringen te betalen:"
       },
       "conversion": {
@@ -764,6 +767,138 @@
           }
         }
       },
+      "celo": {
+        "switch": {
+          "gnosis": "Gnosis",
+          "celo": "Celo"
+        },
+        "panel": {
+          "manageOnGnosis": "Hernoemen of archiveren op Gnosis",
+          "title": "Deze rekening activeren op Celo",
+          "intro": "Na activering kun je met deze rekening ook op het Celo-netwerk geld bewaren en versturen.",
+          "sameAddress": "De rekening heeft op Celo hetzelfde adres als op Gnosis.",
+          "doNotSendYet": "Stuur nog geen geld naar dit adres op Celo. Zolang de rekening daar niet actief is, zouden de oorspronkelijke ondertekenaars over dat geld beschikken, ook wie intussen is verwijderd.",
+          "foundersTitle": "Oorspronkelijke ondertekenaars",
+          "foundersNeeded": "Nodige goedkeuringen: {count} van de {total} oorspronkelijke ondertekenaars.",
+          "todayTitle": "Huidige ondertekenaars",
+          "todayThreshold": "Eens actief, is voor elke transactie de goedkeuring van {threshold} van de {total} ondertekenaars nodig.",
+          "unchanged": "De ondertekenaars zijn niet veranderd sinds de rekening is aangemaakt. Er zijn dus geen andere goedkeuringen nodig: je activeert ze met één klik."
+        },
+        "listTaken": "Adres al gebruikt op Celo",
+        "phase": {
+          "ready": {
+            "title": "Nog niet actief op Celo",
+            "body": "Start de activering wanneer je klaar bent."
+          },
+          "collecting": {
+            "title": "Wachten op goedkeuringen",
+            "body": "De rekening wordt geactiveerd zodra genoeg oorspronkelijke ondertekenaars hebben goedgekeurd. Goedkeuringen worden bewaard: je kunt deze pagina verlaten en later terugkomen."
+          },
+          "stale": {
+            "title": "De ondertekenaars zijn gewijzigd op Gnosis",
+            "body": "De verzamelde goedkeuringen gelden voor de vorige lijst van ondertekenaars, dus er is niets verstuurd. Begin opnieuw om nieuwe goedkeuringen te verzamelen."
+          },
+          "blocked": {
+            "title": "Deze rekening kan nu niet op Celo worden geactiveerd",
+            "body": "Er is niets aangemaakt op Celo en er is geen geld verplaatst."
+          },
+          "deploying": {
+            "title": "Activeren op Celo…",
+            "body": "De rekening wordt op Celo aangemaakt. Dit kan enkele minuten duren. Je kunt deze pagina verlaten."
+          },
+          "failed": {
+            "title": "De activering is niet gelukt",
+            "body": "De rekening kon niet op Celo worden aangemaakt. Gegeven goedkeuringen blijven bewaard. Probeer het opnieuw; blijft het mislukken, neem dan contact op met support."
+          },
+          "noGas": {
+            "title": "Niet genoeg CELO voor de netwerkkosten",
+            "body": "De relayer van La Caisse, de wallet die de netwerkkosten betaalt, heeft niet genoeg CELO. De goedkeuringen blijven bewaard. Stuur CELO naar het relayeradres op de pagina Rekeningen, of neem contact op met support, en probeer het dan opnieuw."
+          },
+          "active": {
+            "title": "Actief op Celo",
+            "body": "Deze rekening werkt nu op Celo, op hetzelfde adres."
+          }
+        },
+        "founder": {
+          "approved": "Goedgekeurd",
+          "ready": "Kan goedkeuren",
+          "check": "Passkey vervangen; de oude werkt misschien nog",
+          "lost": "Oude passkey niet meer beschikbaar",
+          "leftTeam": "Geen beheerder meer: kan niet goedkeuren",
+          "keyDeleted": "Oude serversleutel gewist: kan niet goedkeuren",
+          "external": "Externe wallet: kan hier niet goedkeuren"
+        },
+        "block": {
+          "founders": "Te weinig oorspronkelijke ondertekenaars kunnen goedkeuren. Er is niets aangemaakt en er is geen geld verplaatst. Zolang er niet genoeg van hen kunnen goedkeuren, kan ditzelfde adres niet op Celo worden gebruikt. Wat kan helpen: een vertrokken beheerder opnieuw aan het team toevoegen, of een oude passkey zoeken op het oude toestel.",
+          "foundingUnknown": "La Caisse kon niet achterhalen wie de oorspronkelijke ondertekenaars van deze rekening waren en kan ze daarom niet op Celo activeren. Er is niets aangemaakt en er is geen geld verplaatst. Neem contact op met support.",
+          "ownersMissing": "Sommige huidige ondertekenaars bestaan niet op Celo. Zonder hen zijn er te weinig ondertekenaars om iets goed te keuren en zou de rekening vastzitten. Wijzig de ondertekenaars op Gnosis en probeer het opnieuw. Er is niets aangemaakt en er is geen geld verplaatst.",
+          "config": "Deze rekening heeft op Gnosis een niet-standaard configuratie en kan daarom niet op Celo worden geactiveerd. Er is niets aangemaakt en er is geen geld verplaatst. Neem contact op met support.",
+          "ownerChangeOpen": "Er staat op Gnosis nog een wijziging van ondertekenaars open. Rond ze af of trek ze in en activeer daarna de rekening op Celo.",
+          "limit": "De limiet voor rekeningen op Celo of activeringspogingen is bereikt. Neem contact op met support.",
+          "taken": "Iemand met de sleutels van de oorspronkelijke ondertekenaars heeft dit adres op Celo al gebruikt, dus La Caisse kan er niet voor instaan. Stuur er geen geld naartoe. De rekening op Gnosis blijft onaangetast. Neem contact op met support.",
+          "unconfirmed": "Het adres van deze rekening op Gnosis moet eerst bevestigd worden. Een eigenaar van de rekening of van het fonds bevestigt het één keer, op de Gnosis-pagina; daarna kan de activering op Celo verder. Er is geen geld verplaatst.",
+          "addressDiffers": "Het adres van deze rekening op Gnosis komt niet overeen met wat La Caisse ervoor heeft vastgelegd, dus ze kan niet op Celo geactiveerd worden. Er is niets aangemaakt en er is geen geld verplaatst. Stuur geen geld naar dit adres en neem contact op met het team van La Caisse."
+        },
+        "missingOnCelo": "Deze ondertekenaar bestaat niet op Celo en kan daar niet goedkeuren.",
+        "action": {
+          "confirmOnGnosis": "Het adres op Gnosis bevestigen",
+          "activate": "Activeren op Celo",
+          "start": "Activering starten",
+          "approve": "Goedkeuren",
+          "tryOldPasskey": "Mijn oude passkey proberen",
+          "lostPasskey": "Ik heb deze passkey niet meer",
+          "foundPasskey": "Ik heb deze passkey nog",
+          "retry": "Opnieuw proberen",
+          "cancel": "Activering annuleren",
+          "cancelConfirm": "Deze activering annuleren? De verzamelde goedkeuringen worden gewist en moeten opnieuw worden gegeven. De rekening blijft op Gnosis werken zoals voorheen.",
+          "startAgainConfirm": "Opnieuw beginnen? De goedkeuringen tot nu toe gelden voor de vorige lijst met ondertekenaars en worden verwijderd. De oorspronkelijke ondertekenaars moeten opnieuw goedkeuren.",
+          "openOnCelo": "Openen op Celo",
+          "startAgain": "Opnieuw beginnen"
+        },
+        "pair": {
+          "badge": "Gnosis + Celo",
+          "approveOn": "Goedkeuren op {chain}",
+          "approvedOn": "Goedgekeurd op {chain}",
+          "doneOn": "Uitgevoerd op {chain}",
+          "waitingOn": "Wacht op {chain}",
+          "step": "Deze wijziging geldt voor Gnosis én Celo. Keur ze voor elk netwerk één keer goed. Je kunt na het eerste stoppen en het andere later goedkeuren.",
+          "withdrawBoth": "De wijziging wordt op Gnosis en op Celo ingetrokken, waar ze nog openstaat. Goedkeuringen die daar al zijn gegeven, gaan verloren. De ondertekenaars blijven op die netwerken ongewijzigd.",
+          "withdrawOneWarning": "Deze wijziging is op één netwerk al uitgevoerd en kan daar niet ongedaan worden gemaakt. Stop je ze op het andere, dan krijgen Gnosis en Celo verschillende ondertekenaars.",
+          "rejectBoth": "Op Gnosis en op Celo wordt een afwijzing voorgesteld, waar de wijziging nog openstaat. Op elk netwerk moet die worden goedgekeurd zoals elke transactie; daarna kan de wijziging daar niet meer doorgaan.",
+          "doneWaiting": "Uitgevoerd op {done}, wacht op {waiting}",
+          "withdrawnOn": "Ingetrokken op {chain}",
+          "notDoneOn": "Niet uitgevoerd op {chain}: {error}"
+        },
+        "drift": {
+          "title": "De ondertekenaars verschillen tussen Gnosis en Celo",
+          "body": "De ondertekenaars, of het aantal nodige goedkeuringen, zijn niet op beide netwerken gelijk. Stem Celo af op Gnosis voordat je de ondertekenaars opnieuw wijzigt.",
+          "waiting": "Er staat nog een wijziging van ondertekenaars open. Controleer hier, zodra ze op beide netwerken is uitgevoerd, of de ondertekenaars gelijk zijn.",
+          "match": "Celo afstemmen op Gnosis",
+          "matchConfirm": "Hiermee stel je voor om Celo dezelfde ondertekenaars en hetzelfde aantal goedkeuringen te geven als Gnosis. De huidige ondertekenaars op Celo moeten dit goedkeuren. Daarna kan wie niet op de Gnosis-lijst staat niet meer goedkeuren op Celo. Gnosis en het geld op de rekening blijven ongemoeid.",
+          "gnosisOnlyOpen": "Er staat nog een wijziging van ondertekenaars op alleen Gnosis open. Zodra die klaar (of ingetrokken) is, stem je hier Celo af op Gnosis."
+        },
+        "tx": {
+          "matchOwners": "Ondertekenaars op Celo bijwerken volgens Gnosis",
+          "added": "Toegevoegd: {names}",
+          "removed": "Verwijderd: {names}"
+        },
+        "gnosisOnly": {
+          "badge": "Alleen Gnosis",
+          "title": "Deze wijziging kan nu niet samen naar Gnosis en Celo",
+          "reason": {
+            "chains_differ": "De ondertekenaars op Gnosis en Celo zijn niet dezelfde.",
+            "celo_unreadable": "Celo kan nu niet worden gelezen.",
+            "celo_signer": "De sleutel van de nieuwe ondertekenaar kan nu niet op Celo worden ingesteld (de rekening die de kosten betaalt heeft misschien geen CELO meer)."
+          },
+          "help": {
+            "chains_differ": "Beste keuze: sluit dit. Wacht er nog een wijziging van ondertekenaars op één netwerk, rond die dan eerst af; gebruik anders \"Celo afstemmen op Gnosis\" op deze pagina. Zodra de ondertekenaars gelijk zijn, gaat de wijziging naar beide netwerken.",
+            "celo_unreadable": "Beste keuze: probeer het over een paar minuten opnieuw: dan gaat de wijziging naar beide netwerken.",
+            "celo_signer": "Beste keuze: probeer het later opnieuw: dan gaat de wijziging naar beide netwerken."
+          },
+          "consequence": "Als je alleen op Gnosis wijzigt, houdt Celo zijn huidige ondertekenaars: wie wordt verwijderd, kan op Celo nog goedkeuren tot Celo op Gnosis is afgestemd. Stem Celo daarna af op Gnosis.",
+          "action": "Alleen op Gnosis wijzigen"
+        }
+      },
       "errors": {
         "config": "Het fondstoken is nog niet ingesteld. Koppel eerst Citizen Pay.",
         "unsupported_chain": "Dit netwerk wordt niet ondersteund voor Safes.",
@@ -779,6 +914,20 @@
         "not_found": "Safe of transactie niet gevonden.",
         "invalid_state": "Deze actie is in de huidige toestand niet mogelijk.",
         "operation_refused": "Deze transactie zou de code van een ander contract als de Safe uitvoeren (delegatecall). Alleen batches via MultiSendCallOnly zijn toegestaan.",
+        "celo_off": "Celo is uitgeschakeld voor dit fonds (Instellingen → Token).",
+        "celo_limit": "De limiet voor rekeningen op Celo of activeringspogingen is bereikt. Neem contact op met support.",
+        "chains_differ": "De ondertekenaars op Gnosis en Celo zijn niet dezelfde. Stem Celo eerst af op Gnosis.",
+        "change_one_chain": "Deze wijziging is alleen voor Gnosis voorgesteld, voordat de rekening actief was op Celo. Trek ze in of wijs ze af en stel ze opnieuw voor: dan gaat ze naar beide netwerken.",
+        "pair_impossible": "Deze wijziging kan nu niet samen op Gnosis en Celo worden gedaan.",
+        "pair_possible": "De wijziging kan nu samen op Gnosis en Celo worden gedaan. Stel ze opnieuw voor: ze gaat naar beide netwerken.",
+        "withdraw_signed": "Iemand anders dan de indiener heeft al ondertekend: alleen de indiener kan het voorstel nu nog intrekken. Stel in plaats daarvan een afwijzing voor.",
+        "match_stale": "De ondertekenaars zijn gewijzigd sinds deze afstemming werd voorgesteld. Trek ze in en stem Celo opnieuw af op Gnosis.",
+        "owner_change_open": "Er staat op Gnosis nog een wijziging van ondertekenaars open. Rond ze eerst af of trek ze in.",
+        "founding_unknown": "De oorspronkelijke ondertekenaars van deze rekening zijn niet gevonden, dus ze kan niet op Celo worden geactiveerd. Neem contact op met support.",
+        "founders_unavailable": "Te weinig oorspronkelijke ondertekenaars kunnen goedkeuren. Er is niets aangemaakt op Celo en er is geen geld verplaatst.",
+        "activation_stale": "De ondertekenaars op Gnosis zijn intussen gewijzigd, dus er is niets verstuurd. Begin de activering opnieuw.",
+        "relayer_no_gas": "De relayer van La Caisse heeft niet genoeg CELO om de netwerkkosten te betalen. Stuur CELO naar zijn adres (op de pagina Rekeningen) en probeer het opnieuw.",
+        "celo_address_taken": "Iemand met de sleutels van de oorspronkelijke ondertekenaars heeft dit adres op Celo al gebruikt. Stuur er geen geld naartoe; de rekening op Gnosis blijft onaangetast. Neem contact op met support.",
         "unknown": "Er ging iets mis. Probeer het opnieuw.",
         "tokenNotEnabled": "Deze token is niet ingeschakeld voor dit fonds (Instellingen → Token).",
         "nameRequired": "Voer een naam in.",
@@ -817,6 +966,7 @@
         "holderNameTooLong": "De naam is te lang (max. 80 tekens).",
         "acknowledgeRequired": "Bevestig dat je het adres bij de beheerder hebt nagekeken.",
         "address_mismatch": "Het adres van deze Safe komt niet overeen met wat La Caisse vastlegde. Er kan niets op worden voorgesteld, ondertekend of uitgevoerd.",
+        "address_unconfirmed": "Het adres van de rekening op Gnosis moet eerst bevestigd worden. Open de rekening op Gnosis, bevestig het adres en kom dan hier terug.",
         "owner_key_changed": "De ondertekensleutel van een teamlid is gewijzigd sinds je die controleerde. Controleer de eigenaars opnieuw.",
         "config_drift": "De configuratie van deze Safe is niet de verwachte. Het adres kan niet worden bevestigd."
       },
@@ -1006,7 +1156,9 @@
           "finalThreshold": "Je handtekening is definitief en kan niet worden ingetrokken. De transactie wordt uitgevoerd zodra {threshold, plural, one {# handtekening is verzameld} other {# handtekeningen zijn verzameld}}.",
           "cancel": "Annuleren",
           "close": "Sluiten",
-          "sign": "Ondertekenen met passkey"
+          "sign": "Ondertekenen met passkey",
+          "gnosisOnlyTitle": "Alleen Gnosis",
+          "gnosisOnlyBody": "Deze wijziging gebeurt alleen op Gnosis. Celo houdt zijn huidige ondertekenaars tot het op Gnosis is afgestemd: wie hier wordt verwijderd, kan tot dan op Celo nog goedkeuren."
         },
         "page": {
           "title": "Voordat je geld stort",
@@ -2779,7 +2931,7 @@
           "empty": "Nog geen eigen tokens.",
           "decimals": "{decimals} decimalen",
           "errors": {
-            "notErc20": "Dit adres is geen ERC-20-token op de chain van het fonds.",
+            "notErc20": "Dit adres is geen ERC-20-token op dit netwerk.",
             "alreadyShown": "Deze token wordt hierboven al aangeboden (fondstoken, xDAI of EURe).",
             "duplicate": "Deze token staat al in de lijst.",
             "addressInvalid": "Voer een geldig contractadres in (0x gevolgd door 40 hexadecimale tekens).",
@@ -2791,6 +2943,20 @@
             "tooManyDecimals": "Deze token gebruikt meer dan {max} decimalen. La Caisse kan de bedragen niet controleren, dus hij kan niet worden toegevoegd."
           }
         }
+      },
+      "celo": {
+        "title": "Celo",
+        "body": "Gebruik de rekeningen van dit fonds ook op het Celo-netwerk, op hetzelfde adres als op Gnosis. Elke rekening activeer je apart, vanaf de eigen pagina.",
+        "enable": "Celo inschakelen",
+        "disable": "Celo uitschakelen",
+        "disableTitle": "Celo uitschakelen?",
+        "disableBody": "Er kunnen geen nieuwe rekeningen meer op Celo worden geactiveerd en wachtende activeringen worden geannuleerd: hun goedkeuringen gaan verloren. Oude serversleutels die daarvoor werden bewaard, worden daarna definitief gewist, zodat sommige van die rekeningen misschien nooit meer geactiveerd kunnen worden. Rekeningen die al actief zijn op Celo blijven werken, ook voor wijzigingen van ondertekenaars.",
+        "activeCount": "{count, plural, =0 {Geen enkele rekening is actief op Celo.} one {# rekening is actief op Celo.} other {# rekeningen zijn actief op Celo.}}",
+        "tokensTitle": "Tokens op Celo",
+        "tokensEmpty": "Nog geen tokens toegevoegd voor Celo. CELO wordt altijd getoond.",
+        "addToken": "Token toevoegen",
+        "nativeRefused": "CELO wordt al getoond; je hoeft het niet toe te voegen.",
+        "saved": "Opgeslagen"
       },
       "onboarding": {
         "title": "Onboarding",
@@ -5561,7 +5727,21 @@
       },
       "compareOwner": "Vergelijk dit adres met de persoon die de sleutel heeft, telefonisch of persoonlijk, voordat u ondertekent.",
       "memberLabel": "Teamlid: {email}",
-      "memberLabelReplaced": "Teamlid: {email} (vervangen sleutel)"
+      "memberLabelReplaced": "Teamlid: {email} (vervangen sleutel)",
+      "next": {
+        "celo": "Ook op Celo ondertekenen",
+        "gnosis": "Ook op Gnosis ondertekenen",
+        "body": "Deze wijziging gebeurt samen op Gnosis en Celo. Het andere netwerk heeft ook jouw handtekening nodig."
+      },
+      "notSent": {
+        "title": "Ondertekend, nog niet verstuurd",
+        "body": "Je handtekening is opgeslagen. Het versturen van de transactie naar het netwerk is mislukt.",
+        "noGas": "Het account dat de netwerkkosten betaalt, heeft geen tegoed meer.",
+        "retry": "Je fonds kan haar opnieuw versturen vanaf zijn pagina op {domain}.",
+        "activationTitle": "Goedgekeurd, account nog niet aangemaakt",
+        "activationBody": "Je goedkeuring is opgeslagen en genoeg ondertekenaars hebben goedgekeurd. Het aanmaken van het account op Celo is mislukt.",
+        "activationRetry": "Open de pagina van het fonds op {domain} en kies Opnieuw proberen."
+      }
     },
     "key": {
       "titleRegister": "Uw ondertekensleutel aanmaken",

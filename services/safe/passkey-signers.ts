@@ -8,7 +8,7 @@ import { getAddress, toHex } from "viem";
 import type { Prisma } from "@/services/db/generated/client";
 import { prisma } from "@/services/db/prisma";
 import { notifySafe } from "@/services/safe/alerts";
-import { passkeyVerifiersFor } from "@/services/safe/config";
+import { GNOSIS_CHAIN_ID, passkeyVerifiersFor } from "@/services/safe/config";
 import { replacementRefusal } from "@/services/safe/migration-state";
 import { isAllowedSigningRpId, passkeyRowRpId } from "@/services/safe/passkey-rp";
 import { challengeForHash } from "@/services/safe/passkey-signature";
@@ -245,10 +245,13 @@ export async function ensurePasskeySignerDeployed(
   row: PasskeySignerRow,
   chainId: number,
 ): Promise<PasskeySignerRow> {
+  // `deployedAt` / `deployTxHash` describe Gnosis only; on another chain the
+  // chain itself is the record.
+  const gnosis = chainId === GNOSIS_CHAIN_ID;
   const check = await checkPasskeySigner(row, chainId);
   if (!check.ok) throw signerMismatch(row, check.reason);
   if (check.deployed) {
-    if (row.deployedAt) return row;
+    if (row.deployedAt || !gnosis) return row;
     return toRow(
       await prisma.fundPasskeySigner.update({
         where: { id: row.id },
@@ -269,6 +272,7 @@ export async function ensurePasskeySignerDeployed(
   if (getAddress(address) !== row.address) {
     throw signerMismatch(row, `deployed at ${address}`);
   }
+  if (!gnosis) return row;
   const updated = await prisma.fundPasskeySigner.update({
     where: { id: row.id },
     data: {
@@ -315,12 +319,21 @@ export async function passkeyForSafe(a: {
 // ---------------------------------------------------------------------------
 
 // `address`: the Safe's address, for pages that show no names (the signing host).
-export type QuorumRisk = { safeId: string; name: string; address?: string; threshold: number; usableAfter: number };
+// `chainId`: its network; a Celo row has the Gnosis Safe's name and address.
+export type QuorumRisk = {
+  safeId: string;
+  name: string;
+  address?: string;
+  chainId?: number;
+  threshold: number;
+  usableAfter: number;
+};
 
 export type QuorumSafeShape = {
   id: string;
   name: string;
   address?: string;
+  chainId?: number;
   threshold: number;
   owners: {
     kind: "MEMBER" | "PASSKEY" | "EXTERNAL";
@@ -360,6 +373,7 @@ export function quorumRisksFor(
         safeId: s.id,
         name: s.name,
         ...(s.address ? { address: s.address } : {}),
+        ...(s.chainId !== undefined ? { chainId: s.chainId } : {}),
         threshold: s.threshold,
         usableAfter: usable,
       });
@@ -380,6 +394,7 @@ async function quorumRisksIn(db: Db, fundId: string, userId: string): Promise<Qu
       id: true,
       name: true,
       address: true,
+      chainId: true,
       threshold: true,
       owners: {
         where: { removedAt: null },
@@ -401,6 +416,7 @@ async function quorumRisksIn(db: Db, fundId: string, userId: string): Promise<Qu
       id: s.id,
       name: s.name,
       address: s.address,
+      chainId: s.chainId,
       threshold: s.threshold,
       owners: s.owners.map((o) => ({
         kind: o.kind,

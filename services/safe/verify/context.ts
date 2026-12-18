@@ -127,28 +127,28 @@ export async function txContextFor(a: {
     tokens.push({ key: t.key, address: t.address ? getAddress(t.address) : null, symbol: t.symbol, decimals });
   }
 
-  if (fund.tokenChainId === a.chainId) {
-    const custom = await prisma.fundDisplayToken.findMany({
-      where: { fundId: a.fundId },
-      select: { address: true, symbol: true },
-      orderBy: { createdAt: "asc" },
-    });
-    const wanted: { key: string; address: Address; symbol: string }[] = [];
-    if (fund.tokenAddress) {
-      wanted.push({ key: "fund", address: getAddress(fund.tokenAddress), symbol: fund.tokenSymbol?.trim() || "" });
-    }
-    for (const row of custom) {
-      wanted.push({ key: customTokenKey(row.address), address: getAddress(row.address), symbol: row.symbol });
-    }
-    const reads = await Promise.all(wanted.map((w) => onChainDecimals(a.chainId, w.address)));
-    wanted.forEach((w, i) => {
-      const r = reads[i]!;
-      if (r.ok) tokens.push({ ...w, decimals: r.decimals });
-      else if (r.transport) unreadable.push({ key: w.key, address: w.address });
-      // else: the token's own answer is unusable; left out, so a transfer
-      // of it is refused as an unknown token.
-    });
+  // The fund token lives on the fund's token chain; custom tokens are kept
+  // per chain (FundDisplayToken.chainId), so a Celo Safe has its own.
+  const custom = await prisma.fundDisplayToken.findMany({
+    where: { fundId: a.fundId, chainId: a.chainId },
+    select: { address: true, symbol: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const wanted: { key: string; address: Address; symbol: string }[] = [];
+  if (fund.tokenAddress && fund.tokenChainId === a.chainId) {
+    wanted.push({ key: "fund", address: getAddress(fund.tokenAddress), symbol: fund.tokenSymbol?.trim() || "" });
   }
+  for (const row of custom) {
+    wanted.push({ key: customTokenKey(row.address), address: getAddress(row.address), symbol: row.symbol });
+  }
+  const reads = await Promise.all(wanted.map((w) => onChainDecimals(a.chainId, w.address)));
+  wanted.forEach((w, i) => {
+    const r = reads[i]!;
+    if (r.ok) tokens.push({ ...w, decimals: r.decimals });
+    else if (r.transport) unreadable.push({ key: w.key, address: w.address });
+    // else: the token's own answer is unusable; left out, so a transfer
+    // of it is refused as an unknown token.
+  });
 
   let orders: JsonCowOrder[] = [];
   if (a.conversionId) {

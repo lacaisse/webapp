@@ -99,6 +99,61 @@ crons:
   - { name: conversions,                 schedule: "*/2 * * * *",  path: /api/cron/conversions,               bearer: CRON_SECRET }
 ```
 
+## Celo for Safe accounts
+
+Safe accounts can also exist on Celo ([safe-celo.md](./safe-celo.md)). Release steps, in this order:
+
+1. **Alchemy**: enable Celo Mainnet for the app's key (`ALCHEMY_API_KEY`) and check on that network
+   `eth_chainId` (42220), `alchemy_getAssetTransfers`, the largest `eth_getLogs` block range it
+   allows (activation reads the Safe's history and halves its range on a refusal, 400 requests at
+   most) and `eth_getProof` (without it the proof falls back to the logs alone).
+2. **Relayer gas**: send about 5 CELO to the relayer address shown on the Accounts page (the
+   "relayer" details; its CELO balance shows there once Celo is on for the fund). An activation needs
+   gas x price x 1.5 in the relayer, and each Celo execution the same; the Celo account page warns under 1 CELO.
+3. **Migrations, then deploy, then the same UPDATE again.** The old version keeps writing
+   `FundDisplayToken` rows until it is replaced, with the default chain. After the deploy run once more,
+   as in migration `20261217130100_celo_safes`:
+   ```sql
+   UPDATE "FundDisplayToken" AS t
+   SET "chainId" = f."tokenChainId"
+   FROM "Fund" AS f
+   WHERE f."id" = t."fundId" AND t."chainId" = 100 AND t."chainId" <> f."tokenChainId";
+   ```
+   The `chainId = 100` line matters: after the deploy a Celo token (chain 42220) also differs from the
+   fund's token chain, and without it the statement would move it to Gnosis, or abort on the unique index
+   when the same address is listed on both chains (run on a scratch database with all migrations).
+4. **Server-held founding keys**: for a Safe founded with server keys, switch Celo on for the fund
+   (Settings, token tab) *before* those keys are replaced, or they are erased and the founders
+   cannot approve.
+5. **Confirm the Gnosis address first.** A Safe created before the address seal has none: an
+   owner of the Safe or a fund OWNER confirms its address once on its Gnosis page (the amber
+   notice, step-up) before it can be activated on Celo (`address_unconfirmed` until then). Safes
+   La Caisse deploys from now on are sealed at creation.
+6. **First activation** on a Safe that holds little. Compare owners and threshold on celoscan.io
+   and in Safe{Wallet} (chain Celo), then send a small amount each way with real signatures.
+   Only then the rest. Send nothing to the address on Celo before it is ACTIVE there.
+
+**Rolling back the app** (checked in the code of `origin/main`, not run): that version knows neither
+the status `ACTIVATING` nor Celo. Its Safe list reads every row of the fund with its status, so
+**one `ACTIVATING` row (or a `MATCH_OWNERS` transaction) is enough to make the accounts page fail**; an
+`ACTIVE` Celo row is listed as an account and its Safe{Wallet} link throws `unsupported_chain`
+(no short name for chain 42220); Celo tokens show as Gnosis tokens. So **do not roll back past this
+release once a Celo row exists**. If you must: switch Celo off for every fund, hide the rows with
+`UPDATE "FundSafe" SET "archivedAt" = now() WHERE "chainId" = 42220 AND "archivedAt" IS NULL;` (the old list
+skips archived rows) and delete the Celo tokens with `DELETE FROM "FundDisplayToken" WHERE "chainId" = 42220;`
+(they can be added again). Roll forward again with `archivedAt = NULL` for those same rows (note which
+ones the funds had archived themselves first).
+
+**Switching Celo off** (Settings): it deletes accounts still activating; active ones and their
+open changes stay, and held server keys are released at the next sync.
+
+**A lost RPC answer or a stuck `DEPLOYING`**: the signed batch's hash is stored before it is sent, so
+an unclear send keeps the account `DEPLOYING` (the page polls). The `safe-sync` cron (every 2 minutes)
+resumes rows `DEPLOYING` for over 5 minutes (`resumeStuckActivations`): mined with success it finishes;
+reverted or unknown, the chain decides (ours: finish; taken by someone else: blocked with
+`celo_address_taken`; nothing of ours: back to `ACTIVATING`, "Try again" sends again, 5 sends at most).
+`relayer_no_gas` means fund the relayer. A taken address cannot be recovered: do not use it.
+
 ## Environment
 
 Set by the image (do not put them in a bundle): `NODE_ENV=production`, `HOSTNAME=0.0.0.0`, `PORT=3000`, `DEPLOY_TARGET=container`, `NEXT_TELEMETRY_DISABLED=1`.
@@ -127,10 +182,11 @@ Set by the image (do not put them in a bundle): `NODE_ENV=production`, `HOSTNAME
 | `RESEND_API_KEY` | no | yes | unset = no email leaves (every send fails with a logged error) |
 | `EMAIL_FROM` | no | no | sender address, needed with `RESEND_API_KEY` |
 | `PLATFORM_BILLING_EMAIL` | no | no | where subscription notices go; unset = logged only |
-| `ALCHEMY_API_KEY` | no | yes | Gnosis RPC and token reads |
+| `ALCHEMY_API_KEY` | no | yes | Gnosis and Celo RPC and token reads (Celo Mainnet enabled for the app) |
 | `SAFE_RELAYER_PRIVATE_KEY` | no | yes | Safe relayer; unset = Safe actions report "relayer not configured" |
 | `SAFE_API_KEY` | no | yes | Safe Transaction Service |
-| `SAFE_TX_SERVICE_URL` | no | no | override of the Transaction Service base |
+| `SAFE_TX_SERVICE_URL` | no | no | override of the Transaction Service base (Gnosis only) |
+| `SAFE_TX_SERVICE_URL_CELO` | no | no | same for Celo (default: the public `celo` service) |
 | `COW_API_URL` | no | no | override of the CoW orderbook base |
 | `SIGNING_HOST` | no | no | the signing host, e.g. `sign.staging.lacaisse.eu`; unset = off (see "Signing host" below) |
 | `CSP_REPORT_ONLY` | no | no | `1` = the script policy is only reported, not enforced (a restart applies it; framing stays enforced) |

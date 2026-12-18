@@ -49,6 +49,7 @@ import {
   finishSigningPasskeyRegistration,
   passkeySignerRowMismatch,
   quorumRisksFor,
+  replacementQuorumRisks,
   verifyPasskeySignerAssertion,
   type PasskeySignerRow,
 } from "@/services/safe/passkey-signers";
@@ -145,6 +146,37 @@ describe("ensurePasskeySignerDeployed", () => {
   });
 });
 
+describe("ensurePasskeySignerDeployed on Celo", () => {
+  // The same key on Celo: `deployedAt` / `deployTxHash` describe Gnosis only,
+  // the chain itself is the record there.
+  const CELO = 42220;
+  const celoRow = (deployedAt: Date | null) => {
+    const verifiers = passkeyVerifiersFor(CELO);
+    return row({
+      deployedAt,
+      verifiers: toHex(verifiers, { size: 22 }),
+      address: derivePasskeySignerAddress({ chainId: CELO, x: BigInt(X), y: BigInt(Y), verifiers }),
+    });
+  };
+
+  it.each([null, new Date()])("deploys a missing signer without touching the row (%s)", async (at) => {
+    relayer.passkeySignerCodeState.mockResolvedValueOnce("absent");
+    const input = celoRow(at);
+    relayer.deployPasskeySigner.mockResolvedValueOnce({ address: input.address, txHash: `0x${"11".repeat(32)}` });
+    await expect(ensurePasskeySignerDeployed(input, CELO)).resolves.toBe(input);
+    expect(relayer.deployPasskeySigner).toHaveBeenCalledWith(expect.objectContaining({ chainId: CELO }));
+    expect(db.prisma.fundPasskeySigner.update).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing and writes nothing when the signer already has code", async () => {
+    relayer.passkeySignerCodeState.mockResolvedValueOnce("match");
+    const input = celoRow(null);
+    await expect(ensurePasskeySignerDeployed(input, CELO)).resolves.toBe(input);
+    expect(relayer.deployPasskeySigner).not.toHaveBeenCalled();
+    expect(db.prisma.fundPasskeySigner.update).not.toHaveBeenCalled();
+  });
+});
+
 describe("verifyPasskeySignerAssertion", () => {
   it("refuses a row whose address does not derive from its key", async () => {
     await expect(
@@ -216,6 +248,39 @@ describe("quorumRisksFor", () => {
       admins,
     );
     expect(risks).toEqual([{ safeId: "s2", name: "Ops", threshold: 2, usableAfter: 1 }]);
+  });
+});
+
+describe("quorumRisksFor: Gnosis and Celo rows of one account", () => {
+  it("lists each network's row with its chainId (same name and address on both)", () => {
+    const owners = [
+      { kind: "PASSKEY" as const, userId: "user1", replaced: false },
+      { kind: "PASSKEY" as const, userId: "user2", replaced: false },
+    ];
+    const row = (id: string, chainId: number) => ({ id, name: "Reserve", address: "0xabc", chainId, threshold: 2, owners });
+    const risks = quorumRisksFor([row("g1", 100), row("c1", 42220)], "user1", new Set(["user1", "user2"]));
+    expect(risks).toEqual([
+      { safeId: "g1", name: "Reserve", address: "0xabc", chainId: 100, threshold: 2, usableAfter: 1 },
+      { safeId: "c1", name: "Reserve", address: "0xabc", chainId: 42220, threshold: 2, usableAfter: 1 },
+    ]);
+  });
+});
+
+describe("replacementQuorumRisks: the rows read from the database keep their network (R4-4 d)", () => {
+  it("selects chainId and passes it on for each row", async () => {
+    const owners = [
+      { kind: "PASSKEY", signer: null, passkey: { userId: "user1", replacedAt: null } },
+      { kind: "PASSKEY", signer: null, passkey: { userId: "user2", replacedAt: null } },
+    ];
+    const row = (id: string, chainId: number) => ({ id, name: "Reserve", address: "0xabc", chainId, threshold: 2, owners });
+    db.prisma.fundSafe.findMany.mockResolvedValueOnce([row("g1", 100), row("c1", 42220)]);
+    db.prisma.fundMember.findMany.mockResolvedValueOnce([{ userId: "user1" }, { userId: "user2" }]);
+    const risks = await replacementQuorumRisks({ fundId: "f1", userId: "user1" });
+    expect(risks.map((r) => [r.safeId, r.chainId])).toEqual([
+      ["g1", 100],
+      ["c1", 42220],
+    ]);
+    expect(db.prisma.fundSafe.findMany.mock.calls.at(-1)![0]).toMatchObject({ select: { chainId: true } });
   });
 });
 

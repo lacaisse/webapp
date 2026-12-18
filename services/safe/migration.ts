@@ -11,6 +11,7 @@ import {
   type MigrationRow,
   type MigrationSwapInput,
 } from "./migration-state";
+import { serverKeyHeldForCelo } from "./key-hold";
 import { lc } from "./safe-tx";
 import type { SafeTxSummary } from "./types";
 
@@ -160,7 +161,9 @@ export async function retireServerKeys(fundId: string): Promise<{ retired: numbe
       const listed = await prisma.fundSafeOwner.count({
         where: { signerId: signer.id, removedAt: null, safe: { fundId } },
       });
-      if (serverKeyErasable(isRetired, listed)) {
+      // A founding key still needed for a Celo activation is held (key-hold.ts);
+      // if the hold cannot be worked out this throws and nothing is erased.
+      if (serverKeyErasable(isRetired, listed) && !(await serverKeyHeldForCelo(fundId, signer.id))) {
         const res = await prisma.fundSigner.updateMany({
           where: { id: signer.id, fundId, privateKeyEnc: { not: null } },
           data: { privateKeyEnc: null, keyDeletedAt: now },

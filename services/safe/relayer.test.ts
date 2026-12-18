@@ -60,6 +60,7 @@ import {
   readSafeState,
   relayerAddress,
   simulateSafeTransaction,
+  verifyPasskeySignatureForSigner,
 } from "@/services/safe/relayer";
 import { safeAddressFor, SAFE_PROXY_CREATION_CODE_1_4_1 } from "@/services/safe/safe-address";
 import { buildSafeTx } from "@/services/safe/safe-tx";
@@ -371,6 +372,16 @@ describe("findSafeExecution", () => {
     expect(young).toHaveLength(2);
     expect(young[1].from).toBe(BigInt(0));
   });
+
+  it("looks back further on Celo, whose blocks are five times as fast", async () => {
+    vi.stubEnv("ALCHEMY_API_KEY", "k");
+    mocks.publicClient.getBlockNumber.mockResolvedValue(latest);
+    mocks.publicClient.request.mockResolvedValue([]);
+    await expect(findSafeExecution({ ...args, chainId: 42220 })).resolves.toBeNull();
+    const calls = ranges();
+    expect(calls).toHaveLength(30); // 300 000 / 10 000
+    expect(calls[29].from).toBe(latest - BigInt(300_000) + ONE);
+  });
 });
 
 describe("execSafeTransaction gas cap and broadcast hook", () => {
@@ -453,6 +464,46 @@ describe("readSafeConfig / describeSafeConfigDrift", () => {
   });
 });
 
+describe("verifyPasskeySignatureForSigner", () => {
+  const args = {
+    chainId: 42220,
+    hash: TX_HASH,
+    dynamicPart: "0xabcdef" as Hex,
+    x: BigInt(1),
+    y: BigInt(2),
+    verifiers: BigInt(3),
+  };
+
+  it("asks the signer factory and accepts only the magic value", async () => {
+    mocks.publicClient.readContract.mockResolvedValueOnce("0x1626ba7e");
+    await expect(verifyPasskeySignatureForSigner(args)).resolves.toBe(true);
+    expect(mocks.publicClient.readContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: "0x1d31F259eE307358a26dFb23EB365939E8641195",
+        functionName: "isValidSignatureForSigner",
+        args: [TX_HASH, "0xabcdef", BigInt(1), BigInt(2), BigInt(3)],
+      }),
+    );
+    mocks.publicClient.readContract.mockResolvedValueOnce("0xffffffff");
+    await expect(verifyPasskeySignatureForSigner(args)).resolves.toBe(false);
+  });
+
+  it("is false on a revert and throws on a network failure", async () => {
+    mocks.publicClient.readContract.mockRejectedValueOnce(
+      new ContractFunctionRevertedError({
+        abi: SAFE_ABI,
+        functionName: "isValidSignatureForSigner",
+        message: "execution reverted",
+      }),
+    );
+    await expect(verifyPasskeySignatureForSigner(args)).resolves.toBe(false);
+    mocks.publicClient.readContract.mockRejectedValueOnce(new Error("fetch failed"));
+    await expect(verifyPasskeySignatureForSigner(args)).rejects.toMatchObject({
+      code: "relayer_failed",
+    });
+  });
+});
+
 describe("passkey signer contracts", () => {
   const VERIFIERS = BigInt("0x0100c2b78104907f722dabac4c69f826a522b2754de4");
   const KEY = { chainId: 100, x: BigInt(11), y: BigInt(22), verifiers: VERIFIERS };
@@ -497,6 +548,24 @@ describe("passkey signer contracts", () => {
     mocks.publicClient.waitForTransactionReceipt.mockResolvedValue({ status: "success", logs: [] });
     expect(await deployPasskeySigner(KEY)).toEqual({ address: ADDRESS, txHash: TX_HASH });
     expect(mocks.walletClient.writeContract).toHaveBeenCalledTimes(1);
+  });
+
+  it("on Celo, a relayer without CELO is relayer_no_gas; elsewhere a failed send stays relayer_failed", async () => {
+    const { BaseError, InsufficientFundsError } = await import("viem");
+    const celoKey = { ...KEY, chainId: 42220 };
+    const noFunds = () =>
+      new BaseError("Signer deployment failed", {
+        cause: new InsufficientFundsError({ cause: new BaseError("insufficient funds for gas * price + value") }),
+      });
+    mocks.publicClient.getCode.mockResolvedValue("0x");
+    mocks.publicClient.readContract.mockResolvedValue(derivePasskeySignerAddress(celoKey));
+    mocks.walletClient.writeContract.mockRejectedValue(noFunds());
+    await expect(deployPasskeySigner(celoKey)).rejects.toMatchObject({ code: "relayer_no_gas" });
+    mocks.walletClient.writeContract.mockRejectedValue(new Error("socket hang up"));
+    await expect(deployPasskeySigner(celoKey)).rejects.toMatchObject({ code: "relayer_failed" });
+    mocks.publicClient.readContract.mockResolvedValue(ADDRESS);
+    mocks.walletClient.writeContract.mockRejectedValue(noFunds());
+    await expect(deployPasskeySigner(KEY)).rejects.toMatchObject({ code: "relayer_failed" });
   });
 
   it("sends nothing when the expected code is already there", async () => {

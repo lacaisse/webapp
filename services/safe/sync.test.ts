@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // with the real proposals.ts for execution / bookkeeping. Chain reads, the
 // Safe Tx Service and signature recovery are faked.
 vi.mock("server-only", () => ({}));
+// No Celo activation holds a key here (key-hold.ts has its own tests).
+vi.mock("@/services/safe/key-hold", () => ({ serverKeyHeldForCelo: async () => false }));
 vi.mock("@/services/db/prisma", async () => ({
   prisma: (await import("./test-fake-prisma")).fake.prisma,
 }));
@@ -66,6 +68,7 @@ import { sealWith, type SealedSafe } from "./address-seal-core";
 import { contractSignature, encodeWebAuthnSignature } from "./passkey-signature";
 import { safeAddressFor, sortSafeOwners } from "./safe-address";
 import { fake, resetFake } from "./test-fake-prisma";
+import { getPairs } from "./paired";
 import { syncSafe } from "./sync";
 
 const db = fake.db;
@@ -602,6 +605,99 @@ describe("sync and the check against the proposal (plan lc2)", () => {
   });
 });
 
+describe("sync and paired changes (lc3)", () => {
+  const CELO_ID = "safe-celo";
+  const D = getAddress("0xdddddddddddddddddddddddddddddddddddddddd");
+
+  // A pair: an owner change on the Gnosis Safe (SAFE_ID) and on its Celo Safe.
+  function pair() {
+    db.fundSafe.push({
+      id: CELO_ID, fundId: FUND_ID, name: "Treasury", chainId: 42220, saltNonce: "1", address: SAFE, threshold: 2,
+      status: "ACTIVE", primarySafeId: SAFE_ID, archivedAt: null, lastSyncedAt: null, errorMessage: null,
+    });
+    db.fundSafeOwner.push(
+      { id: "c-a", safeId: CELO_ID, address: A, kind: "MEMBER", signerId: "signer-a", label: null, removedAt: null },
+      { id: "c-x", safeId: CELO_ID, address: X, kind: "EXTERNAL", signerId: null, label: "Bank", removedAt: null },
+    );
+    const summary = { kind: "CHANGE_THRESHOLD", threshold: 1, previousThreshold: 2 };
+    const g = addTx({ kind: "CHANGE_THRESHOLD", summary, pairId: "pair-1" });
+    const c = addTx({ safeId: CELO_ID, kind: "CHANGE_THRESHOLD", summary, pairId: "pair-1" });
+    return { g, c };
+  }
+
+  it("one side superseded outside La Caisse: the other side is untouched and the pair shows both", async () => {
+    const { g, c } = pair();
+    chain([A, X], 2, 1); // Gnosis's nonce consumed by a transaction La Caisse never saw
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(g.status).toBe("SUPERSEDED");
+    expect(c.status).toBe("PENDING");
+    const sides = (await getPairs(FUND_ID, ["pair-1"])).get("pair-1")!;
+    expect(sides.map((s) => [s.safeId, s.status])).toEqual([
+      [SAFE_ID, "SUPERSEDED"],
+      [CELO_ID, "PENDING"],
+    ]);
+  });
+
+  it("one side executed outside La Caisse, or reverted: recorded on that side only", async () => {
+    const { g, c } = pair();
+    chain([A, X], 1, 1);
+    relayer.findSafeExecution.mockResolvedValue({ success: true, txHash: EXT_HASH });
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(g).toMatchObject({ status: "EXECUTED", executedBy: "external" });
+    expect(c.status).toBe("PENDING");
+    expect((await getPairs(FUND_ID, ["pair-1"])).get("pair-1")!.map((s) => s.status)).toEqual(["EXECUTED", "PENDING"]);
+
+    // The Celo side reverts on chain: FAILED there, Gnosis stays executed.
+    chain([A, X], 2, 1);
+    relayer.findSafeExecution.mockResolvedValue({ success: false, txHash: EXT_HASH });
+    await syncSafe({ fundId: FUND_ID, safeId: CELO_ID, force: true });
+    expect(c.status).toBe("FAILED");
+    expect(g.status).toBe("EXECUTED");
+    expect((await getPairs(FUND_ID, ["pair-1"])).get("pair-1")!.map((s) => s.status)).toEqual(["EXECUTED", "FAILED"]);
+  });
+
+  it("a match run on Celo outside La Caisse: the added wallet takes the Gnosis row's label and holder", async () => {
+    pair();
+    db.fundSafeTransaction.length = 0;
+    db.fundSafeOwner.push({
+      id: "o-d", safeId: SAFE_ID, address: D, kind: "EXTERNAL", signerId: null, label: "Dana (Gnosis)", holderUserId: null,
+      holderName: "Dana", removedAt: null,
+    });
+    const m = addTx({
+      safeId: CELO_ID,
+      kind: "MATCH_OWNERS",
+      summary: { kind: "MATCH_OWNERS", added: [{ address: D, label: "Dana's wallet" }], removed: [], threshold: 2, purpose: "match" },
+    });
+    chain([D, A, X], 2, 1);
+    relayer.findSafeExecution.mockResolvedValue({ success: true, txHash: EXT_HASH });
+    await syncSafe({ fundId: FUND_ID, safeId: CELO_ID, force: true });
+    expect(m.status).toBe("EXECUTED");
+    const row = db.fundSafeOwner.find((o) => o.safeId === CELO_ID && o.address === D);
+    // The owner list is refreshed before the execution is recorded: the Gnosis row names it.
+    expect(row).toMatchObject({ kind: "EXTERNAL", label: "Dana (Gnosis)", holderName: "Dana", removedAt: null });
+  });
+
+  it("an executed match labels the wallet it added when the Gnosis row has no label", async () => {
+    pair();
+    db.fundSafeTransaction.length = 0;
+    db.fundSafeOwner.push({
+      id: "o-d", safeId: SAFE_ID, address: D, kind: "EXTERNAL", signerId: null, label: null, holderUserId: null,
+      holderName: "Dana", removedAt: null,
+    });
+    addTx({
+      safeId: CELO_ID,
+      kind: "MATCH_OWNERS",
+      status: "EXECUTED",
+      executedAt: new Date(),
+      summary: { kind: "MATCH_OWNERS", added: [{ address: D, label: "Dana's wallet" }], removed: [], threshold: 2, purpose: "match" },
+    });
+    chain([D, A, X], 2, 1);
+    await syncSafe({ fundId: FUND_ID, safeId: CELO_ID, force: true });
+    const row = db.fundSafeOwner.find((o) => o.safeId === CELO_ID && o.address === D);
+    expect(row).toMatchObject({ kind: "EXTERNAL", label: "Dana's wallet", holderName: "Dana", removedAt: null });
+  });
+});
+
 describe("sync checks the Safe's address against its seal (R2-1)", () => {
   const SALT = "77";
   const KEY = "ab".repeat(32);
@@ -655,6 +751,22 @@ describe("sync checks the Safe's address against its seal (R2-1)", () => {
       `${SAFE_ID}.address-unconfirmed.${created.toLowerCase()}`,
       `${SAFE_ID}.address-unconfirmed.0x00000000000000000000000000000000000abcde`,
     ]);
+  });
+
+  it("a Celo row (lc3) is checked the same way, under its own chain id: Gnosis's seal there differs", async () => {
+    asCreated();
+    safeRow().addressSeal = seal();
+    const celo = {
+      ...safeRow(), id: "safe-celo", chainId: 42220, primarySafeId: SAFE_ID, status: "ACTIVE",
+      lastSyncedAt: null, setupOwners: [], setupThreshold: null, addressSeal: null as string | null,
+    };
+    db.fundSafe.push(celo);
+    await syncSafe({ fundId: FUND_ID, safeId: "safe-celo", force: true });
+    expect(addressMails()).toMatchObject([{ safeId: "safe-celo", topic: "address_unconfirmed" }]);
+    alerts.notifySafe.mockClear();
+    celo.addressSeal = safeRow().addressSeal as string;
+    await syncSafe({ fundId: FUND_ID, safeId: "safe-celo", force: true });
+    expect(addressMails()).toMatchObject([{ safeId: "safe-celo", warning: expect.stringContaining("address") }]);
   });
 
   it("a wrong seal is reported like an address that differs", async () => {
@@ -772,6 +884,45 @@ describe("sync and the origin of imported passkey confirmations", () => {
     const rows = await importOne(X, "0xabcdef");
     expect(rows).toHaveLength(1);
     expect(relayer.verifyContractSignature).toHaveBeenCalledWith({ chainId: 100, owner: X, hash: EXT_HASH, signature: "0xabcdef" });
+  });
+
+  describe("a Celo row (lc3)", () => {
+    // The same account on Celo: its own row, chain 42220, the Gnosis Safe's
+    // address and owners; the fund, so the expected origin, is the same.
+    function asCelo(status: "ACTIVE" | "ACTIVATING") {
+      const row = db.fundSafe.find((r) => r.id === SAFE_ID)!;
+      Object.assign(row, { chainId: 42220, primarySafeId: "g-primary", status });
+    }
+
+    it("ACTIVE, host off: imports one made on the fund's own origin, skips the signing host's, checks on Celo", async () => {
+      asCelo("ACTIVE");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(await importOne(PK, webauthnPart("https://acme.lacaisse.eu"))).toHaveLength(1);
+      expect(relayer.verifyContractSignature).toHaveBeenCalledWith(expect.objectContaining({ chainId: 42220, owner: PK }));
+      expect(relayer.readSafeState).toHaveBeenCalledWith(expect.objectContaining({ chainId: 42220 }));
+      resetTxs();
+      expect(await importOne(PK, webauthnPart("https://sign.lacaisse.eu"))).toHaveLength(0);
+    });
+
+    it("ACTIVE, host on: only the signing host's origin", async () => {
+      asCelo("ACTIVE");
+      vi.stubEnv("SIGNING_HOST", "sign.lacaisse.eu");
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(await importOne(PK, webauthnPart("https://acme.lacaisse.eu"))).toHaveLength(0);
+      resetTxs();
+      expect(await importOne(PK, webauthnPart("https://sign.lacaisse.eu"))).toHaveLength(1);
+    });
+
+    it("ACTIVATING: sync does not run at all, so nothing is imported (approvals come only from the app)", async () => {
+      asCelo("ACTIVATING");
+      for (const host of ["", "sign.lacaisse.eu"]) {
+        vi.stubEnv("SIGNING_HOST", host);
+        resetTxs();
+        expect(await importOne(PK, webauthnPart("https://sign.lacaisse.eu"))).toHaveLength(0);
+      }
+      expect(relayer.readSafeState).not.toHaveBeenCalled();
+      expect(txService.listPendingTransactions).not.toHaveBeenCalled();
+    });
   });
 
   function resetTxs() {

@@ -411,6 +411,8 @@
         "addressDiffersTitle": "Esta dirección no corresponde a lo que La Caisse registró",
         "addressDiffersBody": "La dirección guardada para este Safe no corresponde a lo que La Caisse registró al crearlo o al confirmar su dirección. No deposites en ella. Proponer, firmar y ejecutar están bloqueados. Revisa el Safe en Safe'{Wallet}' y contacta con el equipo de La Caisse.",
         "addressUnproven": "La Caisse aún no ha confirmado esta dirección. No deposite nada hasta que un propietario la haya comparado con la dirección anotada al crear el Safe, o con la que otro propietario lee en su propio Safe'{Wallet}', abierto directamente y no desde el enlace de esta página.",
+        "addressConfirmGnosisFirst": "Confirme primero la dirección de esta cuenta en Gnosis; esta podrá confirmarse después.",
+        "addressOpenGnosis": "Abrir la cuenta en Gnosis",
         "addressUnprovenTitle": "Confirma la dirección de este Safe",
         "confirmAddress": {
           "open": "He comparado esta dirección",
@@ -567,6 +569,7 @@
           "REMOVE_OWNER": "Quitar firmante",
           "SWAP_OWNER": "Sustituir firmante",
           "CHANGE_THRESHOLD": "Cambiar umbral",
+          "MATCH_OWNERS": "Igualar firmantes",
           "REJECTION": "Rechazo",
           "CONVERSION": "Conversión",
           "UNKNOWN": "Transacción"
@@ -659,7 +662,7 @@
       },
       "relayer": {
         "lowGas": "Al relayer le queda poco gas",
-        "lowGasBody": "Al relayer de La Caisse le quedan {balance} xDAI para pagar las ejecuciones. Recárgalo pronto:",
+        "lowGasBody": "Al relayer de La Caisse le quedan {balance} {symbol} para pagar las ejecuciones. Recárgalo pronto:",
         "status": "Saldo del relayer: {balance} xDAI. Envía xDAI a esta dirección para pagar los despliegues y ejecuciones:"
       },
       "conversion": {
@@ -759,6 +762,138 @@
           }
         }
       },
+      "celo": {
+        "switch": {
+          "gnosis": "Gnosis",
+          "celo": "Celo"
+        },
+        "panel": {
+          "manageOnGnosis": "Renombrar o archivar en Gnosis",
+          "title": "Activar esta cuenta en Celo",
+          "intro": "Al activar esta cuenta, también podrás guardar y enviar dinero con ella en la red Celo.",
+          "sameAddress": "La cuenta tiene la misma dirección en Celo que en Gnosis.",
+          "doNotSendYet": "No envíes todavía dinero a esta dirección en Celo. Mientras la cuenta no esté activa allí, ese dinero quedaría bajo el control de los firmantes originales, incluidos los que se hayan quitado después.",
+          "foundersTitle": "Firmantes originales",
+          "foundersNeeded": "Aprobaciones necesarias: {count} de los {total} firmantes originales.",
+          "todayTitle": "Firmantes actuales",
+          "todayThreshold": "Una vez activa, cada transacción necesitará la aprobación de {threshold} de {total} firmantes.",
+          "unchanged": "Los firmantes no han cambiado desde que se creó la cuenta, así que no hacen falta más aprobaciones: puedes activarla con un solo clic."
+        },
+        "listTaken": "Dirección ya usada en Celo",
+        "phase": {
+          "ready": {
+            "title": "Todavía no está activa en Celo",
+            "body": "Inicia la activación cuando quieras."
+          },
+          "collecting": {
+            "title": "Esperando aprobaciones",
+            "body": "La cuenta se activa en cuanto hayan aprobado suficientes firmantes originales. Las aprobaciones se guardan: puedes salir de esta página y volver más tarde."
+          },
+          "stale": {
+            "title": "Los firmantes han cambiado en Gnosis",
+            "body": "Las aprobaciones recogidas corresponden a la lista anterior de firmantes, así que no se ha enviado nada. Empieza de nuevo para recoger nuevas aprobaciones."
+          },
+          "blocked": {
+            "title": "Ahora no se puede activar esta cuenta en Celo",
+            "body": "No se ha creado nada en Celo y no se ha movido dinero."
+          },
+          "deploying": {
+            "title": "Activando en Celo…",
+            "body": "La cuenta se está creando en Celo. Puede tardar unos minutos. Puedes salir de esta página."
+          },
+          "failed": {
+            "title": "La activación no se ha completado",
+            "body": "No se pudo crear la cuenta en Celo. Las aprobaciones ya dadas se conservan. Inténtalo de nuevo; si sigue fallando, contacta con soporte."
+          },
+          "noGas": {
+            "title": "No hay suficiente CELO para la comisión de red",
+            "body": "El relayer de La Caisse, la wallet que paga las comisiones de red, no tiene suficiente CELO. Las aprobaciones se conservan. Envía CELO a la dirección del relayer que aparece en la página Cuentas, o contacta con soporte, y vuelve a intentarlo."
+          },
+          "active": {
+            "title": "Activa en Celo",
+            "body": "Esta cuenta ya funciona en Celo, en la misma dirección."
+          }
+        },
+        "founder": {
+          "approved": "Ha aprobado",
+          "ready": "Puede aprobar",
+          "check": "Passkey reemplazada; la antigua quizá aún funcione",
+          "lost": "La passkey antigua ya no está disponible",
+          "leftTeam": "Ya no es administrador: no puede aprobar",
+          "keyDeleted": "Clave antigua del servidor eliminada: no puede aprobar",
+          "external": "Wallet externa: no puede aprobar aquí"
+        },
+        "block": {
+          "founders": "Muy pocos firmantes originales pueden aprobar. No se ha creado nada y no se ha movido dinero. Si no pueden aprobar suficientes de ellos, esta misma dirección no puede usarse en Celo. Puede ayudar: volver a añadir al equipo a un administrador que se fue, o buscar una passkey antigua en el dispositivo anterior.",
+          "foundingUnknown": "La Caisse no ha podido determinar quiénes eran los firmantes originales de esta cuenta, así que no puede activarla en Celo. No se ha creado nada y no se ha movido dinero. Contacta con soporte.",
+          "ownersMissing": "Algunos de los firmantes actuales no existen en Celo. Sin ellos no habría firmantes suficientes para aprobar nada y la cuenta quedaría bloqueada. Cambia los firmantes en Gnosis y vuelve a intentarlo. No se ha creado nada y no se ha movido dinero.",
+          "config": "Esta cuenta tiene una configuración no estándar en Gnosis, así que no se puede activar en Celo. No se ha creado nada y no se ha movido dinero. Contacta con soporte.",
+          "ownerChangeOpen": "Todavía hay un cambio de firmantes abierto en Gnosis. Termínalo o retíralo y después activa la cuenta en Celo.",
+          "limit": "Se ha alcanzado el límite de cuentas en Celo o de intentos de activación. Contacta con soporte.",
+          "taken": "Alguien con las claves de los firmantes originales ya ha usado esta dirección en Celo, así que La Caisse no puede responder por ella. No envíes dinero allí. La cuenta en Gnosis no se ve afectada. Contacta con soporte.",
+          "unconfirmed": "Primero hay que confirmar la dirección de esta cuenta en Gnosis. Un propietario de la cuenta o del fondo la confirma una vez, en la página de Gnosis; después la activación en Celo puede seguir. No se ha movido dinero.",
+          "addressDiffers": "La dirección de esta cuenta en Gnosis no corresponde a lo que La Caisse registró para ella, así que no se puede activar en Celo. No se ha creado nada y no se ha movido dinero. No envíes dinero a esta dirección y contacta con el equipo de La Caisse."
+        },
+        "missingOnCelo": "Este firmante no existe en Celo y no podrá aprobar allí.",
+        "action": {
+          "confirmOnGnosis": "Confirmar la dirección en Gnosis",
+          "activate": "Activar en Celo",
+          "start": "Iniciar la activación",
+          "approve": "Aprobar",
+          "tryOldPasskey": "Probar mi passkey antigua",
+          "lostPasskey": "Ya no tengo esta passkey",
+          "foundPasskey": "Sí tengo esta passkey",
+          "retry": "Reintentar",
+          "cancel": "Cancelar la activación",
+          "cancelConfirm": "¿Cancelar esta activación? Las aprobaciones recogidas se eliminan y habría que volver a darlas. La cuenta sigue funcionando en Gnosis como antes.",
+          "startAgainConfirm": "¿Empezar de nuevo? Las aprobaciones recibidas son para la lista de firmantes anterior y se eliminarán. Los firmantes originales tendrán que aprobar de nuevo.",
+          "openOnCelo": "Abrir en Celo",
+          "startAgain": "Empezar de nuevo"
+        },
+        "pair": {
+          "badge": "Gnosis + Celo",
+          "approveOn": "Aprobar en {chain}",
+          "approvedOn": "Aprobado en {chain}",
+          "doneOn": "Hecho en {chain}",
+          "waitingOn": "Pendiente en {chain}",
+          "step": "Este cambio se aplica a Gnosis y a Celo. Apruébalo una vez para cada red. Puedes parar después de la primera y aprobar la otra más tarde.",
+          "withdrawBoth": "El cambio se retira en Gnosis y en Celo, allí donde siga abierto. Las aprobaciones ya dadas allí se pierden. En esas redes los firmantes no cambian.",
+          "withdrawOneWarning": "Este cambio ya se ha hecho en una red y allí no se puede deshacer. Si lo detienes en la otra, Gnosis y Celo tendrán firmantes distintos.",
+          "rejectBoth": "Se propone un rechazo en Gnosis y en Celo, allí donde el cambio siga abierto. En cada red debe aprobarse como cualquier transacción; una vez aprobado, el cambio ya no podrá hacerse allí.",
+          "doneWaiting": "Hecho en {done}, pendiente en {waiting}",
+          "withdrawnOn": "Retirado en {chain}",
+          "notDoneOn": "No se ha hecho en {chain}: {error}"
+        },
+        "drift": {
+          "title": "Los firmantes no coinciden en Gnosis y Celo",
+          "body": "Los firmantes, o el número de aprobaciones necesarias, no son iguales en las dos redes. Iguala Celo con Gnosis antes de volver a cambiar de firmantes.",
+          "waiting": "Hay un cambio de firmantes todavía abierto. Cuando esté hecho en las dos redes, comprueba aquí que los firmantes son los mismos.",
+          "match": "Igualar Celo con Gnosis",
+          "matchConfirm": "Se propondrá dar a Celo los mismos firmantes y el mismo número de aprobaciones que en Gnosis. Deben aprobarlo los firmantes actuales de Celo. Una vez hecho, quien no esté en la lista de Gnosis ya no podrá aprobar en Celo. Gnosis y el dinero de la cuenta no se ven afectados.",
+          "gnosisOnlyOpen": "Sigue abierto un cambio de firmantes solo en Gnosis. Cuando esté hecho (o retirado), iguala aquí Celo con Gnosis."
+        },
+        "tx": {
+          "matchOwners": "Actualizar los firmantes de Celo como en Gnosis",
+          "added": "Añadidos: {names}",
+          "removed": "Quitados: {names}"
+        },
+        "gnosisOnly": {
+          "badge": "Solo Gnosis",
+          "title": "Este cambio no puede ir ahora a Gnosis y Celo a la vez",
+          "reason": {
+            "chains_differ": "Los firmantes no son los mismos en Gnosis y en Celo.",
+            "celo_unreadable": "Ahora no se puede leer Celo.",
+            "celo_signer": "Ahora no se puede preparar en Celo la clave del nuevo firmante (puede que la cuenta que paga las comisiones no tenga CELO)."
+          },
+          "help": {
+            "chains_differ": "Lo mejor: cierra esto. Si un cambio de firmantes sigue pendiente en una red, termínalo primero; si no, usa «Igualar Celo con Gnosis» en esta página. Cuando los firmantes sean los mismos, el cambio irá a las dos redes.",
+            "celo_unreadable": "Lo mejor: vuelve a intentarlo en unos minutos: el cambio irá entonces a las dos redes.",
+            "celo_signer": "Lo mejor: vuelve a intentarlo más tarde: el cambio irá entonces a las dos redes."
+          },
+          "consequence": "Si cambias solo en Gnosis, Celo conserva sus firmantes actuales: quien se retire puede seguir aprobando en Celo hasta que Celo se iguale con Gnosis. Iguala después Celo con Gnosis.",
+          "action": "Cambiar solo en Gnosis"
+        }
+      },
       "errors": {
         "config": "El token del fondo aún no está configurado. Conecta primero Citizen Pay.",
         "unsupported_chain": "Esta red no es compatible con los Safes.",
@@ -774,6 +909,20 @@
         "not_found": "Safe o transacción no encontrados.",
         "invalid_state": "Esta acción no es posible en el estado actual.",
         "operation_refused": "Esta transacción ejecutaría el código de otro contrato como el Safe (delegatecall). Solo se permiten lotes a través de MultiSendCallOnly.",
+        "celo_off": "Celo está desactivado para este fondo (Ajustes → Token).",
+        "celo_limit": "Se ha alcanzado el límite de cuentas en Celo o de intentos de activación. Contacta con soporte.",
+        "chains_differ": "Los firmantes no son los mismos en Gnosis y en Celo. Primero iguala Celo con Gnosis.",
+        "change_one_chain": "Este cambio se propuso solo para Gnosis, antes de que la cuenta estuviera activa en Celo. Retíralo o recházalo y vuelve a proponerlo: entonces irá a las dos redes.",
+        "pair_impossible": "Este cambio no se puede hacer ahora en Gnosis y Celo a la vez.",
+        "pair_possible": "El cambio ya se puede hacer en Gnosis y Celo a la vez. Vuelve a proponerlo: irá a las dos redes.",
+        "withdraw_signed": "Alguien más, aparte de quien la propuso, ya la ha firmado: ahora solo quien la propuso puede retirarla. Propón un rechazo en su lugar.",
+        "match_stale": "Los firmantes cambiaron desde que se propuso esta igualación. Retírala e iguala Celo con Gnosis de nuevo.",
+        "owner_change_open": "Todavía hay un cambio de firmantes abierto en Gnosis. Primero termínalo o retíralo.",
+        "founding_unknown": "No se han encontrado los firmantes originales de esta cuenta, así que no se puede activar en Celo. Contacta con soporte.",
+        "founders_unavailable": "Muy pocos firmantes originales pueden aprobar. No se ha creado nada en Celo y no se ha movido dinero.",
+        "activation_stale": "Los firmantes han cambiado en Gnosis entretanto, así que no se ha enviado nada. Empieza de nuevo la activación.",
+        "relayer_no_gas": "El relayer de La Caisse no tiene suficiente CELO para pagar la comisión de red. Envía CELO a su dirección (visible en Cuentas) y vuelve a intentarlo.",
+        "celo_address_taken": "Alguien con las claves de los firmantes originales ya ha usado esta dirección en Celo. No envíes dinero allí; la cuenta en Gnosis no se ve afectada. Contacta con soporte.",
         "unknown": "Algo salió mal. Inténtalo de nuevo.",
         "tokenNotEnabled": "Este token no está activado para este fondo (Ajustes → Token).",
         "nameRequired": "Introduce un nombre.",
@@ -812,6 +961,7 @@
         "holderNameTooLong": "El nombre es demasiado largo (máx. 80 caracteres).",
         "acknowledgeRequired": "Confirma que has comprobado la dirección con quien la tiene.",
         "address_mismatch": "La dirección de este Safe no corresponde a lo que La Caisse registró. No se puede proponer, firmar ni ejecutar nada en él.",
+        "address_unconfirmed": "Primero hay que confirmar la dirección de la cuenta en Gnosis. Abre la cuenta en Gnosis, confirma su dirección y vuelve aquí.",
         "owner_key_changed": "La clave de firma de un miembro del equipo cambió desde que la revisaste. Revisa de nuevo los propietarios.",
         "config_drift": "La configuración de este Safe no es la esperada. No se puede confirmar su dirección."
       },
@@ -1001,7 +1151,9 @@
           "finalThreshold": "Tu firma es definitiva y no se puede retirar. La transacción se ejecuta en cuanto {threshold, plural, one {se reúna # firma} other {se reúnan # firmas}}.",
           "cancel": "Cancelar",
           "close": "Cerrar",
-          "sign": "Firmar con passkey"
+          "sign": "Firmar con passkey",
+          "gnosisOnlyTitle": "Solo Gnosis",
+          "gnosisOnlyBody": "Este cambio se hace solo en Gnosis. Celo conserva sus firmantes actuales hasta que se iguale con Gnosis: quien se retire aquí puede seguir aprobando en Celo hasta entonces."
         },
         "page": {
           "title": "Antes de depositar",
@@ -2774,7 +2926,7 @@
           "empty": "Todavía no hay tokens personalizados.",
           "decimals": "{decimals} decimales",
           "errors": {
-            "notErc20": "Esta dirección no es un token ERC-20 en la cadena del fondo.",
+            "notErc20": "Esta dirección no es un token ERC-20 en esta red.",
             "alreadyShown": "Este token ya se ofrece arriba (token del fondo, xDAI o EURe).",
             "duplicate": "Este token ya está en la lista.",
             "addressInvalid": "Introduce una dirección de contrato válida (0x seguido de 40 caracteres hexadecimales).",
@@ -2786,6 +2938,20 @@
             "tooManyDecimals": "Este token usa más de {max} decimales. La Caisse no puede comprobar sus importes, así que no se puede añadir."
           }
         }
+      },
+      "celo": {
+        "title": "Celo",
+        "body": "Usa las cuentas de este fondo también en la red Celo, en la misma dirección que en Gnosis. Cada cuenta se activa por separado, desde su página.",
+        "enable": "Activar Celo",
+        "disable": "Desactivar Celo",
+        "disableTitle": "¿Desactivar Celo?",
+        "disableBody": "No se podrán activar más cuentas en Celo y las activaciones en espera se cancelan: sus aprobaciones se pierden. Las claves antiguas del servidor que se guardaban para ellas se eliminan definitivamente, así que quizá algunas de esas cuentas ya no puedan activarse nunca. Las cuentas ya activas en Celo siguen funcionando, incluidos los cambios de firmantes.",
+        "activeCount": "{count, plural, =0 {Ninguna cuenta está activa en Celo.} one {# cuenta está activa en Celo.} other {# cuentas están activas en Celo.}}",
+        "tokensTitle": "Tokens en Celo",
+        "tokensEmpty": "Todavía no se han añadido tokens para Celo. CELO siempre se muestra.",
+        "addToken": "Añadir token",
+        "nativeRefused": "CELO ya se muestra; no hace falta añadirlo.",
+        "saved": "Guardado"
       },
       "onboarding": {
         "title": "Incorporación",
@@ -5419,7 +5585,21 @@
       },
       "compareOwner": "Compare esta dirección con la persona que tiene la clave, por teléfono o en persona, antes de firmar.",
       "memberLabel": "Miembro del equipo: {email}",
-      "memberLabelReplaced": "Miembro del equipo: {email} (clave sustituida)"
+      "memberLabelReplaced": "Miembro del equipo: {email} (clave sustituida)",
+      "next": {
+        "celo": "Firmar también en Celo",
+        "gnosis": "Firmar también en Gnosis",
+        "body": "Este cambio se hace en Gnosis y Celo a la vez. La otra red también necesita tu firma."
+      },
+      "notSent": {
+        "title": "Firmada, aún no enviada",
+        "body": "Tu firma está guardada. El envío de la transacción a la red ha fallado.",
+        "noGas": "La cuenta que paga las comisiones de la red se ha quedado sin fondos.",
+        "retry": "Tu fondo puede enviarla de nuevo desde su página en {domain}.",
+        "activationTitle": "Aprobado, cuenta aún no creada",
+        "activationBody": "Tu aprobación está guardada y han aprobado suficientes firmantes. La creación de la cuenta en Celo ha fallado.",
+        "activationRetry": "Abre la página del fondo en {domain} y elige Reintentar."
+      }
     },
     "key": {
       "titleRegister": "Crear su clave de firma",

@@ -25,6 +25,8 @@ vi.mock("@/services/safe/alerts", () => ({ notifySafe: vi.fn() }));
 
 const proposals = vi.hoisted(() => ({
   signTransactionWithPasskey: vi.fn(async () => ({ executed: false, txHash: null, ownerAddress: "0x" })),
+  requireMatchCurrent: vi.fn(async () => {}),
+  requireNotLoneOwnerChange: vi.fn(async () => {}),
 }));
 vi.mock("@/services/safe/proposals", () => proposals);
 
@@ -201,6 +203,22 @@ describe("prepareSigning", () => {
     });
   });
 
+  it("refuses a stale match or a lone signer change up front: no key handle, so no challenge", async () => {
+    const { SafeError } = await import("@/services/safe/types");
+    proposals.requireMatchCurrent.mockRejectedValueOnce(new SafeError("match_stale", "Gnosis's signers changed since"));
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("match_stale");
+    proposals.requireNotLoneOwnerChange.mockRejectedValueOnce(new SafeError("change_one_chain", "one chain only"));
+    expect(await refusal(prepareSigning({ userId: "user1", transactionId: "tx1", expectedOrigin: ORIGIN }))).toBe("change_one_chain");
+    // Both get the loaded row (kind, summary, pairId, the Safe with primarySafeId).
+    expect(proposals.requireMatchCurrent).toHaveBeenCalledWith("fund1", expect.objectContaining({ id: "tx1" }));
+    expect(proposals.requireNotLoneOwnerChange).toHaveBeenCalledWith("fund1", expect.objectContaining({ id: "tx1" }));
+    // The submit path refuses the same way before any assertion is verified.
+    proposals.requireMatchCurrent.mockRejectedValueOnce(new SafeError("match_stale", "x"));
+    expect(await refusal(submitSignature({ userId: "user1", transactionId: "tx1", expectedOrigin: "https://acme.lacaisse.eu", response: assertion(key) }))).toBe("match_stale");
+    expect(proposals.signTransactionWithPasskey).not.toHaveBeenCalled();
+    expect(db.prisma.fundPasskeySigner.updateMany).not.toHaveBeenCalled();
+  });
+
   it("refuses a settled transaction", async () => {
     for (const status of ["EXECUTED", "EXECUTING", "FAILED"]) {
       db.prisma.fundSafeTransaction.findUnique.mockResolvedValue(txRow({ status }));
@@ -277,7 +295,7 @@ describe("submitSignature", () => {
 
   it("stores a valid signature for the transaction's own fund", async () => {
     const res = await submitSignature({ ...base, response: assertion(key) });
-    expect(res).toEqual({ executed: false, txHash: null, backUrl: "http://acme.lacaisse.eu:3000/accounts/safes/safe1" });
+    expect(res).toEqual({ executed: false, txHash: null, backUrl: "http://acme.lacaisse.eu:3000/accounts/safes/safe1", next: null, notSent: null });
     expect(proposals.signTransactionWithPasskey).toHaveBeenCalledTimes(1);
     const call = proposals.signTransactionWithPasskey.mock.calls[0] as unknown as [
       { fundId: string; transactionId: string; userId: string; dynamicPart: Hex },

@@ -26,7 +26,8 @@ function matchValue(v: unknown, cond: unknown): boolean {
       const b = c.gte instanceof Date ? c.gte.getTime() : (c.gte as number);
       return a >= b;
     }
-    if ("not" in c) return v !== c.not;
+    // `{ not: null }`: a row created without the column has none either.
+    if ("not" in c) return c.not === null ? v !== null && v !== undefined : v !== c.not;
     if ("lt" in c) {
       if (v === null || v === undefined) return false;
       const a = v instanceof Date ? v.getTime() : (v as number);
@@ -149,9 +150,11 @@ export function createFakePrisma() {
       return [];
     },
     fundSafe: {
-      findFirst: async (a: { where: Where; include?: Row }) => {
+      // `select: { owners }` attaches the owners like `include` does.
+      findFirst: async (a: { where: Where; include?: Row; select?: Row }) => {
         const r = db.fundSafe.find((s) => matches(s, a.where));
-        return r ? withSafeInclude(r, a.include) : null;
+        const include = a.include ?? (a.select?.owners ? { owners: a.select.owners } : undefined);
+        return r ? withSafeInclude(r, include) : null;
       },
       findMany: async (a: { where?: Where }) => db.fundSafe.filter((s) => matches(s, a.where)),
       count: async (a: { where?: Where }) => db.fundSafe.filter((s) => matches(s, a.where)).length,
@@ -191,6 +194,16 @@ export function createFakePrisma() {
         const rows = db.fundSafe.filter((s) => matches(s, a.where));
         rows.forEach((r) => Object.assign(r, a.data, { updatedAt: new Date() }));
         return { count: rows.length };
+      },
+      // Owners, transactions and their signatures cascade (schema: onDelete Cascade).
+      deleteMany: async (a: { where: Where }) => {
+        const gone = new Set(db.fundSafe.filter((s) => matches(s, a.where)).map((s) => s.id));
+        const txs = new Set(db.fundSafeTransaction.filter((t) => gone.has(t.safeId)).map((t) => t.id));
+        db.fundSafe = db.fundSafe.filter((s) => !gone.has(s.id));
+        db.fundSafeOwner = db.fundSafeOwner.filter((o) => !gone.has(o.safeId));
+        db.fundSafeTransaction = db.fundSafeTransaction.filter((t) => !txs.has(t.id));
+        db.fundSafeSignature = db.fundSafeSignature.filter((x) => !txs.has(x.transactionId));
+        return { count: gone.size };
       },
     },
     fundSafeOwner: {
@@ -440,7 +453,23 @@ export function createFakePrisma() {
     },
   };
 
-  return { prisma, db };
+  // Interactive transaction: the callback gets this same client; a throw
+  // restores every table as it was (all or nothing, like Postgres).
+  const withTransaction = Object.assign(prisma, {
+    $transaction: async <R>(fn: (tx: typeof prisma) => Promise<R>): Promise<R> => {
+      const snapshot = Object.fromEntries(
+        Object.entries(db).map(([k, rows]) => [k, rows.map((r) => ({ ...r }))]),
+      ) as typeof db;
+      try {
+        return await fn(prisma);
+      } catch (e) {
+        for (const k of Object.keys(snapshot) as (keyof typeof db)[]) db[k] = snapshot[k];
+        throw e;
+      }
+    },
+  });
+
+  return { prisma: withTransaction, db };
 }
 
 // Module-level instance so a test's `vi.mock("@/services/db/prisma")`

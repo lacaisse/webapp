@@ -15,10 +15,12 @@ const custom = vi.hoisted(() => ({
 vi.mock("@/services/token/display-tokens", async () => {
   const { enabledExtraTokens } = await import("@/services/token/extra-tokens");
   return {
-    getDisplayTokens: vi.fn(async (fund: Parameters<typeof enabledExtraTokens>[0]) => [
-      ...enabledExtraTokens(fund),
-      ...custom.tokens,
-    ]),
+    getDisplayTokens: vi.fn(
+      async (fund: Parameters<typeof enabledExtraTokens>[0], chainId: number) => [
+        ...enabledExtraTokens({ ...fund, tokenChainId: chainId }),
+        ...(chainId === fund.tokenChainId ? custom.tokens : []),
+      ],
+    ),
   };
 });
 
@@ -26,6 +28,8 @@ import {
   listTransfersForAccount,
   type AlchemyTransfer,
 } from "@/services/alchemy/transfers";
+
+import { getDisplayTokens } from "@/services/token/display-tokens";
 
 import { loadSafeTransfers, type SafeTransfersFund } from "./transfers";
 
@@ -35,6 +39,7 @@ const SAFE = "0x1bfa424F82B7e6139b80D96D04C1eaD93Ac5B07d";
 const OTHER = "0x2222222222222222222222222222222222222222";
 const TOKEN = "0x5815E61eF72c9E6107b5c5A05FD121F334f7a7f1";
 const EURE = "0x420ca0f9b9b604ce0fd9c18ef134c705e5fa3430";
+const CELO = "0x471ece3750da237f93b8e339c536989b8978a438";
 
 const FUND: SafeTransfersFund = {
   tokenChainId: 100,
@@ -68,6 +73,60 @@ beforeEach(() => {
 });
 
 describe("loadSafeTransfers", () => {
+  it("reads the given chain instead of the fund's token chain", async () => {
+    list.mockResolvedValue({ transfers: [], nextPageKey: null });
+    await loadSafeTransfers("fund", FUND, SAFE, null, 42220);
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ chainId: 42220 }));
+    expect(getDisplayTokens).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "fund", tokenChainId: 100 }),
+      42220,
+    );
+  });
+
+  it("never asks for the fund token on Celo, and always asks for CELO", async () => {
+    list.mockResolvedValue({ transfers: [], nextPageKey: null });
+    await loadSafeTransfers(
+      "fund",
+      { ...FUND, showNativeBalance: false, showEureBalance: false },
+      SAFE,
+      null,
+      42220,
+    );
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chainId: 42220,
+        contractAddresses: [CELO],
+        includeNative: true,
+      }),
+    );
+  });
+
+  it("lists a CELO move once when it comes back as native and as the token contract", async () => {
+    const move = { hash: "0xaa", from: SAFE, to: OTHER, rawValue: "0xde0b6b3a7640000" }; // 1
+    list.mockResolvedValue({
+      transfers: [
+        tr({ ...move, uniqueId: "native", contractAddress: null, asset: "CELO" }),
+        tr({ ...move, uniqueId: "mirror", contractAddress: CELO, asset: "CELO", decimals: 18 }),
+        // A transfer() of CELO alone is a real move, and so is a second equal one.
+        tr({ ...move, uniqueId: "second", contractAddress: CELO }),
+        tr({ ...move, hash: "0xbb", uniqueId: "erc20-only", contractAddress: CELO }),
+      ],
+      nextPageKey: null,
+    });
+    const page = await loadSafeTransfers("fund", FUND, SAFE, null, 42220);
+    expect(page.transfers.map((t) => [t.uniqueId, t.value, t.symbol])).toEqual([
+      ["native", "1", "CELO"],
+      ["second", "1", "CELO"],
+      ["erc20-only", "1", "CELO"],
+    ]);
+  });
+
+  it("does not treat the CELO contract specially on Gnosis", async () => {
+    list.mockResolvedValue({ transfers: [], nextPageKey: null });
+    await loadSafeTransfers("fund", FUND, SAFE, null);
+    expect(list.mock.calls[0]![0].contractAddresses).not.toContain(CELO);
+  });
+
   it("asks for the fund token, EURe and xDAI when both toggles are on", async () => {
     list.mockResolvedValue({ transfers: [], nextPageKey: null });
     await loadSafeTransfers("fund", FUND, SAFE, "cur");

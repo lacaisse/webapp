@@ -8,12 +8,20 @@ import "server-only";
 // chain, refuses a drifted configuration and writes the seal
 // (address-seal.ts) over the row as it is: with the recorded setup when one
 // gives the address, else over address and ids alone.
+//
+// A Celo row (lc3, docs/safe-celo.md) has the same address as its Gnosis
+// Safe. It is confirmed the same way, on its own chain, but only once the
+// Gnosis row is proven, only at that same address, and only after the
+// activation's own "whose Safe is it" verdict (activation.ts,
+// requireCeloSafeOurs); otherwise address_unconfirmed sends the person to
+// the Gnosis page first.
 
 import { getAddress } from "viem";
 
 import { prisma } from "@/services/db/prisma";
 
-import { sealSafeAddress } from "./address-seal";
+import { requireCeloSafeOurs } from "./activation";
+import { safeAddressProof, sealSafeAddress } from "./address-seal";
 import { notifySafe } from "./alerts";
 import { requireSafeSteward } from "./proposals";
 import { describeSafeConfigDrift, readSafeConfig, readSafeState } from "./relayer";
@@ -35,6 +43,7 @@ async function loadUnsealed(a: Who) {
       setupOwners: true,
       setupThreshold: true,
       addressSeal: true,
+      primarySafeId: true,
     },
   });
   if (!safe) throw new SafeError("not_found", "Safe not found");
@@ -44,7 +53,34 @@ async function loadUnsealed(a: Who) {
   if (setupGivesAddress(safe) === "differs") {
     throw new SafeError("address_mismatch", "The Safe's address does not match its recorded setup");
   }
+  if (safe.primarySafeId) await requirePrimaryProven(a.fundId, safe.primarySafeId, safe.address);
   return safe;
+}
+
+/** A Celo row: its Gnosis Safe proven first, at the same address. */
+async function requirePrimaryProven(fundId: string, primarySafeId: string, address: string): Promise<void> {
+  const primary = await prisma.fundSafe.findFirst({
+    where: { id: primarySafeId, fundId, primarySafeId: null },
+    select: {
+      id: true,
+      fundId: true,
+      chainId: true,
+      address: true,
+      saltNonce: true,
+      setupOwners: true,
+      setupThreshold: true,
+      addressSeal: true,
+    },
+  });
+  if (!primary) throw new SafeError("not_found", "Safe not found");
+  const proof = safeAddressProof(primary);
+  if (proof === "differs") {
+    throw new SafeError("address_mismatch", "The Gnosis Safe's address does not match its seal or recorded setup");
+  }
+  if (proof !== "proven") throw new SafeError("address_unconfirmed", "Confirm the Gnosis Safe's address first");
+  if (primary.address.toLowerCase() !== address.toLowerCase()) {
+    throw new SafeError("address_mismatch", "The Celo Safe's address is not the Gnosis Safe's");
+  }
 }
 
 /** Address, owners and threshold read live from the chain, for the dialog. */
@@ -71,6 +107,9 @@ export async function confirmSafeAddress(a: Who & { address: string }): Promise<
   }
   const state = await readSafeState({ chainId: safe.chainId, safeAddress: address });
   if (!state.deployed) throw new SafeError("invalid_state", "No Safe at this address on chain");
+  // A Celo row: whose Safe it is, by the activation's own verdict (taken:
+  // celo_address_taken; cannot verify: relayer_failed), before any seal.
+  if (safe.primarySafeId) await requireCeloSafeOurs({ fundId: a.fundId, celoSafeId: safe.id });
   const config = await readSafeConfig({ chainId: safe.chainId, safeAddress: address });
   const drift = describeSafeConfigDrift(safe.chainId, config);
   if (drift) throw new SafeError("config_drift", drift);

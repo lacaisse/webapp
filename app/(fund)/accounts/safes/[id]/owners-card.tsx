@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import type { FundSafeOwnerKind } from "@/services/db/generated/enums";
 import type { SafeOwnerHolderView, SigningPasskeyHandle } from "@/services/safe/action-types";
+import type { PairImpossibleReason } from "@/services/safe/types";
 import { listSafeOwnerHoldersAction, proposeOwnerChangeAction } from "@/services/safe/admin-actions";
 import {
   checkOwnerChange,
@@ -65,6 +66,7 @@ import {
   newOwnerRule,
   type NewOwner,
 } from "./new-owner-fields";
+import { PairBlockedNotice } from "./pair-blocked";
 import { ProposalResult } from "./proposal-result";
 
 export type OwnerRow = {
@@ -288,7 +290,12 @@ export function OwnersCard({
 
 // One propose-owner-change round trip, shared by the three dialogs. A
 // passkey owner's proposal is followed by their signing ceremony.
-function useOwnerChange(safeId: string, hasPasskey: boolean, me: SigningPasskeyHandle | null) {
+function useOwnerChange(
+  safeId: string,
+  hasPasskey: boolean,
+  me: SigningPasskeyHandle | null,
+  onPaired: () => void, // the change is on two networks: close this dialog
+) {
   const tRoot = useTranslations();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -297,9 +304,17 @@ function useOwnerChange(safeId: string, hasPasskey: boolean, me: SigningPasskeyH
   const stepUp = useStepUp(hasPasskey);
   const { finish } = useProposeAndSign(safeId, me);
 
-  function submit(change: OwnerChangeInput) {
+  // The pair is impossible now: why, and the change that was refused (what
+  // "Change on Gnosis only" sends again, flagged).
+  const [pairBlocked, setPairBlocked] = useState<{ reason: PairImpossibleReason; change: OwnerChangeInput } | null>(
+    null,
+  );
+  const [notice, setNotice] = useState<string | null>(null);
+
+  function submit(change: OwnerChangeInput, gnosisOnly?: true) {
     setError(null);
-    const parsed = ProposeOwnerChangeSchema.safeParse({ safeId, change });
+    setNotice(null);
+    const parsed = ProposeOwnerChangeSchema.safeParse({ safeId, change, ...(gnosisOnly ? { gnosisOnly } : {}) });
     if (!parsed.success) {
       setError(tRoot(parsed.error.issues[0]!.message as never));
       return;
@@ -307,25 +322,50 @@ function useOwnerChange(safeId: string, hasPasskey: boolean, me: SigningPasskeyH
     startTransition(async () => {
       const res = await proposeOwnerChangeAction(parsed.data);
       // Not fresh enough: confirm identity, then the same change again.
-      if (stepUp.check(res, () => submit(change))) return;
+      if (stepUp.check(res, () => submit(change, gnosisOnly))) return;
       // Refresh on errors too: the proposal may exist and be marked FAILED.
       router.refresh();
       if ("error" in res) {
-        setError(res.error);
+        if (res.code === "pair_impossible") {
+          setPairBlocked({ reason: res.reason, change });
+          return;
+        }
+        setPairBlocked(null);
+        // Celo can follow again: back to the pair, said as a notice.
+        if (res.code === "pair_possible") setNotice(res.error);
+        else setError(res.error);
         return;
       }
+      setPairBlocked(null);
       const outcome = await finish(res);
       router.refresh();
-      setResult(outcome);
+      if (outcome.paired) onPaired();
+      else setResult(outcome);
     });
+  }
+
+  function submitGnosisOnly() {
+    if (pairBlocked) submit(pairBlocked.change, true);
   }
 
   function reset() {
     setError(null);
+    setNotice(null);
     setResult(null);
+    setPairBlocked(null);
   }
 
-  return { pending: pending || stepUp.pending, error, result, submit, reset, stepUp };
+  return {
+    pending: pending || stepUp.pending,
+    error,
+    notice,
+    result,
+    pairBlocked: pairBlocked?.reason ?? null,
+    submit,
+    submitGnosisOnly,
+    reset,
+    stepUp,
+  };
 }
 
 // Footer + body pieces every owner dialog shares.
@@ -356,11 +396,23 @@ function ChangeDialogBody({
   }
   return (
     <div className="space-y-4">
-      {children}
+      {/* The warning is about the change as it was sent: frozen while it shows. */}
+      <fieldset disabled={flow.pairBlocked !== null} className="min-w-0 space-y-4">
+        {children}
+      </fieldset>
       <p className="flex items-start gap-2 text-xs text-muted-foreground">
         <Info className="mt-0.5 size-3.5 shrink-0" />
         {t("needsSignatures", { threshold })}
       </p>
+      {flow.pairBlocked && (
+        <PairBlockedNotice reason={flow.pairBlocked} pending={flow.pending} onGnosisOnly={flow.submitGnosisOnly} />
+      )}
+      {flow.notice && (
+        <Alert>
+          <Info className="size-4" />
+          <AlertDescription>{flow.notice}</AlertDescription>
+        </Alert>
+      )}
       {flow.error && (
         <Alert variant="destructive">
           <AlertDescription>{flow.error}</AlertDescription>
@@ -425,12 +477,16 @@ function AddOwnerDialog({
   members,
 }: Shared & { holders: Holders; options: MemberOption[]; members: MemberOption[] }) {
   const t = useTranslations("fund.safes.ownerChange");
-  const flow = useOwnerChange(safeId, hasPasskey, me);
   const [open, setOpen] = useState(false);
   const initialMode = () => (options.length > 0 ? ("member" as const) : ("external" as const));
   const [value, setValue] = useState<NewOwner>(() => emptyNewOwner(initialMode()));
   const [newThreshold, setNewThreshold] = useState(threshold);
   const total = owners.length + 1;
+  const flow = useOwnerChange(safeId, hasPasskey, me, () => {
+    setOpen(false);
+    setValue(emptyNewOwner(initialMode()));
+    setNewThreshold(threshold);
+  });
 
   function onOpenChange(next: boolean) {
     if (flow.pending) return;
@@ -517,7 +573,6 @@ function SwapOwnerDialog({
   members,
 }: Shared & { holders: Holders; owner: OwnerRow; title: string; members: MemberOption[] }) {
   const t = useTranslations("fund.safes.owners.swap");
-  const flow = useOwnerChange(safeId, hasPasskey, me);
   const [open, setOpen] = useState(false);
   const rest = owners.filter((o) => !sameAddress(o.address, owner.address));
   // Members who are not owners once this one is gone (never the same key again).
@@ -533,6 +588,10 @@ function SwapOwnerDialog({
   );
   const initialMode = () => (options.length > 0 ? ("member" as const) : ("external" as const));
   const [value, setValue] = useState<NewOwner>(() => emptyNewOwner(initialMode()));
+  const flow = useOwnerChange(safeId, hasPasskey, me, () => {
+    setOpen(false);
+    setValue(emptyNewOwner(initialMode()));
+  });
 
   function onOpenChange(next: boolean) {
     if (flow.pending) return;
@@ -613,7 +672,6 @@ function RemoveOwnerDialog({
   holders,
 }: Shared & { owner: OwnerRow; title: string; isYou: boolean; holders: Holders }) {
   const t = useTranslations("fund.safes.ownerChange");
-  const flow = useOwnerChange(safeId, hasPasskey, me);
   const remaining = owners.length - 1;
   const initial = clampThreshold(threshold, remaining);
   const [open, setOpen] = useState(false);
@@ -624,6 +682,10 @@ function RemoveOwnerDialog({
     rest.map((o) => ruleOwnerOf(o, holders)),
     clampThreshold(newThreshold, remaining),
   );
+  const flow = useOwnerChange(safeId, hasPasskey, me, () => {
+    setOpen(false);
+    setNewThreshold(initial);
+  });
 
   function onOpenChange(next: boolean) {
     if (flow.pending) return;
@@ -709,11 +771,14 @@ function ChangeThresholdDialog({
   holders,
 }: Shared & { holders: Holders }) {
   const t = useTranslations("fund.safes.ownerChange");
-  const flow = useOwnerChange(safeId, hasPasskey, me);
   const [open, setOpen] = useState(false);
   const [newThreshold, setNewThreshold] = useState(threshold);
   const value = clampThreshold(newThreshold, owners.length);
   const violation = ownerRuleViolation(owners.map((o) => ruleOwnerOf(o, holders)), value);
+  const flow = useOwnerChange(safeId, hasPasskey, me, () => {
+    setOpen(false);
+    setNewThreshold(threshold);
+  });
 
   function onOpenChange(next: boolean) {
     if (flow.pending) return;

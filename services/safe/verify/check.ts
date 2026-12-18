@@ -12,7 +12,7 @@
 // show them next to the contract address and the decoded call). Addresses are
 // compared case-insensitively; amounts as bigints, never as numbers.
 //
-// Adding a kind (e.g. MATCH_OWNERS): one entry in RULES below.
+// Adding a kind: one entry in RULES below.
 
 import { formatUnits, getAddress } from "viem";
 
@@ -23,6 +23,8 @@ import {
   type CowOrder,
   type JsonCowOrder,
 } from "@/services/convert/cow-order";
+import { GNOSIS_CHAIN_ID } from "@/services/safe/config";
+import { GNOSIS_ONLY_KINDS, GNOSIS_ONLY_SCOPE } from "@/services/safe/pair-scope";
 import type { Address, Hex, SafeTxSummary } from "@/services/safe/types";
 
 import { pinnedDecimals, verifyChain, type VerifyChain } from "./chains";
@@ -184,6 +186,98 @@ const changeThreshold: Rule = (c) => {
 const rejection: Rule = (c) => {
   if (!only(c, "reject")) return "kind";
   if (c.summary.rejectsNonce !== c.raw.nonce) return "kind";
+  return null;
+};
+
+// ---------------------------------------------------------------------------
+// MATCH_OWNERS: the Celo activation's one update at nonce 0 (services/safe/
+// activation.ts), which brings the founding signers to today's set, or a
+// later "match Celo to Gnosis" (summary `purpose: "match"`, any nonce). One
+// shape only: one owner call on the Safe (operation 0), or a MultiSendCallOnly
+// batch of owner calls on the Safe and nothing else. Its net effect must be
+// exactly the summary: the owners added, the owners removed (an address both
+// added and removed, or listed twice, is refused) and the threshold after it.
+// `previousThreshold` is display only (the starting set is not in the row).
+
+function ownerEntries(v: unknown): Address[] | null {
+  if (!Array.isArray(v) || v.length > 64) return null;
+  const out: Address[] = [];
+  for (const e of v) {
+    if (!e || typeof e !== "object" || Array.isArray(e)) return null;
+    const entry = e as Record<string, unknown>;
+    if (!isStrictAddress(entry.address)) return null;
+    if (entry.label !== null && entry.label !== undefined && typeof entry.label !== "string") return null;
+    out.push(getAddress(entry.address));
+  }
+  return out;
+}
+
+const matchOwners: Rule = (c) => {
+  // Two uses. The activation's update (no `purpose`) is at nonce 0 only, so
+  // its signatures can never run later on the live Safe. "Match Celo to
+  // Gnosis" on an active Celo Safe (`purpose: "match"`, services/safe/
+  // proposals.ts proposeMatchOwners) takes the Safe's next nonce; the server
+  // also refuses it once Gnosis has moved on (stale).
+  const purpose = c.summary.purpose;
+  if (purpose !== undefined && purpose !== "match") return "kind";
+  if (purpose !== "match" && c.raw.nonce !== 0) return "kind";
+  const calls = c.decoded.calls;
+  if (calls.length === 0) return "kind";
+  if (calls.length > 1 ? !c.decoded.batch : c.decoded.batch || c.raw.operation !== 0) return "operation";
+  const s = c.summary;
+  const added = ownerEntries(s.added);
+  const removed = ownerEntries(s.removed);
+  if (!added || !removed) return "owner";
+  if (!isThreshold(s.threshold)) return "threshold";
+  if (s.previousThreshold !== undefined && !isThreshold(s.previousThreshold)) return "threshold";
+
+  // Net effect of the calls, in order.
+  const netAdded = new Map<string, Address>();
+  const netRemoved = new Map<string, Address>();
+  let threshold: number | null = null;
+  const add = (a: Address): boolean => {
+    if (badOwner(c, a)) return false;
+    const k = a.toLowerCase();
+    if (netRemoved.has(k)) netRemoved.delete(k);
+    else if (netAdded.has(k)) return false;
+    else netAdded.set(k, a);
+    return true;
+  };
+  const remove = (a: Address): boolean => {
+    if (badOwner(c, a)) return false;
+    const k = a.toLowerCase();
+    if (netAdded.has(k)) netAdded.delete(k);
+    else if (netRemoved.has(k)) return false;
+    else netRemoved.set(k, a);
+    return true;
+  };
+  for (const call of calls) {
+    switch (call.type) {
+      case "add_owner":
+        if (!add(call.owner)) return "owner";
+        threshold = call.threshold;
+        break;
+      case "remove_owner":
+        if (!remove(call.owner)) return "owner";
+        threshold = call.threshold;
+        break;
+      case "swap_owner":
+        if (sameAddr(call.oldOwner, call.newOwner) || !remove(call.oldOwner) || !add(call.newOwner)) return "owner";
+        break;
+      case "change_threshold":
+        threshold = call.threshold;
+        break;
+      default:
+        return "kind";
+    }
+  }
+  const sameSet = (list: Address[], net: Map<string, Address>) =>
+    new Set(list.map((a) => a.toLowerCase())).size === list.length &&
+    list.length === net.size &&
+    list.every((a) => net.has(a.toLowerCase()));
+  if (!sameSet(added, netAdded) || !sameSet(removed, netRemoved)) return "owner";
+  const after = threshold ?? (isThreshold(s.previousThreshold) ? s.previousThreshold : null);
+  if (after === null || after !== s.threshold) return "threshold";
   return null;
 };
 
@@ -416,6 +510,7 @@ const RULES: Record<string, Rule> = {
   CHANGE_THRESHOLD: changeThreshold,
   REJECTION: rejection,
   CONVERSION: conversion,
+  MATCH_OWNERS: matchOwners,
 };
 
 /** Rule names, for tests and documentation. */
@@ -447,6 +542,18 @@ export function checkSafeTx(a: {
     const s = summary as Record<string, unknown>;
     if (typeof a.kind !== "string" || s.kind !== a.kind || !Object.hasOwn(RULES, a.kind)) {
       return { ok: false, reason: "kind", decoded };
+    }
+    // The "Gnosis only" mark (services/safe/pair-scope.ts): a signer change the
+    // team chose to make on Gnosis alone. Allowed on the four owner change
+    // kinds on Gnosis and nowhere else. It only lets proposals.ts sign and
+    // execute an unpaired change on a two-chain account; it skips no rule
+    // here. A database writer adding it to another row gets a mismatch; adding
+    // it to a lone owner change on Gnosis still needs Gnosis's own signers,
+    // who see the change labelled "Gnosis only" before they sign.
+    if (Object.hasOwn(s, "scope")) {
+      if (s.scope !== GNOSIS_ONLY_SCOPE || !GNOSIS_ONLY_KINDS.includes(a.kind) || a.raw.chainId !== GNOSIS_CHAIN_ID) {
+        return { ok: false, reason: "kind", decoded };
+      }
     }
     const ctx = a.ctx;
     if (!ctx || typeof ctx !== "object" || !Array.isArray(ctx.tokens) || !Array.isArray(ctx.orders)) {

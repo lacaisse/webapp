@@ -74,6 +74,7 @@ import {
   MAX_OPEN_PROPOSALS_PER_SAFE,
   MAX_SAFE_CREATIONS_PER_DAY,
   createSafe,
+  isOwnerChangeKind,
   lowestFreeNonce,
   proposeOwnerChange,
   proposeRejection,
@@ -457,6 +458,15 @@ describe("passkey owners", () => {
     ).rejects.toMatchObject({ code: "not_owner" });
   });
 
+  it("refuses a signer change on a Celo companion whose Gnosis Safe is not active (never one chain alone)", async () => {
+    seed({ threshold: 2, owners: OWNERS_3 });
+    db.fundSafe.find((s) => s.id === safeId)!.primarySafeId = "gnosis-row";
+    await expect(
+      proposeOwnerChange({ fund: FUND, safeId, userId: "u-a", input: { safeId, change: { kind: "CHANGE_THRESHOLD", threshold: 1 } } }),
+    ).rejects.toMatchObject({ code: "invalid_state" });
+    expect(db.fundSafeTransaction).toHaveLength(0);
+  });
+
   it("adding a team owner needs their passkey; a server-key → passkey swap is recorded as a migration", async () => {
     seed({ threshold: 2, owners: OWNERS_3, passkeys: [] });
     // u-d has no passkey
@@ -715,6 +725,7 @@ describe("proposeTokenTransfer", () => {
     db.fundDisplayToken.push({
       id: "dt-1",
       fundId: FUND.id,
+      chainId: 100,
       address: USDCE,
       symbol: "USDC.e",
       name: "Bridged USDC",
@@ -765,6 +776,7 @@ describe("proposeTokenTransfer", () => {
     db.fundDisplayToken.push({
       id: "dt-other",
       fundId: "fund-2",
+      chainId: 100,
       address: USDCE,
       symbol: "USDC.e",
       name: "Bridged USDC",
@@ -1155,9 +1167,9 @@ describe("proposal queue (S9)", () => {
     // the proposer still may (others use a rejection).
     const second = await transfer("u-a", "2");
     await signTransaction({ fundId: FUND.id, transactionId: second.transactionId, userId: "u-b" });
-    await expect(w(second.transactionId, "u-z", true)).rejects.toMatchObject({ code: "not_owner" });
-    await expect(w(second.transactionId, "u-c", false)).rejects.toMatchObject({ code: "not_owner" });
-    await expect(w(second.transactionId, "u-b", true)).rejects.toMatchObject({ code: "not_owner" });
+    await expect(w(second.transactionId, "u-z", true)).rejects.toMatchObject({ code: "withdraw_signed" });
+    await expect(w(second.transactionId, "u-c", false)).rejects.toMatchObject({ code: "withdraw_signed" });
+    await expect(w(second.transactionId, "u-b", true)).rejects.toMatchObject({ code: "withdraw_signed" });
     await expect(right(second.transactionId, "u-a", false)).resolves.toBe("proposer");
     await expect(w(second.transactionId, "u-a", false)).resolves.toEqual({ mirrored: false });
 
@@ -1184,7 +1196,9 @@ describe("proposal queue (S9)", () => {
     });
     await withdrawProposal({ fundId: FUND.id, safeId, transactionId: res.transactionId, userId: "u-c", isFundOwner: false });
     expect(tr).toHaveBeenCalledTimes(1);
-    expect(order).toEqual(["lock", "read"]);
+    // lc3: one read before the transaction opens finds whether it is a side
+    // of a pair; the rule is applied only to what is read after the lock.
+    expect(order).toEqual(["read", "lock", "read"]);
     expect(db.rawQuery).toEqual([
       { sql: 'SELECT id FROM "FundSafeTransaction" WHERE id = ? FOR UPDATE', values: [res.transactionId] },
     ]);
@@ -1661,6 +1675,21 @@ describe("deployment read-back", () => {
     ).rejects.toMatchObject({ code: "rate_limited" });
     expect(relayer.deploySafe).not.toHaveBeenCalled();
   });
+
+  it("does not count accounts activated on Celo towards that limit", async () => {
+    addMemberPasskey("u-a", PA);
+    addMemberPasskey("u-b", PB);
+    for (let i = 0; i < MAX_SAFE_CREATIONS_PER_DAY; i++) {
+      db.fundSafe.push({ id: `celo-${i}`, fundId: FUND.id, chainId: 42220, primarySafeId: `g-${i}`, address: `0x${i}`, status: "ACTIVE", createdAt: new Date() });
+    }
+    const refused = await createSafe({
+      fund: FUND,
+      userId: "u-a",
+      input: { name: "R", memberUserIds: ["u-a", "u-b"], memberSignerAddresses: reviewed(["u-a", "u-b"]), externalOwners: [external(D, "HW")], threshold: 2 },
+    }).then(() => null, (e: { code?: string }) => e.code);
+    expect(refused).not.toBe("rate_limited");
+    expect(relayer.deploySafe).toHaveBeenCalled();
+  });
 });
 
 describe("owners and recipients that are refused", () => {
@@ -1777,5 +1806,45 @@ describe("alerts", () => {
     await expect(signTransaction({ fundId: FUND.id, transactionId: res.transactionId, userId: "u-c" })).rejects.toBeTruthy();
     expect(alertEvents("signed")).toHaveLength(1);
     expect(alertEvents("executed")).toHaveLength(1);
+  });
+});
+
+describe("retrySafeDeployment", () => {
+  const failed = (over: Record<string, unknown>) => ({
+    fundId: FUND.id,
+    name: "R",
+    chainId: 100,
+    saltNonce: "7",
+    address: SAFE,
+    threshold: 1,
+    status: "FAILED",
+    archivedAt: null,
+    ...over,
+  });
+
+  it("redeploys a failed Gnosis Safe", async () => {
+    db.fundSafe.push(failed({ id: "g", primarySafeId: null }));
+    db.fundSafeOwner.push({ id: "o", safeId: "g", address: A, kind: "EXTERNAL", removedAt: null });
+    await retrySafeDeployment({ fundId: FUND.id, safeId: "g" });
+    expect(relayer.deploySafe).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["failed", { status: "FAILED" }],
+    ["stale deploying", { status: "DEPLOYING", updatedAt: new Date(0) }],
+  ])("never claims a %s Celo row (today's owners give another address)", async (_, over) => {
+    db.fundSafe.push(failed({ id: "c", chainId: 42220, primarySafeId: "g", ...over }));
+    await expect(retrySafeDeployment({ fundId: FUND.id, safeId: "c" })).rejects.toMatchObject({
+      code: "invalid_state",
+    });
+    expect(relayer.deploySafe).not.toHaveBeenCalled();
+    expect(db.fundSafe[0]!.status).toBe(over.status);
+  });
+});
+
+describe("isOwnerChangeKind", () => {
+  it("counts a match of the Celo signers as an owner change", () => {
+    expect(isOwnerChangeKind("MATCH_OWNERS")).toBe(true);
+    expect(isOwnerChangeKind("TOKEN_TRANSFER")).toBe(false);
   });
 });

@@ -35,6 +35,8 @@ import { decideSigning } from "@/components/safe-signing/decide";
 import { LazySignTxDialog } from "@/components/safe-signing/lazy";
 import { TxFacts } from "@/components/safe-signing/tx-facts";
 import type { SigningPasskeyHandle } from "@/services/safe/action-types";
+import { CELO_CHAIN_ID, chainLabel } from "@/services/safe/config";
+import type { PairSideView } from "@/services/safe/paired";
 import {
   proposeRejectionAction,
   retryExecutionAction,
@@ -53,7 +55,16 @@ import {
   summaryLine,
 } from "../format";
 import { useStepUp } from "@/components/reauth-dialog";
-import { signTxActions, useProposeAndSign } from "../passkey-hooks";
+import { signTxActions, usePairReport, useProposeAndSign } from "../passkey-hooks";
+import {
+  hasGnosisOnlyScope,
+  isLoneOwnerChange,
+  refusesApproval,
+  rowErrorKind,
+  wholePairWithdrawRight,
+  type PairSigner,
+  type RowErrorKind,
+} from "../pair-rules";
 import { SigningHostNote, transactionUrlOf, useSigningLinks } from "../signing-host";
 import type { OwnerRow } from "./owners-card";
 
@@ -64,6 +75,7 @@ export type ViewerOwner = {
   addresses: string[];
   passkey: SigningPasskeyHandle | null;
 };
+import { MatchChanges, PairSign, type PairSignSide } from "./pair-sign";
 import { TxDetails } from "./tx-details";
 import { TxKindIcon } from "./tx-kind-icon";
 
@@ -72,6 +84,7 @@ import { TxKindIcon } from "./tx-kind-icon";
 // when and where.
 export function PendingTxCard({
   safeId,
+  chainId,
   tx,
   owners,
   threshold,
@@ -86,6 +99,8 @@ export function PendingTxCard({
   currentUserId,
   isFundOwner,
   configBlocked,
+  pair,
+  accountOnBothChains = false,
 }: {
   nextNonce: number | null; // lowest open nonce — the one the Safe runs next
   hasPasskey: boolean;
@@ -103,6 +118,9 @@ export function PendingTxCard({
   safeWalletTxHref: string | null;
   canAct: boolean;
   rejectionProposed: boolean;
+  pair?: PairSideView[]; // a change on Gnosis and Celo: both sides
+  // The account is active on Gnosis and Celo (no chain read: the rows' status).
+  accountOnBothChains?: boolean;
 }) {
   const t = useTranslations("fund.safes");
   const format = useFormatter();
@@ -112,6 +130,7 @@ export function PendingTxCard({
   const [error, setError] = useState<string | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const stepUp = useStepUp(hasPasskey);
+  const showPair = usePairReport();
 
   const signatureFor = (address: string) =>
     tx.signatures.find((s) => sameAddress(s.ownerAddress, address));
@@ -126,21 +145,50 @@ export function PendingTxCard({
   const me = mine.find((o) => !signatureFor(o.address)) ?? mine[0];
   // A row that does not match its proposal is never signed or retried.
   const blocked = tx.check.state === "mismatch";
+  // A stale match or a lone change on a two-network account is only withdrawn
+  // or rejected; never approved or retried.
+  // A lone change is known before anyone tried to sign it (the server's own
+  // rule, services/safe/pair-scope.ts): nothing stored on the row yet.
+  const lone =
+    tx.status === "PENDING" &&
+    isLoneOwnerChange({
+      kind: tx.kind,
+      pairId: tx.pairId,
+      summary: tx.summary,
+      onGnosisRow: chainId !== CELO_CHAIN_ID,
+      accountOnBothChains,
+    });
+  const rowError = rowErrorKind(tx.errorMessage) ?? (lone ? "change_one_chain" : null);
+  const noApprove = refusesApproval(rowError);
   const canSign =
-    canAct && !blocked && tx.status === "PENDING" && Boolean(me) && !signatureFor(me!.address);
+    canAct && !blocked && !noApprove && tx.status === "PENDING" && Boolean(me) && !signatureFor(me!.address);
   // Withdraw deletes a proposal nobody ran (services/safe/withdraw-rule.ts):
   // the proposer always; an owner of the Safe or a fund OWNER only while
-  // nobody but the proposer signed. The server decides again.
-  const withdrawAs =
-    canAct && (tx.status === "PENDING" || tx.status === "FAILED")
+  // nobody but the proposer signed. The server decides again. A paired
+  // change is withdrawn whole or not at all: the button shows only when every
+  // side still open allows it (each side's own signatures; paired changes
+  // start from equal signer sets, so owning this Safe means owning the
+  // other). Sides that ran or were replaced do not count; Reject stays.
+  const withdrawOn = (status: string, signerUserIds: (string | null)[]) =>
+    canAct && (status === "PENDING" || status === "FAILED")
       ? withdrawRight({
           userId: currentUserId,
           proposerId: tx.proposedBy?.id ?? null,
           isSafeOwner: mine.length > 0,
           isFundOwner,
-          signerUserIds: tx.signatures.map((s) => s.userId),
+          signerUserIds,
         })
       : null;
+  const withdrawAs =
+    pair && pair.length > 1
+      ? wholePairWithdrawRight(
+          pair.map((s) =>
+            s.transactionId === tx.id
+              ? { status: tx.status, right: withdrawOn(tx.status, tx.signatures.map((x) => x.userId)) }
+              : { status: s.status, right: withdrawOn(s.status, s.signerUserIds) },
+          ),
+        )
+      : withdrawOn(tx.status, tx.signatures.map((s) => s.userId));
   const canWithdraw = withdrawAs !== null;
   const canReject =
     canAct &&
@@ -168,6 +216,21 @@ export function PendingTxCard({
       currentThreshold={threshold}
     />
   ) : null;
+  // A paired change. This card's side is taken from the card itself; paired
+  // changes start from equal signer sets, so the viewer's way of signing here
+  // holds on the other network too.
+  const signer: PairSigner = !me ? null : me.kind === "PASSKEY" ? "passkey" : "server_key";
+  const sides: PairSignSide[] | null =
+    pair && pair.length > 1
+      ? pair.map((s) =>
+          s.transactionId === tx.id
+            ? { ...s, status: tx.status, signatures: signedCount, threshold,
+                signedByMe: Boolean(me && signatureFor(me.address)),
+                noGas: tx.status === "PENDING" && rowError === "relayer_no_gas" }
+            : { ...s, signedByMe: s.iSigned },
+        )
+      : null;
+  const oneSideDone = Boolean(sides?.some((s) => s.status === "EXECUTED"));
   const relative = (iso: string) => format.relativeTime(new Date(iso), now);
   const absolute = (iso: string) =>
     format.dateTime(new Date(iso), { dateStyle: "medium", timeStyle: "short" });
@@ -192,6 +255,12 @@ export function PendingTxCard({
               <span className="font-medium break-words">
                 {t.has(`tx.kinds.${tx.kind}`) ? t(`tx.kinds.${tx.kind}` as never) : t("tx.kinds.UNKNOWN")}
               </span>
+              {sides && <Badge variant="info">{t("celo.pair.badge")}</Badge>}
+              {hasGnosisOnlyScope(tx.summary) && (
+                <Badge variant="warning" data-testid="gnosis-only-badge">
+                  {t("celo.gnosisOnly.badge")}
+                </Badge>
+              )}
               <span className="font-mono text-xs text-muted-foreground">
                 {t("tx.nonce", { nonce: tx.nonce })}
               </span>
@@ -228,9 +297,10 @@ export function PendingTxCard({
           </div>
         </div>
 
-        <CheckBlock tx={tx} />
+        <CheckBlock tx={tx} lone={lone} />
         {facts}
         <TxDetails line={line} note={tx.note} safeWalletTxHref={safeWalletTxHref} />
+        <MatchChanges summary={tx.summary} names={names} />
 
         <div className="space-y-2">
           <div className="text-xs font-medium text-muted-foreground">
@@ -297,7 +367,7 @@ export function PendingTxCard({
           )}
         </div>
 
-        {tx.status === "FAILED" && tx.errorMessage && !blocked && (
+        {tx.status === "FAILED" && tx.errorMessage && !blocked && !rowError && (
           <Alert variant="destructive">
             <AlertDescription className="break-words">{tx.errorMessage}</AlertDescription>
           </Alert>
@@ -315,6 +385,39 @@ export function PendingTxCard({
           </Alert>
         )}
 
+        {sides && (
+          <PairSign
+            sides={sides}
+            signer={signer}
+            names={names}
+            hasPasskey={hasPasskey}
+            canAct={canAct}
+            ownSide={{
+              transactionId: tx.id,
+              shown: {
+                transactionId: tx.id,
+                raw: tx.raw,
+                safeTxHash: tx.safeTxHash,
+                kind: tx.kind,
+                summary: tx.summary,
+              },
+              blocked: blocked || noApprove,
+              serverKeyAction: (
+                <ServerKeySignDialog
+                  safeId={safeId}
+                  tx={tx}
+                  threshold={threshold}
+                  names={names}
+                  onError={setError}
+                  hasPasskey={hasPasskey}
+                  label={t("celo.pair.approveOn", { chain: chainLabel(tx.raw?.chainId ?? chainId) })}
+                />
+              ),
+            }}
+            onExecuted={(next) => showPair?.({ sides: next, signer })}
+          />
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           {tx.status === "EXECUTING" && (
             <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -322,7 +425,7 @@ export function PendingTxCard({
               {t("tx.executing")}
             </span>
           )}
-          {canSign && me && me.kind === "PASSKEY" && (
+          {!sides && canSign && me && me.kind === "PASSKEY" && (
             <PasskeySignButton
               safeId={safeId}
               tx={tx}
@@ -331,7 +434,7 @@ export function PendingTxCard({
               onError={setError}
             />
           )}
-          {canSign && me && me.kind !== "PASSKEY" && (
+          {!sides && canSign && me && me.kind !== "PASSKEY" && (
             // A legacy owner signs with the server-held key (step-up gated),
             // after the same facts, decoded in this browser.
             <ServerKeySignDialog
@@ -343,7 +446,8 @@ export function PendingTxCard({
               hasPasskey={hasPasskey}
             />
           )}
-          {canAct && !blocked && tx.status === "FAILED" && (
+          {!sides && canAct && !blocked && !noApprove &&
+            (tx.status === "FAILED" || (tx.status === "PENDING" && rowError === "relayer_no_gas")) && (
             <Button
               type="button"
               size="sm"
@@ -368,13 +472,24 @@ export function PendingTxCard({
               line={line}
               hasPasskey={hasPasskey}
               passkey={me?.kind === "PASSKEY" ? viewer.passkey : null}
+              paired={Boolean(sides)}
+              oneSideDone={oneSideDone}
             />
           )}
-          {canWithdraw && <WithdrawDialog safeId={safeId} tx={tx} line={line} hasPasskey={hasPasskey} />}
+          {canWithdraw && (
+            <WithdrawDialog
+              safeId={safeId}
+              tx={tx}
+              line={line}
+              paired={Boolean(sides)}
+              oneSideDone={oneSideDone}
+              hasPasskey={hasPasskey}
+            />
+          )}
           {configBlocked && tx.status === "PENDING" && (
             <span className="text-xs text-destructive">{t("tx.configBlocked")}</span>
           )}
-          {!canSign && me && tx.status === "PENDING" && signatureFor(me.address) && (
+          {!sides && !canSign && me && tx.status === "PENDING" && signatureFor(me.address) && (
             <span className="text-xs text-muted-foreground">
               {t("tx.youSigned")}
             </span>
@@ -389,7 +504,7 @@ export function PendingTxCard({
 // What the check of this row says, above the facts: a red block when the
 // raw fields do not match the proposal (only Reject / Withdraw remain), a
 // note when it could not be checked now.
-function CheckBlock({ tx }: { tx: SafeTxView }) {
+function CheckBlock({ tx, lone }: { tx: SafeTxView; lone: boolean }) {
   const t = useTranslations("fund.safes.verify");
   if (tx.check.state === "mismatch") {
     return (
@@ -419,7 +534,22 @@ function CheckBlock({ tx }: { tx: SafeTxView }) {
       </Alert>
     );
   }
+  const stored = tx.status === "PENDING" || tx.status === "FAILED" ? rowErrorKind(tx.errorMessage) : null;
+  const kind = stored ?? (lone ? "change_one_chain" : null);
+  if (kind) return <RowErrorBlock kind={kind} />;
   return null;
+}
+
+// What the service stored on the row (stale match, lone change, empty relayer),
+// in words: never the raw prefix.
+function RowErrorBlock({ kind }: { kind: RowErrorKind }) {
+  const t = useTranslations("fund.safes.errors");
+  return (
+    <Alert variant="warning" data-testid={`row-error-${kind}`}>
+      <AlertTriangle className="size-4" />
+      <AlertDescription>{t(kind)}</AlertDescription>
+    </Alert>
+  );
 }
 
 // Signing is final (a signature can't be withdrawn, only outvoted by a
@@ -505,6 +635,7 @@ function ServerKeySignDialog({
   names,
   onError,
   hasPasskey,
+  label,
 }: {
   safeId: string;
   tx: SafeTxView;
@@ -512,6 +643,7 @@ function ServerKeySignDialog({
   names: Record<string, string>;
   hasPasskey: boolean;
   onError: (message: string) => void;
+  label?: string; // on a paired change the button names the network
 }) {
   const t = useTranslations("fund.safes.tx");
   const tv = useTranslations("fund.safes.verify");
@@ -562,9 +694,9 @@ function ServerKeySignDialog({
     >
       <DialogTrigger
         render={
-          <Button type="button" size="sm">
+          <Button type="button" size="sm" data-pair-action={label ? true : undefined}>
             <PenLine />
-            {t("sign")}
+            {label ?? t("sign")}
           </Button>
         }
       />
@@ -632,6 +764,8 @@ function RejectDialog({
   line,
   hasPasskey,
   passkey,
+  paired,
+  oneSideDone,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -641,8 +775,11 @@ function RejectDialog({
   line: string;
   hasPasskey: boolean;
   passkey: SigningPasskeyHandle | null;
+  paired: boolean;
+  oneSideDone: boolean;
 }) {
   const t = useTranslations("fund.safes.tx");
+  const tPair = useTranslations("fund.safes.celo.pair");
   const tRoot = useTranslations();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -669,6 +806,10 @@ function RejectDialog({
       // A passkey proposer signs the rejection right away.
       const outcome = await finish(res);
       router.refresh();
+      if (outcome.paired) {
+        setOpen(false);
+        return;
+      }
       if (outcome.error) {
         setError(outcome.error);
         return;
@@ -708,6 +849,7 @@ function RejectDialog({
           <DialogTitle>{t("rejectTitle", { nonce: tx.nonce })}</DialogTitle>
           <DialogDescription>{line}</DialogDescription>
         </DialogHeader>
+        {paired && oneSideDone && !unsigned && <OneSideDone />}
         {unsigned ? (
           <Alert variant="warning">
             <AlertDescription>
@@ -721,7 +863,7 @@ function RejectDialog({
           </Alert>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {t("rejectDescription", { nonce: tx.nonce, threshold })}
+            {paired ? tPair("rejectBoth") : t("rejectDescription", { nonce: tx.nonce, threshold })}
           </p>
         )}
         {error && (
@@ -763,14 +905,20 @@ function WithdrawDialog({
   safeId,
   tx,
   line,
+  paired,
+  oneSideDone,
   hasPasskey,
 }: {
   safeId: string;
   tx: SafeTxView;
   line: string;
+  paired: boolean;
+  oneSideDone: boolean;
   hasPasskey: boolean;
 }) {
   const t = useTranslations("fund.safes.tx");
+  const tPair = useTranslations("fund.safes.celo.pair");
+  const showPair = usePairReport();
   const tRoot = useTranslations();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -786,6 +934,14 @@ function WithdrawDialog({
       if (stepUp.check(res, onConfirm)) return;
       if ("error" in res) {
         setError(res.error);
+        return;
+      }
+      // Both networks, mirrored to Safe{Wallet}: told per network by the host
+      // (this card goes away with the refresh).
+      if (showPair && res.sides && res.mirrored) {
+        setOpen(false);
+        showPair({ withdrawn: res.sides, mirrored: res.mirrored, signer: null });
+        router.refresh();
         return;
       }
       if (res.mirrored) {
@@ -828,8 +984,11 @@ function WithdrawDialog({
             <AlertDescription>{t("withdrawMirrored")}</AlertDescription>
           </Alert>
         ) : (
-          <p className="text-sm text-muted-foreground">{t("withdrawDescription")}</p>
+          <p className="text-sm text-muted-foreground">
+            {paired ? tPair("withdrawBoth") : t("withdrawDescription")}
+          </p>
         )}
+        {paired && oneSideDone && !mirrored && <OneSideDone />}
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -860,5 +1019,16 @@ function WithdrawDialog({
         {stepUp.dialog}
       </DialogContent>
     </Dialog>
+  );
+}
+
+// Stopping a change that already ran on the other network leaves them unequal.
+function OneSideDone() {
+  const t = useTranslations("fund.safes.celo.pair");
+  return (
+    <Alert variant="warning">
+      <AlertTriangle className="size-4" />
+      <AlertDescription>{t("withdrawOneWarning")}</AlertDescription>
+    </Alert>
   );
 }

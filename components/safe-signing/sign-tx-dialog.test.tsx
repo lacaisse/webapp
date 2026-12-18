@@ -56,6 +56,18 @@ describe("SignTxView", () => {
     expect(html).toContain("Affaiblit le Safe");
   });
 
+  it("ready: a Gnosis-only change says so above the facts; a usual one does not", () => {
+    const marked: SignTxPrepared = { ...prepared, summary: { ...prepared.summary, scope: "gnosis_only" } as never };
+    const decision = decideSigning({ prepared: marked, shown: { transactionId: "t1" } });
+    if (!decision.ok) throw new Error("expected ready");
+    const html = render({ step: "ready", prepared: marked, decision, signing: false, error: null });
+    expect(html).toContain('data-testid="sign-gnosis-only"');
+    expect(html).toContain("Gnosis seulement");
+    const plain = decideSigning({ prepared, shown: { transactionId: "t1" } });
+    if (!plain.ok) throw new Error("expected ready");
+    expect(render({ step: "ready", prepared, decision: plain, signing: false, error: null })).not.toContain("sign-gnosis-only");
+  });
+
   it("blocked: a red refusal and no Sign button, also right after a proposal", () => {
     const changed = { ...prepared, raw: { ...raw, nonce: 8 } };
     const decision = decideSigning({ prepared: changed, shown: { transactionId: "t1", safeTxHash: hash } });

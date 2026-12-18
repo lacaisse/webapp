@@ -25,7 +25,11 @@ const signers = vi.hoisted(() => ({
   verifyPasskeySignerAssertion: vi.fn(),
 }));
 vi.mock("@/services/safe/passkey-signers", () => signers);
-const proposals = vi.hoisted(() => ({ signTransactionWithPasskey: vi.fn() }));
+const proposals = vi.hoisted(() => ({
+  signTransactionWithPasskey: vi.fn(),
+  requireMatchCurrent: vi.fn(async () => {}),
+  requireNotLoneOwnerChange: vi.fn(async () => {}),
+}));
 vi.mock("@/services/safe/proposals", () => proposals);
 vi.mock("@/services/safe/verify/context", () => ({ txContextFor: vi.fn() }));
 vi.mock("@/services/safe/address-seal", () => ({ requireSafeAddressNotDiffering: vi.fn() }));

@@ -11,11 +11,13 @@ import type { TxContext } from "@/services/safe/verify/types";
 // The native coin of each chain the Safe module supports.
 const NATIVE: Record<number, { symbol: string; decimals: number }> = {
   100: { symbol: "xDAI", decimals: 18 },
+  42220: { symbol: "CELO", decimals: 18 },
 };
 
 const CHAIN_NAMES: Record<number, string> = {
   1: "Ethereum",
   100: "Gnosis",
+  42220: "Celo",
 };
 
 export function chainName(chainId: number): string {

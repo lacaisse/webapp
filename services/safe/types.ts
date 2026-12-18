@@ -34,6 +34,12 @@ export type SafeTx = {
 // label) so history stays readable after renames.
 export type OwnerHolder = { holderUserId: string | null; holderName: string | null };
 
+// A signer change made on Gnosis alone on an account active on Gnosis and
+// Celo, by the team's choice (services/safe/pair-scope.ts GNOSIS_ONLY_SCOPE).
+// Written by the server only; verify/check.ts allows it on these four kinds
+// on Gnosis. Absent: the usual change (a pair side, or a one-chain account).
+export type OwnerChangeScope = "gnosis_only";
+
 export type SafeTxSummary =
   | {
       kind: "TOKEN_TRANSFER";
@@ -52,6 +58,7 @@ export type SafeTxSummary =
     }
   | {
       kind: "ADD_OWNER";
+      scope?: OwnerChangeScope;
       owner: Address;
       ownerLabel: string | null;
       threshold: number; // threshold after the change
@@ -64,6 +71,7 @@ export type SafeTxSummary =
     }
   | {
       kind: "REMOVE_OWNER";
+      scope?: OwnerChangeScope;
       owner: Address;
       ownerLabel: string | null;
       threshold: number; // threshold after the change
@@ -71,6 +79,7 @@ export type SafeTxSummary =
     }
   | {
       kind: "SWAP_OWNER";
+      scope?: OwnerChangeScope;
       oldOwner: Address;
       oldOwnerLabel: string | null;
       newOwner: Address;
@@ -84,6 +93,7 @@ export type SafeTxSummary =
     }
   | {
       kind: "CHANGE_THRESHOLD";
+      scope?: OwnerChangeScope;
       threshold: number; // new threshold
       previousThreshold?: number; // on-chain threshold at proposal time
     }
@@ -103,7 +113,19 @@ export type SafeTxSummary =
       validUntil?: string; // ISO
       calls: { to: Address; label: string; value?: string }[]; // value in wei when non-zero
     }
-  | { kind: "REJECTION"; rejectsNonce: number };
+  | { kind: "REJECTION"; rejectsNonce: number }
+  | {
+      // Owner changes on a Celo Safe that bring it to the Gnosis signer set
+      // (one MultiSendCallOnly batch).
+      kind: "MATCH_OWNERS";
+      added: { address: Address; label: string | null }[];
+      removed: { address: Address; label: string | null }[];
+      threshold: number; // threshold after the change
+      previousThreshold: number;
+      // "match Celo to Gnosis" on an active Celo Safe (any nonce); absent on
+      // the activation's own update (nonce 0 only). verify/check.ts matchOwners.
+      purpose?: "match";
+    };
 
 // Why an owner row should be swapped for the member's current passkey
 // signer (services/safe/migration.ts).
@@ -134,10 +156,25 @@ export type SafeErrorCode =
   | "server_key_retired" // LEGACY key no longer signs (migrated / erased)
   | "operation_refused" // DelegateCall to anything but MultiSendCallOnly
   | "invalid_state" // e.g. acting on a non-ACTIVE safe or non-PENDING tx
+  | "withdraw_signed" // withdraw refused to an owner: someone besides the proposer signed (withdraw-rule.ts)
+  | "celo_off" // the fund has not switched Celo on
+  | "celo_limit" // the per-fund cap on Celo accounts or activation sends
+  | "chains_differ" // paired change refused: signer sets differ between chains
+  | "change_one_chain" // an unpaired signer change on an account now active on both chains: withdraw or reject it
+  | "pair_impossible" // a paired signer change cannot be made now (PairImpossibleReason): "Gnosis only" may be chosen
+  | "pair_possible" // "Gnosis only" was asked while the pair is possible: propose the pair
+  | "match_stale" // a match proposed before the signers changed again: withdraw it and match again
+  | "owner_change_open" // a signer change is still open on Gnosis
+  | "founding_unknown" // the signer set the address came from can't be found
+  | "founders_unavailable" // too few founding signers can still approve
+  | "activation_stale" // signers changed on Gnosis since approvals started
+  | "relayer_no_gas" // the relayer can't pay for the send
+  | "celo_address_taken" // the founding signers already used this address on Celo
   | "tx_mismatch" // the stored fields do not decode to what the proposal says (services/safe/verify)
   | "signer_mismatch" // a passkey signer row does not match its derived address / pinned verifiers
   | "owner_key_changed" // a team member's active signing key is not the one the form showed
   | "address_mismatch" // the Safe's address differs from its seal or recorded setup (address-seal.ts)
+  | "address_unconfirmed" // Celo: the Gnosis Safe's address is not proven yet; confirm it on its page first
   | "config_drift" // the Safe's singleton / guard / modules / fallback handler are not canonical
   | "owner_refused" // the new owner is not allowed (e.g. a contract or the Safe itself)
   | "recipient_refused" // the recipient is not allowed (e.g. the Safe itself)
@@ -159,4 +196,21 @@ export class SafeError extends Error {
 
 export function isSafeError(e: unknown): e is SafeError {
   return e instanceof SafeError;
+}
+
+/**
+ * Why a signer change cannot go on Gnosis and Celo together now
+ * (docs/safe-celo.md "Paired changes"): the two signer sets differ, Celo
+ * cannot be read, or the new signer's contract cannot be created on Celo
+ * (relayer out of CELO, send failed). The team may then choose "Gnosis only".
+ */
+export type PairImpossibleReason = "chains_differ" | "celo_unreadable" | "celo_signer";
+
+export class PairImpossibleError extends SafeError {
+  readonly reason: PairImpossibleReason;
+  constructor(reason: PairImpossibleReason, message: string, options?: { cause?: unknown }) {
+    super("pair_impossible", message, options);
+    this.name = "PairImpossibleError";
+    this.reason = reason;
+  }
 }

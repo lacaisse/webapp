@@ -108,6 +108,7 @@ function safeWith(transactions: ReturnType<typeof row>[]) {
     configWarning: null,
     lastSyncedAt: null,
     owners: [],
+    companions: [], // its Celo row (lc3), none here
     transactions,
   };
 }

@@ -4,9 +4,11 @@ import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/bro
 
 import { REAUTH_REQUIRED } from "@/services/auth/step-up-types";
 import type { FundRole } from "@/services/db/generated/enums";
+import type { PairSide } from "./paired";
 import type { QuorumRisk, SignerCheck } from "./passkey-signers";
 import type { SignableTx } from "./signing-core";
 import type { SafeTransfersPage } from "./transfers";
+import type { PairImpossibleReason } from "./types";
 
 // Result types of the Safe server actions (services/safe/admin-actions.ts).
 // Kept out of the "use server" file, which may only export async functions.
@@ -25,6 +27,12 @@ export type SafeOnChainResult =
   | ActionError
   | { ok: true; address: string; chainId: number; owners: string[]; threshold: number };
 export type CreateSafeActionResult = ActionError | { ok: true; safeId: string };
+// A signer change: the pair can't be made now (which reason), or "Gnosis
+// only" was asked while it can (the dialog goes back to the pair).
+export type ProposeOwnerChangeActionResult =
+  | ProposeActionResult
+  | { error: string; code: "pair_impossible"; reason: PairImpossibleReason }
+  | { error: string; code: "pair_possible" };
 export type ProposeActionResult =
   | ActionError
   | {
@@ -36,7 +44,17 @@ export type ProposeActionResult =
       // The proposer owns the Safe with a passkey: the proposal is stored
       // unsigned and the dialog runs the signing ceremony next.
       awaitingSignature: boolean;
+      // A paired change (Gnosis and Celo): every side, Gnosis first; the
+      // fields above are the first side's. Each side is signed on its own
+      // (one passkey ceremony per side).
+      pair?: PairSide[];
+      // Reject on a pair: sides that could not be rejected, with the message.
+      pairFailures?: PairSideError[];
     };
+
+// A side of a pair an action could not act on (the other sides went ahead).
+export type PairSideError = { safeId: string; chainId: number; transactionId: string; error: string };
+
 // While SIGNING_HOST is set, the fund host's signing and key registration
 // actions answer this: the browser goes to `signingUrl` (a full-page
 // navigation to the signing host) instead.
@@ -80,7 +98,16 @@ export type HostActionError = { error: string; code?: string };
 export type HostPrepareSigningResult = HostActionError | ({ ok: true } & SignableTx);
 export type HostSignResult =
   | HostActionError
-  | { ok: true; executed: boolean; txHash: string | null; backUrl: string };
+  | {
+      ok: true;
+      executed: boolean;
+      txHash: string | null;
+      backUrl: string;
+      // A pair: the other network's signing page, when this person can sign it too.
+      next?: { url: string; chainId: number } | null;
+      // Stored, but sending (or the activation's deployment) failed: not an error.
+      notSent?: { reason: "no_gas" | "failed"; activation: boolean } | null;
+    };
 export type HostKeyStartResult =
   | HostActionError
   | { error: string; code: "replace_below_quorum"; risks: QuorumRisk[] }
@@ -127,7 +154,21 @@ export type SigningPasskeyHandle = {
   address: string; // the signer contract (the Safe owner)
   rpId: string;
 };
-export type WithdrawActionResult = ActionError | { ok: true; mirrored: boolean };
+export type WithdrawActionResult =
+  | ActionError
+  | {
+      ok: true;
+      mirrored: boolean;
+      // A paired change: what happened to each side, Gnosis first, withdrawn
+      // whole or not at all. A side that ran is never touched (withdrawn false).
+      sides?: WithdrawSide[];
+    };
+export type WithdrawSide = {
+  safeId: string;
+  chainId: number;
+  transactionId: string;
+  withdrawn: boolean;
+};
 export type SafeTransfersActionResult =
   | { error: string }
   | ({ ok: true } & SafeTransfersPage);
