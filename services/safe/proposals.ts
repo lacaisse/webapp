@@ -1212,7 +1212,7 @@ async function insertProposal(
 
 // (3) Announce, mirror, and execute when the proposer's signature is enough.
 async function finishProposal(p: PreparedProposal, created: { id: string }): Promise<ProposeResult> {
-  const { args: a, acting, safeAddress, tx, hash, signature } = p;
+  const { args: a, safeAddress, tx, hash, signature } = p;
   const { safe } = a;
   notifySafe({
     fundId: a.fundId,
@@ -1223,7 +1223,7 @@ async function finishProposal(p: PreparedProposal, created: { id: string }): Pro
   });
 
   if (!signature) {
-    // Mirrored to the Transaction Service with the first signature instead
+    // Mirrored to Safe's queue service with the first signature instead
     // (the service wants the proposer's signature with the proposal).
     return {
       transactionId: created.id,
@@ -1242,7 +1242,6 @@ async function finishProposal(p: PreparedProposal, created: { id: string }): Pro
         safeAddress,
         tx,
         safeTxHash: hash,
-        sender: acting.address,
         signature,
         origin: "La Caisse",
       });
@@ -2622,7 +2621,6 @@ async function storeSignatureAndExecute(a: {
           safeAddress: getAddress(tx.safe.address),
           tx: a.safeTx,
           safeTxHash: tx.safeTxHash as Hex,
-          sender: a.owner,
           signature: a.signature,
           origin: "La Caisse",
         });

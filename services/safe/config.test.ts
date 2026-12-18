@@ -9,6 +9,7 @@ import {
   lowGasWei,
   multiSendCallOnlyFor,
   nativeSymbol,
+  queueServiceBaseUrl,
   safeContractsFor,
   safePasskeyContractsFor,
   safeWalletUrl,
@@ -68,5 +69,26 @@ describe("txServiceBaseUrl", () => {
     vi.stubEnv("SAFE_TX_SERVICE_URL_CELO", "https://celo.example/api");
     expect(txServiceBaseUrl(42220)).toBe("https://celo.example/api");
     expect(txServiceBaseUrl(100)).toBe("https://api.safe.global/tx-service/gno/api");
+  });
+});
+
+describe("queueServiceBaseUrl", () => {
+  it("defaults to the hosted Queue Service for the chains we mirror", () => {
+    vi.stubEnv("SAFE_QUEUE_SERVICE_URL", "");
+    expect(queueServiceBaseUrl(100)).toBe("https://api.safe.global/queue");
+    expect(queueServiceBaseUrl(42220)).toBe("https://api.safe.global/queue");
+    expect(queueServiceBaseUrl(1)).toBeNull();
+    expect(queueServiceBaseUrl(31337)).toBeNull();
+  });
+
+  it("applies one override to both chains, trailing slashes trimmed", () => {
+    vi.stubEnv("SAFE_QUEUE_SERVICE_URL", "http://127.0.0.1:4010");
+    expect(queueServiceBaseUrl(100)).toBe("http://127.0.0.1:4010");
+    expect(queueServiceBaseUrl(42220)).toBe("http://127.0.0.1:4010");
+    vi.stubEnv("SAFE_QUEUE_SERVICE_URL", " https://queue.example/base// ");
+    expect(queueServiceBaseUrl(100)).toBe("https://queue.example/base");
+    expect(queueServiceBaseUrl(42220)).toBe("https://queue.example/base");
+    expect(queueServiceBaseUrl(1)).toBeNull();
+    expect(queueServiceBaseUrl(31337)).toBeNull();
   });
 });

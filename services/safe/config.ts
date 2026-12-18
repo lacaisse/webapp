@@ -261,6 +261,19 @@ export function txServiceBaseUrl(chainId: number): string | null {
   return `https://api.safe.global/tx-service/${short}/api`;
 }
 
+/**
+ * Base URL of Safe's Queue Service for a chain we mirror, or null. One base
+ * serves every chain (the chain id travels in each request); paths are
+ * appended as `/api/v1/...`. `SAFE_QUEUE_SERVICE_URL` overrides it (tests,
+ * local rigs); otherwise the hosted service at api.safe.global. Null exactly
+ * when the chain has no Safe short name, with or without the override.
+ */
+export function queueServiceBaseUrl(chainId: number): string | null {
+  if (!SAFE_CHAIN_SHORT_NAMES[chainId]) return null;
+  const override = process.env.SAFE_QUEUE_SERVICE_URL?.trim().replace(/\/+$/, "");
+  return override || "https://api.safe.global/queue";
+}
+
 const EXPLORER_BASE: Record<number, string> = {
   1: "https://etherscan.io",
   [GNOSIS_CHAIN_ID]: "https://gnosisscan.io",
