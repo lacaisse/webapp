@@ -8,12 +8,12 @@
 // signer keys and/or external addresses. These are NOT CitizenPay 4337
 // accounts — CP's module bypasses the threshold. Transactions are
 // `execTransaction` calls broadcast by La Caisse's relayer EOA, and proposals
-// are mirrored to the Safe Transaction Service so external owners can sign in
+// are mirrored to Safe's queue service so external owners can sign in
 // Safe{Wallet}.
 //
 // Module map (services/safe/*):
 //   config.ts        — this file: chain ids, contract addresses, Safe{Wallet} /
-//                      tx-service / explorer URLs. Pure.
+//                      Transaction Service / queue service / explorer URLs. Pure.
 //   abi.ts           — inline `as const` ABIs (Safe, SafeProxyFactory, ERC-20).
 //   safe-tx.ts       — pure helpers: SafeTx building, EIP-712 hash, signature
 //                      packing + recovery, owner-management calldata, CREATE2
@@ -33,9 +33,10 @@
 //   owner-rules.ts   — pure: recovery rules for Safes with team owners.
 //   relayer.ts       — chain I/O through the relayer EOA: read Safe state,
 //                      deploy a Safe, simulate + broadcast execTransaction.
-//   tx-service.ts    — Safe Transaction Service HTTP client (no SDK).
+//   tx-service.ts    — HTTP client (no SDK) of Safe's queue service (mirror)
+//                      and Transaction Service (Safe info).
 //   proposals.ts     — propose / confirm / execute flows over DB + chain + TS.
-//   sync.ts          — reconcile DB with chain + tx-service (cron + on view).
+//   sync.ts          — reconcile DB with chain + queue service (cron + on view).
 //   admin-actions.ts — "use server" actions behind app/(fund)/accounts/safes.
 //   schemas.ts       — Zod schemas shared by forms and actions.
 //   types.ts         — shared types + SafeError.

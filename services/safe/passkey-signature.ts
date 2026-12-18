@@ -233,7 +233,7 @@ export const CONTRACT_SIGNATURE_STATIC_LENGTH = 65;
  * A standalone Safe contract signature for `owner`: the 65-byte static part
  * (r = owner, s = 65 = where the dynamic part starts, v = 0) followed by the
  * length-prefixed dynamic part. This is the form stored on
- * FundSafeSignature.signature and posted to the Transaction Service as one
+ * FundSafeSignature.signature and posted to Safe's queue service as one
  * confirmation; `packSignatures` (safe-tx.ts) re-offsets `s` when several
  * signatures are concatenated.
  */

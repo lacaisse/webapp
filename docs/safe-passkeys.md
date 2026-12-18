@@ -363,7 +363,8 @@ before proposing a transfer, rejection or conversion step (the proposal is unsig
 proposer can withdraw it); legacy server-key proposers are, and every owner change is gated. A caller
 handles `reauth_required` with `useStepUp`. **Mirror failures**: when the queue service
 refuses a proposal or a confirmation, the note is kept on the row (`errorMessage` with prefix
-`tx_service:`) and shown on the pending card; sync's re-propose clears it.
+`tx_service:`) and shown on the pending card; sync clears it once the service holds the
+transaction with our signatures.
 Mirror rules for operators: each signature goes in its own request; a proposal or a
 confirmation the service already has counts as done; a failure stays on the row with the
 `tx_service:` prefix and is retried on every sync; when the pending list cannot be read, that

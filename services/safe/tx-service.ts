@@ -274,6 +274,7 @@ export async function listPendingTransactions(a: {
 }): Promise<TxServiceMultisigTx[]> {
   const safe = getAddress(a.safeAddress);
   const out: TxServiceMultisigTx[] = [];
+  let skipped = 0;
   for (let page = 0; page < MAX_PAGES; page++) {
     const offset = page * PAGE_SIZE;
     // `next` is ignored: pages are walked by offset.
@@ -284,19 +285,33 @@ export async function listPendingTransactions(a: {
     if (r.status === 422 && /does not exist/i.test(errorMessage(r))) return out;
     if (!ok(r)) throw httpError("GET", path, r);
     const json = parseJson("GET", path, r);
-    const { results, count } = shaped("GET", path, () => {
+    const { entries, count } = shaped("GET", path, () => {
       const env = obj(json, "page");
       if (!Array.isArray(env.results)) throw new ShapeError("results is not an array");
       return {
-        results: env.results.map(parseMultisigTx),
+        entries: env.results as unknown[],
         count: env.count === null || env.count === undefined ? null : int(env.count, "count"),
       };
     });
-    out.push(
-      ...results.filter((t) => t.chainId === a.chainId && t.safe.toLowerCase() === safe.toLowerCase()),
-    );
-    if (results.length < PAGE_SIZE) break;
-    if (count !== null && offset + results.length >= count) break;
+    // Each entry on its own: one that does not parse is skipped. Our own
+    // transactions are matched by hash and checked against our own fields,
+    // so a skipped entry is one sync would not have used.
+    for (const entry of entries) {
+      let t: TxServiceMultisigTx;
+      try {
+        t = parseMultisigTx(entry);
+      } catch (e) {
+        if (!(e instanceof ShapeError)) throw e;
+        skipped++;
+        continue;
+      }
+      if (t.chainId === a.chainId && t.safe.toLowerCase() === safe.toLowerCase()) out.push(t);
+    }
+    if (entries.length < PAGE_SIZE) break;
+    if (count !== null && offset + entries.length >= count) break;
+  }
+  if (skipped > 0) {
+    console.warn("[safe] queue service list: entries skipped", safe, a.chainId, skipped);
   }
   return out;
 }

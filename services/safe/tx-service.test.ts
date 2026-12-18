@@ -338,8 +338,39 @@ describe("listPendingTransactions", () => {
     });
   });
 
-  it("rejects a malformed transaction", async () => {
-    stubFetch(() => json(200, page([apiTx(1, { nonce: "0x1" })])));
+  it("skips an entry that does not parse, keeps the others and warns with the count only", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubFetch(() => json(200, page([apiTx(1, { nonce: "0x1" }), apiTx(2), "not an object"])));
+    const list = await listPendingTransactions({ chainId: 100, safeAddress: SAFE });
+    expect(list.map((t) => t.nonce)).toEqual([2]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith("[safe] queue service list: entries skipped", SAFE_CS, 100, 2);
+    warn.mockRestore();
+  });
+
+  it("pages on the raw page length, skipped entries included", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let n = 0;
+    stubFetch(() =>
+      json(
+        200,
+        page(
+          n++ === 0
+            ? [...Array.from({ length: 99 }, (_, i) => apiTx(i)), apiTx(99, { safeTxHash: "nope" })]
+            : [apiTx(100)],
+          101,
+        ),
+      ),
+    );
+    const list = await listPendingTransactions({ chainId: 100, safeAddress: SAFE });
+    expect(calls.map((c) => c.url)).toEqual([listUrl(100, 0), listUrl(100, 100)]);
+    expect(list).toHaveLength(100);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("still rejects a malformed envelope with good entries", async () => {
+    stubFetch(() => json(200, { count: "many", results: [apiTx(1)] }));
     await expect(listPendingTransactions({ chainId: 100, safeAddress: SAFE })).rejects.toMatchObject({
       code: "tx_service",
     });
@@ -413,6 +444,16 @@ describe("proposeTransaction", () => {
   it("resolves on a 201 with our hash (any case)", async () => {
     stubFetch(() => json(201, apiTx(7, { safeTxHash: HASH.toUpperCase().replace("0X", "0x") })));
     await expect(propose()).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ["an empty body", () => new Response("", { status: 201 })],
+    ["a body that is not JSON", () => new Response("<html>created</html>", { status: 201 })],
+    ["JSON without safeTxHash", () => json(201, {})],
+  ])("throws tx_service on a 201 with %s, after a single request", async (_what, answer) => {
+    stubFetch(answer);
+    await expect(propose()).rejects.toMatchObject({ code: "tx_service" });
+    expect(calls).toHaveLength(1);
   });
 
   it("throws on a 201 with another hash", async () => {

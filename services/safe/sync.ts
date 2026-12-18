@@ -11,6 +11,7 @@ import { retireServerKeys } from "./migration";
 import { expectedPasskeyOrigin, passkeySignatureOrigin } from "./passkey-origin";
 import { parseContractSignature } from "./passkey-signature";
 import {
+  MIRROR_ERROR_PREFIX,
   MISMATCH_ERROR_PREFIX,
   checkStoredTransaction,
   clearMirrorFailure,
@@ -260,7 +261,7 @@ export async function syncSafe(a: {
     // with lost bookkeeping, or an owner ran it from Safe{Wallet}) or another
     // transaction consumed the nonce. The Safe's own ExecutionSuccess /
     // ExecutionFailure event, indexed by safeTxHash, tells which — no
-    // Transaction Service needed.
+    // Safe service needed.
     if (state.nonce > tx.nonce) {
       let seen: Awaited<ReturnType<typeof findSafeExecution>> = null;
       try {
@@ -424,6 +425,10 @@ export async function syncSafe(a: {
           } catch (e) {
             await noteMirrorFailure(a.fundId, tx.id, e);
           }
+        } else if (tx.errorMessage?.startsWith(MIRROR_ERROR_PREFIX)) {
+          // The service holds the transaction with all our signatures: a
+          // mirror notice recorded on an earlier attempt no longer applies.
+          await clearMirrorFailure(a.fundId, tx.id);
         }
 
         // (2a) import Safe{Wallet} confirmations we don't have yet.
