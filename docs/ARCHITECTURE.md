@@ -361,7 +361,8 @@ From [`.env.example`](../.env.example):
 | `CRON_SECRET` | Authorizes cron requests; required on every deployed instance. |
 | `CSP_REPORT_ONLY` | `1` = the script policy is only reported, not enforced (`lib/csp.ts`). |
 | `LOCAL_CHAIN_RPC_URL` / `LOCAL_CHAIN_ID` | Local node for tests only; never on a deployment. `LOCAL_CHAIN_ID` must be set when the node forks one chain (otherwise every chain goes to it). |
-| `SAFE_TX_SERVICE_URL` / `SAFE_TX_SERVICE_URL_CELO` | Optional Transaction Service bases (Gnosis / Celo). |
+| `SAFE_QUEUE_SERVICE_URL` | Optional Safe Queue Service base (default `https://api.safe.global/queue`, both chains); used for the Safe{Wallet} mirror. |
+| `SAFE_TX_SERVICE_URL` / `SAFE_TX_SERVICE_URL_CELO` | Optional Transaction Service bases (Gnosis / Celo); now only for Safe info. |
 | `RESEND_API_KEY` / `EMAIL_FROM` | Transactional email. |
 | `CITIZENPAY_API_BASE_URL` | Treasury API root (unset ⇒ mock mode). |
 | `CITIZENPAY_BUNDLER_URL` | 4337 bundler/paymaster for token mint/burn. |
