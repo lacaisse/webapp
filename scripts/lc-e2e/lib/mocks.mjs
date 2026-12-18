@@ -68,7 +68,7 @@ export async function startTxService() {
   let failNextResponse = null;
   const now = () => new Date().toISOString();
 
-  const oldView = ({ wire: _wire, ...t }) => t;
+  const oldView = (t) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== "wire"));
   const queueConfirmation = (c) => ({
     owner: c.owner,
     signature: c.signature,
