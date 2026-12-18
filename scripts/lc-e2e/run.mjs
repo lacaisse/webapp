@@ -411,6 +411,7 @@ async function main() {
     `Egress refused or answered locally: ${egress.join(", ") || "none"}`,
     `RPC methods: ${Object.entries(proxy.stats).map(([m, n]) => `${m} ×${n}`).join(", ")}`,
     `Transaction service calls: ${tx.calls.length}; mails in the sink: ${mail.mails.length}`,
+    `Transaction service routes: ${Object.entries(tx.calls.reduce((m, c) => { const k = c.replace(/0x[0-9a-fA-F]{40,64}/g, "<hex>"); m[k] = (m[k] ?? 0) + 1; return m; }, {})).map(([k, n]) => `${k} ×${n}`).join(", ") || "none"}`,
     "",
   ].join("\n");
   const reportDir = join(ROOT, "reports");
