@@ -108,7 +108,8 @@ export async function confirmSafeAddress(a: Who & { address: string }): Promise<
   const state = await readSafeState({ chainId: safe.chainId, safeAddress: address });
   if (!state.deployed) throw new SafeError("invalid_state", "No Safe at this address on chain");
   // A Celo row: whose Safe it is, by the activation's own verdict (taken:
-  // celo_address_taken; cannot verify: relayer_failed), before any seal.
+  // celo_address_taken; cannot verify: celo_unverified, or relayer_failed
+  // when a read fails), before any seal.
   if (safe.primarySafeId) await requireCeloSafeOurs({ fundId: a.fundId, celoSafeId: safe.id });
   const config = await readSafeConfig({ chainId: safe.chainId, safeAddress: address });
   const drift = describeSafeConfigDrift(safe.chainId, config);

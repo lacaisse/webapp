@@ -1607,7 +1607,7 @@ describe("the verdict before confirming an unsealed Celo row (L4)", () => {
       clearCeloVerdictCache();
       foundersExecute(RIGGED, { owners: chain.gnosis.owners, threshold: 2, nonce: 0 });
       chain.storageDirty = false;
-      await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).rejects.toMatchObject({ code: "relayer_failed" });
+      await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).rejects.toMatchObject({ code: "celo_unverified" });
       // Logs not readable and storage changed: cannot verify.
       clearCeloVerdictCache();
       chain.storageDirty = true;

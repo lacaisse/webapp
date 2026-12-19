@@ -1144,7 +1144,7 @@ function isCode(code: string): code is SafeError["code"] {
 //      on a node without eth_getProof), or
 //      the first execution is exactly our update at nonce 0 (ours, sent by
 //      anyone). Anything else is "taken", for good. A history that cannot be
-//      read completely is "cannot verify": relayer_failed, nothing changes.
+//      read completely is "cannot verify": celo_unverified, nothing changes.
 
 type Verdict =
   | { kind: "absent" }
@@ -1342,7 +1342,8 @@ async function freshOrHistory(
  * confirmed (address-confirm.ts): the same verdict as the activation. Ours,
  * or fresh without an owner update, passes; taken (with an owner update)
  * throws celo_address_taken; anything that cannot be decided now throws
- * relayer_failed (cannot verify), as the activation does.
+ * celo_unverified (cannot verify; relayer_failed when a read fails), as the
+ * activation does.
  */
 export async function requireCeloSafeOurs(a: { fundId: string; celoSafeId: string }): Promise<void> {
   const row = await prisma.fundSafe.findFirst({
@@ -1366,7 +1367,7 @@ export async function requireCeloSafeOurs(a: { fundId: string; celoSafeId: strin
   // from the team's own later transactions on this active Safe: cannot verify.
   if (verdict.kind === "taken" && tx) throw new SafeError(TAKEN, "Address taken on Celo");
   if (verdict.kind === "ours" || (verdict.kind === "fresh" && !tx)) return;
-  throw new SafeError("relayer_failed", `The Celo Safe cannot be verified (${verdict.kind})`);
+  throw new SafeError("celo_unverified", `The Celo Safe cannot be verified (${verdict.kind})`);
 }
 
 /** Taken for good: the row stays ACTIVATING with that code, the update back to PENDING. */

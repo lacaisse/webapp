@@ -928,7 +928,7 @@
         "activation_stale": "De ondertekenaars op Gnosis zijn intussen gewijzigd, dus er is niets verstuurd. Begin de activering opnieuw.",
         "relayer_no_gas": "De relayer van La Caisse heeft niet genoeg CELO om de netwerkkosten te betalen. Stuur CELO naar zijn adres (op de pagina Rekeningen) en probeer het opnieuw.",
         "celo_address_taken": "Iemand met de sleutels van de oorspronkelijke ondertekenaars heeft dit adres op Celo al gebruikt. Stuur er geen geld naartoe; de rekening op Gnosis blijft onaangetast. Neem contact op met support.",
-        "celo_unverified": "Het adres op Celo kon nu niet worden gecontroleerd, dus er is niets verstuurd: er wordt niets naartoe gestuurd zolang het niet gecontroleerd kan worden. Probeer het later opnieuw; neem contact op met support als dit blijft gebeuren.",
+        "celo_unverified": "Het adres op Celo kon nu niet worden gecontroleerd. Er wordt niets naartoe gestuurd zolang het niet gecontroleerd kan worden. Probeer het later opnieuw; neem contact op met support als dit blijft gebeuren.",
         "unknown": "Er ging iets mis. Probeer het opnieuw.",
         "tokenNotEnabled": "Deze token is niet ingeschakeld voor dit fonds (Instellingen → Token).",
         "nameRequired": "Voer een naam in.",

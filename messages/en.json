@@ -945,7 +945,7 @@
         "activation_stale": "The signers changed on Gnosis in the meantime, so nothing was sent. Start the activation again.",
         "relayer_no_gas": "La Caisse's relayer does not have enough CELO to pay the network fee. Send CELO to its address (shown on Accounts), then try again.",
         "celo_address_taken": "Someone with the original signers' keys has already used this address on Celo. Do not send money there; the account on Gnosis is not affected. Contact support.",
-        "celo_unverified": "The address on Celo could not be checked right now, so nothing was sent: nothing is sent there until it can be checked. Try again later; if this keeps happening, contact support.",
+        "celo_unverified": "The address on Celo could not be checked right now. Nothing is sent there until it can be checked. Try again later; if this keeps happening, contact support.",
         "unknown": "Something went wrong. Try again.",
         "tokenNotEnabled": "This token is not enabled for this fund (Settings → Token).",
         "nameRequired": "Enter a name.",

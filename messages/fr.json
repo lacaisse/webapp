@@ -945,7 +945,7 @@
         "activation_stale": "Les signataires ont changé sur Gnosis entre-temps : rien n'a été envoyé. Recommencez l'activation.",
         "relayer_no_gas": "Le relayeur de La Caisse n'a pas assez de CELO pour payer les frais de réseau. Envoyez des CELO à son adresse (indiquée sur la page Comptes), puis réessayez.",
         "celo_address_taken": "Quelqu'un disposant des clés des signataires d'origine a déjà utilisé cette adresse sur Celo. N'y envoyez pas d'argent ; le compte sur Gnosis n'est pas concerné. Contactez le support.",
-        "celo_unverified": "L'adresse sur Celo n'a pas pu être vérifiée pour le moment, donc rien n'a été envoyé : rien n'y est envoyé tant qu'elle ne peut pas être vérifiée. Réessayez plus tard ; si cela se répète, contactez le support.",
+        "celo_unverified": "L'adresse sur Celo n'a pas pu être vérifiée pour le moment. Rien n'y est envoyé tant qu'elle ne peut pas être vérifiée. Réessayez plus tard ; si cela se répète, contactez le support.",
         "unknown": "Une erreur s'est produite. Réessayez.",
         "tokenNotEnabled": "Ce jeton n'est pas activé pour cette caisse (Paramètres → Jeton).",
         "nameRequired": "Saisissez un nom.",

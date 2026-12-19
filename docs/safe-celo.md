@@ -129,7 +129,7 @@ meanwhile.
 approval and deployment refuse, and the panel says not to send money there. "Cancel" deletes the
 row but the next start finds it taken again. **Cannot verify**: the history is incomplete, or storage
 changed without a logged execution, or logs and state disagree (`celo_unverified`: the panel says
-the address could not be checked and nothing was sent; a failed read is `relayer_failed`). Nothing changes
+the address could not be checked and nothing is sent there until it can be; a failed read is `relayer_failed`). Nothing changes
 and it is tried again later. A node without `eth_getProof` falls back to the log rules alone.
 "Ours" and "taken" are cached for 5 minutes, "fresh" never.
 

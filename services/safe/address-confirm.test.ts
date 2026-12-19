@@ -185,7 +185,7 @@ describe("confirming a Celo Safe's address (lc3)", () => {
     await confirmSafeAddress({ ...who, address: OLD_ADDRESS });
     expect(activation.requireCeloSafeOurs).not.toHaveBeenCalled(); // not for a Gnosis row
     const { SafeError } = await import("./types");
-    for (const code of ["celo_address_taken", "relayer_failed"] as const) {
+    for (const code of ["celo_address_taken", "celo_unverified", "relayer_failed"] as const) {
       activation.requireCeloSafeOurs.mockRejectedValueOnce(new SafeError(code, "no"));
       await expect(confirmSafeAddress({ ...celoWho, address: OLD_ADDRESS })).rejects.toMatchObject({ code });
       expect(celo().addressSeal).toBeNull();
