@@ -170,6 +170,7 @@ export type SafeErrorCode =
   | "activation_stale" // signers changed on Gnosis since approvals started
   | "relayer_no_gas" // the relayer can't pay for the send
   | "celo_address_taken" // the founding signers already used this address on Celo
+  | "celo_unverified" // the Celo address's history or state cannot settle whose Safe it is now: nothing is sent until it can
   | "tx_mismatch" // the stored fields do not decode to what the proposal says (services/safe/verify)
   | "signer_mismatch" // a passkey signer row does not match its derived address / pinned verifiers
   | "owner_key_changed" // a team member's active signing key is not the one the form showed

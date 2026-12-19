@@ -749,6 +749,9 @@ export async function headBlock(chainId: number): Promise<bigint> {
 
 export type StorageProof = "absent" | "fresh" | "used" | "unavailable";
 
+/** The codeHash (and storageHash) geth-style nodes give in eth_getProof for an account that does not exist. */
+const ZERO_HASH = `0x${"0".repeat(64)}`;
+
 /**
  * "fresh" by storage root: one eth_getProof(address, []) at `blockNumber`.
  * The account must hold SafeProxy 1.4.1's runtime code and its storageHash
@@ -756,8 +759,10 @@ export type StorageProof = "absent" | "fresh" | "used" | "unavailable";
  * which a hidden module, a guard, an approved hash still set or other owners
  * would change. It is the storage now, not a proof that nothing ever ran: an
  * execution undone to zero slots, the nonce included, gives the same root
- * (the caller reads the logs for that). No code: "absent". Code, but another root or code:
- * "used" (never fresh; the logs decide between ours and taken).
+ * (the caller reads the logs for that). No code: "absent" (codeHash
+ * keccak(""), or all-zero for a missing account once eth_getCode at that
+ * block shows no code). Code, but another root or code: "used" (never
+ * fresh; the logs decide between ours and taken).
  * "unavailable": the node does not answer eth_getProof (the caller falls
  * back to the log rule).
  */
@@ -776,6 +781,12 @@ export async function proveFoundingStorage(a: {
   }
   const codeHash = proof.codeHash.toLowerCase();
   if (codeHash === EMPTY_CODE_HASH) return "absent";
+  // A missing account: geth-style nodes answer an all-zero codeHash (and
+  // storageHash) instead of keccak(""). The code at the same block decides;
+  // a failed read throws relayer_failed (cannot verify), never "fresh".
+  if (codeHash === ZERO_HASH) {
+    return (await ownerCodeKind(a.chainId, a.address, a.blockNumber)) === "none" ? "absent" : "used";
+  }
   if (codeHash !== SAFE_PROXY_RUNTIME_CODE_HASH) return "used";
   const c = safeContractsFor(a.chainId);
   const fresh = freshSafeStorageRoot({
@@ -795,7 +806,7 @@ export async function readSafeHistory(
   const client = publicClientFor(chainId);
   const safe = getAddress(address);
   let requests = 0;
-  const incomplete = (why: string) => new SafeError("relayer_failed", `Celo history not readable completely: ${why}`);
+  const incomplete = (why: string) => new SafeError("celo_unverified", `Celo history not readable completely: ${why}`);
   try {
     const head = range.toBlock ?? (await client.getBlockNumber());
     const from = range.fromBlock ?? (await creationBlock(chainId, safe, head)) ?? BigInt(0);

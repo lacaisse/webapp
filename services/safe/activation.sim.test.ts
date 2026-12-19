@@ -493,6 +493,40 @@ describe.skipIf(!RUN)("Celo address taken before us (state override, eth_call on
     })).toBe("absent");
   }, 120_000);
 
+  it("a never-used address on real Celo is absent, whichever code hash the node gives for a missing account", async () => {
+    // Geth-style backends answer an all-zero codeHash for a missing account,
+    // others keccak(""): forno is load balanced, so ask several times.
+    const ar = await import("./activation-relayer");
+    const { publicClientFor } = await import("./relayer");
+    const { privateKeyToAddress } = await import("viem/accounts");
+    const address = privateKeyToAddress(generatePrivateKey());
+    const founding = { owners: [getAddress("0x0DB254712f61ceE38aC57A24E398c75de354AEe4")], threshold: 1 };
+    const head = (await ar.headBlock(CELO)) - BigInt(100);
+    const pause = () => new Promise((r) => setTimeout(r, 2000));
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      const blockNumber = head - BigInt(i * 10);
+      // A public node sometimes answers eth_getProof with an internal error
+      // ("unavailable"): asked again after a pause.
+      let got = "unavailable";
+      for (let attempt = 0; attempt < 5 && got === "unavailable"; attempt++) {
+        if (attempt > 0) await pause();
+        try {
+          const raw = await publicClientFor(CELO).getProof({ address, storageKeys: [], blockNumber });
+          seen.add(raw.codeHash.toLowerCase());
+        } catch {
+          continue;
+        }
+        got = await ar.proveFoundingStorage({ chainId: CELO, address, founding, blockNumber });
+      }
+      expect([blockNumber, got]).toEqual([blockNumber, "absent"]);
+    }
+    // Only the two known answers for a missing account were seen.
+    const { EMPTY_CODE_HASH } = await import("./storage-root");
+    expect(seen.size).toBeGreaterThan(0);
+    for (const h of seen) expect([EMPTY_CODE_HASH, `0x${"0".repeat(64)}`]).toContain(h);
+  }, 120_000);
+
   it("reads a real Safe's log history over a fixed range from its creation (split to the node's range limit)", async () => {
     const ar = await import("./activation-relayer");
     const safe = getAddress("0xb34bacf9662a2ac2b7874a66e22d8b0ecb5dfe33"); // created at block 85122941, unused

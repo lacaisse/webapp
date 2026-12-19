@@ -119,10 +119,17 @@ one of these holds (`activation.ts`, `storage-root.ts`, `activation-relayer.ts`)
 - **The full log history**: it shows the setup, and the first execution is nonce 0 with exactly
   our update's fields. Without an execution the Safe is fresh.
 
+**Absent**: no code at the address at the head block. The proof's code hash is keccak("") or,
+for a missing account on geth-style nodes, all zero; the all-zero answer and a proof that says
+"used" are confirmed with `eth_getCode` at the same block (no code: absent; a failed read: cannot
+verify). Absent only leads to our batch creating the proxy, which reverts whole if code appeared
+meanwhile.
+
 **Taken**: someone else executed first. The row stays `ACTIVATING` with `celo_address_taken`, start,
 approval and deployment refuse, and the panel says not to send money there. "Cancel" deletes the
 row but the next start finds it taken again. **Cannot verify**: the history is incomplete, or storage
-changed without a logged execution, or logs and state disagree (`relayer_failed`). Nothing changes
+changed without a logged execution, or logs and state disagree (`celo_unverified`: the panel says
+the address could not be checked and nothing is sent there until it can be; a failed read is `relayer_failed`). Nothing changes
 and it is tried again later. A node without `eth_getProof` falls back to the log rules alone.
 "Ours" and "taken" are cached for 5 minutes, "fresh" never.
 
