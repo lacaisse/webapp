@@ -82,7 +82,7 @@ const isLocalUrl = (u) => {
  */
 async function assertSafeEnv(env, { pgPort, relayerKey, anvilUrl }) {
   const problems = [];
-  for (const k of ["LOCAL_CHAIN_RPC_URL", "SAFE_TX_SERVICE_URL", "RESEND_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY"]) {
+  for (const k of ["LOCAL_CHAIN_RPC_URL", "SAFE_TX_SERVICE_URL", "SAFE_QUEUE_SERVICE_URL", "RESEND_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY"]) {
     if (!isLocalUrl(env[k])) problems.push(`${k} is not local: ${env[k]}`);
   }
   for (const k of ["DATABASE_URL", "DIRECT_URL"]) {
@@ -234,6 +234,7 @@ async function main() {
     // Only the old code uses it: its RPC URL is fixed to Alchemy, the trap answers it from the fork.
     ALCHEMY_API_KEY: "lc-e2e-not-a-key",
     SAFE_TX_SERVICE_URL: tx.url,
+    SAFE_QUEUE_SERVICE_URL: tx.queueUrl,
     RESEND_API_KEY: "re_lc_e2e_not_a_key",
     RESEND_BASE_URL: mail.url,
     EMAIL_FROM: "La Caisse E2E <e2e@example.org>",
@@ -410,6 +411,7 @@ async function main() {
     `Egress refused or answered locally: ${egress.join(", ") || "none"}`,
     `RPC methods: ${Object.entries(proxy.stats).map(([m, n]) => `${m} ×${n}`).join(", ")}`,
     `Transaction service calls: ${tx.calls.length}; mails in the sink: ${mail.mails.length}`,
+    `Transaction service routes: ${Object.entries(tx.calls.reduce((m, c) => { const k = c.replace(/0x[0-9a-fA-F]{40,64}/g, "<hex>"); m[k] = (m[k] ?? 0) + 1; return m; }, {})).map(([k, n]) => `${k} ×${n}`).join(", ") || "none"}`,
     "",
   ].join("\n");
   const reportDir = join(ROOT, "reports");

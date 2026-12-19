@@ -43,7 +43,6 @@ const txService = vi.hoisted(() => ({
   isTxServiceEnabled: vi.fn(),
   proposeTransaction: vi.fn(),
   confirmTransaction: vi.fn(),
-  getMultisigTransaction: vi.fn(),
 }));
 vi.mock("@/services/safe/tx-service", () => txService);
 
@@ -900,9 +899,9 @@ describe("proposeTokenTransfer", () => {
       chainId: 100,
       safeAddress: SAFE,
       safeTxHash: proposed.safeTxHash,
-      sender: A,
       signature: sigFor("enc-1a"),
     });
+    expect(txService.proposeTransaction.mock.calls[0][0]).not.toHaveProperty("sender");
 
     await signTransaction({ fundId: FUND.id, transactionId: proposed.transactionId, userId: "u-b" });
     expect(txService.confirmTransaction).toHaveBeenCalledTimes(1);

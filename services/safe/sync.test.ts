@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // services/safe/sync.ts against an in-memory Prisma (test-fake-prisma.ts),
 // with the real proposals.ts for execution / bookkeeping. Chain reads, the
-// Safe Tx Service and signature recovery are faked.
+// Safe queue service and signature recovery are faked.
 vi.mock("server-only", () => ({}));
 // No Celo activation holds a key here (key-hold.ts has its own tests).
 vi.mock("@/services/safe/key-hold", () => ({ serverKeyHeldForCelo: async () => false }));
@@ -30,7 +30,6 @@ const txService = vi.hoisted(() => ({
   isTxServiceEnabled: vi.fn(),
   proposeTransaction: vi.fn(),
   confirmTransaction: vi.fn(),
-  getMultisigTransaction: vi.fn(),
   listPendingTransactions: vi.fn(),
 }));
 vi.mock("@/services/safe/tx-service", () => txService);
@@ -70,6 +69,8 @@ import { safeAddressFor, sortSafeOwners } from "./safe-address";
 import { fake, resetFake } from "./test-fake-prisma";
 import { getPairs } from "./paired";
 import { syncSafe } from "./sync";
+import type { TxServiceMultisigTx } from "./tx-service";
+import type { Address, Hex } from "./types";
 
 const db = fake.db;
 const FUND_ID = "fund-1";
@@ -84,6 +85,34 @@ const P = getAddress("0x1111111111111111111111111111111111111111"); // a member'
 const EXEC_HASH = `0x${"e1".repeat(32)}`;
 const EXT_HASH = `0x${"e2".repeat(32)}`;
 const sig = (b: string) => `0x${b.repeat(65)}`;
+
+// A pending transaction as listPendingTransactions returns it.
+function remoteTx(
+  hash: string,
+  confirmations: { owner: string; signature: string; signatureType?: string }[],
+): TxServiceMultisigTx {
+  return {
+    safe: SAFE,
+    chainId: 100,
+    safeTxHash: hash as Hex,
+    nonce: 0,
+    to: A,
+    value: "0",
+    data: null,
+    operation: 0,
+    txHash: null,
+    executed: false,
+    failed: null,
+    created: "",
+    proposer: null,
+    confirmations: confirmations.map((c) => ({
+      owner: c.owner as Address,
+      signature: c.signature as Hex,
+      signatureType: c.signatureType ?? "EOA",
+      created: "",
+    })),
+  };
+}
 
 function chain(owners: string[], threshold: number, nonce: number) {
   relayer.readSafeState.mockResolvedValue({ deployed: true, owners, threshold, nonce });
@@ -123,7 +152,6 @@ beforeEach(() => {
   relayer.isRelayerConfigured.mockReturnValue(true);
   relayer.execSafeTransaction.mockResolvedValue({ txHash: EXEC_HASH });
   txService.isTxServiceEnabled.mockReturnValue(true);
-  txService.getMultisigTransaction.mockResolvedValue(null);
   txService.listPendingTransactions.mockResolvedValue([]);
   relayer.findSafeExecution.mockResolvedValue(null);
   relayer.readSafeConfig.mockResolvedValue({});
@@ -203,7 +231,7 @@ describe("passkey owners in sync", () => {
     const dyn = webauthnPart("https://acme.lacaisse.eu");
     const sig = contractSignature(P, dyn);
     txService.listPendingTransactions.mockResolvedValue([
-      { safeTxHash: EXT_HASH, confirmations: [{ owner: P, signature: sig, signatureType: "CONTRACT_SIGNATURE" }] },
+      remoteTx(EXT_HASH, [{ owner: P, signature: sig, signatureType: "CONTRACT_SIGNATURE" }]),
     ]);
     relayer.verifyContractSignature.mockResolvedValueOnce(false);
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
@@ -253,17 +281,7 @@ describe("syncSafe", () => {
     const tx = addTx();
     db.fundSafeSignature.push({ id: "s-a", transactionId: tx.id, ownerAddress: A, signature: sig("1a"), source: "LACAISSE" });
     txService.listPendingTransactions.mockResolvedValue([
-      {
-        safeTxHash: tx.safeTxHash,
-        nonce: 0,
-        isExecuted: false,
-        isSuccessful: null,
-        transactionHash: null,
-        executionDate: null,
-        confirmations: [
-          { owner: X.toLowerCase(), signature: sig("2b"), signatureType: "EOA", submissionDate: "" },
-        ],
-      },
+      remoteTx(tx.safeTxHash, [{ owner: X.toLowerCase(), signature: sig("2b") }]),
     ]);
     recoverSafeTxSigner.mockResolvedValue(X);
 
@@ -281,14 +299,7 @@ describe("syncSafe", () => {
   it("skips a confirmation whose signature does not recover to its owner", async () => {
     const tx = addTx();
     txService.listPendingTransactions.mockResolvedValue([
-      {
-        safeTxHash: tx.safeTxHash,
-        isExecuted: false,
-        isSuccessful: null,
-        transactionHash: null,
-        executionDate: null,
-        confirmations: [{ owner: X, signature: sig("2b"), signatureType: "EOA", submissionDate: "" }],
-      },
+      remoteTx(tx.safeTxHash, [{ owner: X, signature: sig("2b") }]),
     ]);
     recoverSafeTxSigner.mockResolvedValue(Y);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -339,15 +350,34 @@ describe("syncSafe", () => {
     expect(db.tokenOperation).toHaveLength(1);
   });
 
-  it("re-proposes to the Transaction Service a PENDING tx the service does not know", async () => {
+  it("re-proposes to the queue service a PENDING tx the service does not know", async () => {
     const tx = addTx();
     db.fundSafeSignature.push({ id: "s-a", transactionId: tx.id, ownerAddress: A, signature: sig("1a"), source: "LACAISSE" });
 
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
 
     expect(txService.proposeTransaction).toHaveBeenCalledWith(
-      expect.objectContaining({ safeTxHash: tx.safeTxHash, sender: A, signature: sig("1a") }),
+      expect.objectContaining({ safeTxHash: tx.safeTxHash, signature: sig("1a") }),
     );
+    expect(txService.proposeTransaction.mock.calls[0][0]).not.toHaveProperty("sender");
+  });
+
+  it("skips the mirror for the pass when the queue list fails, and runs the rest", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const tx = addTx();
+    db.fundSafeSignature.push({ id: "s-a", transactionId: tx.id, ownerAddress: A, signature: sig("1a"), source: "LACAISSE" });
+    txService.listPendingTransactions.mockRejectedValue(new Error("HTTP 429: rate limited"));
+
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+
+    expect(txService.listPendingTransactions).toHaveBeenCalledTimes(1);
+    expect(txService.proposeTransaction).not.toHaveBeenCalled();
+    expect(txService.confirmTransaction).not.toHaveBeenCalled();
+    expect(tx.errorMessage ?? null).toBeNull();
+    expect(warn).toHaveBeenCalledWith("[safe-sync] queue service list failed", SAFE_ID, expect.stringContaining("429"));
+    // The rest of the pass still ran: the safe was marked synced.
+    expect(db.fundSafe.find((s) => s.id === SAFE_ID)?.lastSyncedAt).toBeInstanceOf(Date);
+    warn.mockRestore();
   });
 
   it("never touches the Transaction Service for a Safe with team-only owners", async () => {
@@ -498,23 +528,36 @@ describe("syncSafe superseded annotation (S12)", () => {
 });
 
 describe("sync and the check against the proposal (plan lc2)", () => {
-  const remoteOf = (hash: string, confirmations: { owner: string; signature: string }[]) => ({
-    safeTxHash: hash,
-    nonce: 0,
-    isExecuted: false,
-    isSuccessful: null,
-    transactionHash: null,
-    executionDate: null,
-    confirmations: confirmations.map((c) => ({ ...c, signatureType: "EOA", submissionDate: "" })),
-  });
+  const remoteOf = remoteTx;
 
   it("mirrors passkey signatures too", async () => {
     const tx = addTx();
     db.fundSafeSignature.push({ id: "s-p", transactionId: tx.id, ownerAddress: P, signature: sig("3c"), source: "PASSKEY" });
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
     expect(txService.proposeTransaction).toHaveBeenCalledWith(
-      expect.objectContaining({ safeTxHash: tx.safeTxHash, sender: P, signature: sig("3c") }),
+      expect.objectContaining({ safeTxHash: tx.safeTxHash, signature: sig("3c") }),
     );
+    expect(txService.proposeTransaction.mock.calls[0][0]).not.toHaveProperty("sender");
+  });
+
+  it("clears a mirror notice once the service holds the transaction with all our signatures", async () => {
+    const tx = addTx({ errorMessage: "tx_service: POST /api/v1/multisig-transactions: response is not JSON" });
+    db.fundSafeSignature.push({ id: "s-a", transactionId: tx.id, ownerAddress: A, signature: sig("1a"), source: "LACAISSE" });
+    txService.listPendingTransactions.mockResolvedValue([remoteOf(tx.safeTxHash, [{ owner: A.toLowerCase(), signature: sig("1a") }])]);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(txService.proposeTransaction).not.toHaveBeenCalled();
+    expect(txService.confirmTransaction).not.toHaveBeenCalled();
+    expect(tx).toMatchObject({ status: "PENDING", errorMessage: null });
+  });
+
+  it("leaves an error that is not a mirror notice alone when the service holds everything", async () => {
+    const tx = addTx({ errorMessage: "relayer_no_gas: top up the relayer" });
+    db.fundSafeSignature.push({ id: "s-a", transactionId: tx.id, ownerAddress: A, signature: sig("1a"), source: "LACAISSE" });
+    txService.listPendingTransactions.mockResolvedValue([remoteOf(tx.safeTxHash, [{ owner: A.toLowerCase(), signature: sig("1a") }])]);
+    await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
+    expect(txService.proposeTransaction).not.toHaveBeenCalled();
+    expect(txService.confirmTransaction).not.toHaveBeenCalled();
+    expect(tx).toMatchObject({ status: "PENDING", errorMessage: "relayer_no_gas: top up the relayer" });
   });
 
   it("sends again our confirmations the service does not have", async () => {
@@ -808,7 +851,9 @@ describe("sync and the origin of imported passkey confirmations", () => {
   async function importOne(owner: string, dynamicPart: `0x${string}`) {
     const tx = addTx({ safeTxHash: EXT_HASH });
     txService.listPendingTransactions.mockResolvedValue([
-      { safeTxHash: EXT_HASH, confirmations: [{ owner, signature: contractSignature(owner as `0x${string}`, dynamicPart), signatureType: "CONTRACT_SIGNATURE" }] },
+      remoteTx(EXT_HASH, [
+        { owner, signature: contractSignature(owner as `0x${string}`, dynamicPart), signatureType: "CONTRACT_SIGNATURE" },
+      ]),
     ]);
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
     return db.fundSafeSignature.filter((s) => s.transactionId === tx.id);
@@ -871,7 +916,7 @@ describe("sync and the origin of imported passkey confirmations", () => {
     const ours = contractSignature(PK, webauthnPart("https://acme.lacaisse.eu"));
     db.fundSafeSignature.push({ id: "s-ours", transactionId: tx.id, ownerAddress: PK, signature: ours, source: "LACAISSE" });
     txService.listPendingTransactions.mockResolvedValue([
-      { safeTxHash: EXT_HASH, confirmations: [{ owner: PK, signature: ours, signatureType: "CONTRACT_SIGNATURE" }] },
+      remoteTx(EXT_HASH, [{ owner: PK, signature: ours, signatureType: "CONTRACT_SIGNATURE" }]),
     ]);
     await syncSafe({ fundId: FUND_ID, safeId: SAFE_ID, force: true });
     expect(db.fundSafeSignature.filter((s) => s.transactionId === tx.id)).toEqual([

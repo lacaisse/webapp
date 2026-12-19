@@ -112,14 +112,14 @@ an ADMIN of the Safe's fund, the Safe is active, the transaction is pending and 
 6. `packSignatures` (`safe-tx.ts`) accepts 65-byte static signatures and standalone contract
    signatures together: static parts in ascending owner order, every dynamic part appended
    after all static parts with `s` rewritten to its final offset. `tryExecute` packs mixed
-   sets this way; the Transaction Service receives the standalone form (it derives
+   sets this way; Safe's queue service receives the standalone form (it derives
    `CONTRACT_SIGNATURE` from `v = 0`), and sync imports contract confirmations after the
    owner contract accepted them.
 
 A **proposal by a passkey owner is stored unsigned** (`awaitingSignature: true`); the dialog
 runs the signing ceremony right after, so one click proposes and signs. A dismissed prompt
 leaves a valid unsigned proposal the member signs from the pending list (or withdraws). The
-Transaction Service mirror happens with the first signature.
+Mirror to Safe's queue service happens with the first signature.
 
 ## Signing host (`SIGNING_HOST`)
 
@@ -307,7 +307,7 @@ are decoded from the raw fields; when they cannot be confirmed the mail says so.
 
 ## Safe{Wallet} and sync
 
-A Safe is mirrored to the Transaction Service only when it has an external owner (and the
+A Safe is mirrored to Safe's queue service only when it has an external owner (and the
 service is enabled for the chain): external owners sign in Safe{Wallet} and sync imports their
 confirmations. Transactions **created** in Safe{Wallet} are not imported: La Caisse never
 shows or executes them, and a row whose nonce they used becomes `SUPERSEDED`. A `FAILED` row
@@ -361,9 +361,14 @@ contract on the relayer's gas.
 **Step-up** (list in AGENTS.md "Step-up"): a passkey owner is not asked to re-authenticate
 before proposing a transfer, rejection or conversion step (the proposal is unsigned and the
 proposer can withdraw it); legacy server-key proposers are, and every owner change is gated. A caller
-handles `reauth_required` with `useStepUp`. **Mirror failures**: when the Transaction Service
+handles `reauth_required` with `useStepUp`. **Mirror failures**: when the queue service
 refuses a proposal or a confirmation, the note is kept on the row (`errorMessage` with prefix
-`tx_service:`) and shown on the pending card; sync's re-propose clears it.
+`tx_service:`) and shown on the pending card; sync clears it once the service holds the
+transaction with our signatures.
+Mirror rules for operators: each signature goes in its own request; a proposal or a
+confirmation the service already has counts as done; a failure stays on the row with the
+`tx_service:` prefix and is retried on every sync; when the pending list cannot be read, that
+Safe's mirror step is skipped for the pass. `SAFE_QUEUE_SERVICE_URL` overrides the service base.
 
 ## Tests
 
@@ -397,7 +402,7 @@ Exercised on chain:
 | Migration swap of a server key to its member's passkey (proposed + co-signed with server keys) | `0xf7e7aa1c…c5b0` (nonce 4, `migration: server_key`); sync turned the owner row into `PASSKEY`, the `FundSigner` got `retiredAt` and its ciphertext erased |
 | Second migration swap proposed with a server key and co-signed by the migrated member's **passkey** (mixed ECDSA + contract set in one `execTransaction`) | `0x08d15701…764f` (nonce 5); second `FundSigner` retired + erased |
 | Known-answer vector (unit test) | `isValidSignatureForSigner` on the factory answered `0x1626ba7e` at block 49068533 |
-| Transaction Service mirror with a contract signature (review follow-up, `--mirror`): threshold change 2 → 3 proposed by a passkey owner on the Safe that now has an external owner, confirmed by a second passkey | the service listed the proposal with sender = the signer contract and a `CONTRACT_SIGNATURE` confirmation (417 bytes), then the second one; executed `0x8ade302b…7a69` (safeTxHash `0x3a8e3921…5970`), shown executed on the service with both confirmations |
+| Mirror with a contract signature (earlier Transaction Service route; the queue service route is not exercised live yet) (review follow-up, `--mirror`): threshold change 2 → 3 proposed by a passkey owner on the Safe that now has an external owner, confirmed by a second passkey | the service listed the proposal with sender = the signer contract and a `CONTRACT_SIGNATURE` confirmation (417 bytes), then the second one; executed `0x8ade302b…7a69` (safeTxHash `0x3a8e3921…5970`), shown executed on the service with both confirmations |
 
 Earlier attempts of the same run left two discarded artefacts on chain (signer proxies
 `0xc704…df5a`, `0xCe7d…5B5d`, `0x5239…2FcE` and Safe `0xC4F1…40Ae`, deploy `0x3144e275…ac04`):

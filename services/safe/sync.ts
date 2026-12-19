@@ -11,6 +11,7 @@ import { retireServerKeys } from "./migration";
 import { expectedPasskeyOrigin, passkeySignatureOrigin } from "./passkey-origin";
 import { parseContractSignature } from "./passkey-signature";
 import {
+  MIRROR_ERROR_PREFIX,
   MISMATCH_ERROR_PREFIX,
   checkStoredTransaction,
   clearMirrorFailure,
@@ -40,7 +41,7 @@ import {
 } from "./tx-service";
 import { isSafeError, type Address, type Hex, type SafeTxSummary } from "./types";
 
-// Mirror a fund Safe's chain + Safe Transaction Service state into the DB:
+// Mirror a fund Safe's chain + Safe queue service state into the DB:
 // owners / threshold, confirmations made in Safe{Wallet}, transactions
 // executed outside La Caisse, nonces consumed by another transaction. Then
 // execute whatever now meets its threshold. Scoped like proposals.ts: the
@@ -55,7 +56,7 @@ import { isSafeError, type Address, type Hex, type SafeTxSummary } from "./types
 // their check (services/safe/verify); execution checks again regardless.
 
 const MIN_SYNC_INTERVAL_MS = 30 * 1000;
-// A Safe has at most a handful of owners; a hostile or buggy tx-service answer
+// A Safe has at most a handful of owners; a hostile or buggy queue service answer
 // with thousands of confirmations must not burn CPU on signature recovery
 // (review S20).
 const MAX_CONFIRMATIONS_PER_TX = 50;
@@ -199,7 +200,7 @@ export async function syncSafe(a: {
   });
   const ownerSet = new Set(owners.map((o) => lc(o.address)));
 
-  // The Transaction Service only matters when an owner signs outside La
+  // Safe's queue service only matters when an owner signs outside La
   // Caisse: with team-only owners nothing external can ever arrive, so we
   // don't spend the API quota on it.
   const ownerRows = await prisma.fundSafeOwner.findMany({
@@ -239,14 +240,17 @@ export async function syncSafe(a: {
     orderBy: [{ nonce: "asc" }, { createdAt: "asc" }],
   });
 
-  // One read for the whole Safe: its open proposals on the service, by hash.
+  // One read for the whole Safe: its open proposals on Safe's queue service,
+  // by hash. When it fails, the mirror steps (2a-2c) wait for the next pass.
   let remoteByHash = new Map<string, TxServiceMultisigTx>();
+  let listFailed = false;
   if (serviceOn && txs.some((t) => t.status === "PENDING")) {
     try {
       const list = await listPendingTransactions({ chainId: safe.chainId, safeAddress });
       remoteByHash = new Map(list.map((r) => [lc(r.safeTxHash), r]));
     } catch (e) {
-      console.warn("[safe-sync] tx-service list failed", safe.id, messageOf(e));
+      listFailed = true;
+      console.warn("[safe-sync] queue service list failed", safe.id, messageOf(e));
     }
   }
 
@@ -257,7 +261,7 @@ export async function syncSafe(a: {
     // with lost bookkeeping, or an owner ran it from Safe{Wallet}) or another
     // transaction consumed the nonce. The Safe's own ExecutionSuccess /
     // ExecutionFailure event, indexed by safeTxHash, tells which — no
-    // Transaction Service needed.
+    // Safe service needed.
     if (state.nonce > tx.nonce) {
       let seen: Awaited<ReturnType<typeof findSafeExecution>> = null;
       try {
@@ -372,13 +376,13 @@ export async function syncSafe(a: {
       }
     }
 
-    if (serviceOn && checked) {
+    if (serviceOn && checked && !listFailed) {
       const remote = remoteByHash.get(lc(tx.safeTxHash));
       const safeTx = safeTxFromRow(tx);
       // Signatures made in La Caisse: server keys and passkeys.
       const local = tx.signatures.filter((s) => s.source === "LACAISSE" || s.source === "PASSKEY");
       if (!remote) {
-        // (2c) Never reached the service (proposed before the Safe was
+        // (2c) Never reached the queue service (proposed before the Safe was
         // indexed, or an outage): mirror it now with the signatures we hold,
         // so external owners can see and sign it.
         const [first, ...rest] = local;
@@ -389,7 +393,6 @@ export async function syncSafe(a: {
               safeAddress,
               tx: safeTx,
               safeTxHash: tx.safeTxHash as Hex,
-              sender: getAddress(first.ownerAddress),
               signature: first.signature as Hex,
             });
             for (const s of rest) {
@@ -422,6 +425,10 @@ export async function syncSafe(a: {
           } catch (e) {
             await noteMirrorFailure(a.fundId, tx.id, e);
           }
+        } else if (tx.errorMessage?.startsWith(MIRROR_ERROR_PREFIX)) {
+          // The service holds the transaction with all our signatures: a
+          // mirror notice recorded on an earlier attempt no longer applies.
+          await clearMirrorFailure(a.fundId, tx.id);
         }
 
         // (2a) import Safe{Wallet} confirmations we don't have yet.

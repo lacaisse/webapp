@@ -4,7 +4,7 @@
 // signer contract gets `clientDataFields` (passkey-signature.ts), the part of
 // the browser's clientDataJSON after the challenge, which starts with the
 // page's origin. Used by sync.ts to judge confirmations of PASSKEY owners
-// imported from the Safe Transaction Service.
+// imported from Safe's queue service.
 //
 // Strict: the dynamic part must be exactly the canonical ABI encoding of
 // (bytes, string, uint256, uint256), the fields must start with "origin" as

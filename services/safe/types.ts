@@ -137,7 +137,7 @@ export type SafeErrorCode =
   | "relayer_not_configured"
   | "relayer_failed" // send / receipt failure before or without a mined tx
   | "tx_reverted" // mined but status 0, or simulation reverted
-  | "tx_service" // Safe Transaction Service HTTP / shape error
+  | "tx_service" // Safe queue service / Transaction Service HTTP or shape error
   | "not_owner" // the acting signer is not an owner of the Safe
   | "already_signed"
   | "threshold" // not enough signatures to execute

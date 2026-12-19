@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Local stand-ins for the services the app talks to:
-// - a Safe Transaction Service (the endpoints services/safe/tx-service.ts
-//   calls), kept in memory;
+// - Safe's queue service and Transaction Service (the endpoints
+//   services/safe/tx-service.ts calls), kept in memory;
 // - a mail sink speaking the Resend API (`RESEND_BASE_URL`), kept in memory;
 // - an egress trap: the app runs with HTTP(S)_PROXY pointing here
 //   (NODE_USE_ENV_PROXY=1), so any request to a host that is not local is
@@ -10,6 +10,7 @@
 import { createServer, request as httpRequest } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { randomUUID } from "node:crypto";
+import { hashMessage, hashTypedData, recoverAddress } from "viem";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -39,16 +40,218 @@ async function readJson(req) {
 // The owner of a standalone contract signature: r (first word) holds the address.
 const ownerOf = (sig) => (typeof sig === "string" && sig.length >= 66 ? `0x${sig.slice(26, 66)}` : null);
 
+/**
+ * Who made `sig` over `safeTxHash`, read the way the Safe contract does from the v byte of the first 65 bytes:
+ * 0 contract signature and 1 approved hash (owner in r), 27/28 ECDSA over the hash, 31/32 eth_sign (ECDSA over
+ * the personal-message hash, v - 4). Throws when it names nobody.
+ */
+async function signerOf(sig, safeTxHash) {
+  if (typeof sig !== "string" || !/^0x[0-9a-fA-F]*$/.test(sig) || sig.length < 132) throw new Error("signature is not 65 bytes of hex");
+  const v = parseInt(sig.slice(130, 132), 16);
+  if (v === 0) return { owner: ownerOf(sig), signatureType: "CONTRACT_SIGNATURE" };
+  if (v === 1) return { owner: ownerOf(sig), signatureType: "APPROVED_HASH" };
+  const rs = sig.slice(0, 130);
+  if (v === 27 || v === 28) {
+    return { owner: await recoverAddress({ hash: safeTxHash, signature: `${rs}${v.toString(16)}` }), signatureType: "EOA" };
+  }
+  if (v === 31 || v === 32) {
+    const owner = await recoverAddress({ hash: hashMessage({ raw: safeTxHash }), signature: `${rs}${(v - 4).toString(16)}` });
+    return { owner, signatureType: "ETH_SIGN" };
+  }
+  throw new Error(`unsupported signature v=${v}`);
+}
+
+/** The signers of `sigs`, or null when one names nobody. */
+async function signersOf(sigs, safeTxHash) {
+  try {
+    return await Promise.all(sigs.map((sig) => signerOf(sig, safeTxHash)));
+  } catch {
+    return null;
+  }
+}
+
+// The Queue Service takes integers as JSON numbers or decimal strings; a hex string is refused.
+const NUMBER_FIELDS = ["chainId", "nonce", "value", "operation", "safeTxGas", "baseGas", "gasPrice"];
+const badNumberField = (b) =>
+  NUMBER_FIELDS.find((k) => {
+    const x = b[k];
+    if (x === undefined || x === null) return false;
+    if (typeof x === "number") return !Number.isSafeInteger(x) || x < 0;
+    return typeof x !== "string" || !/^\d+$/.test(x);
+  });
+
 const send = (res, status, json) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(json));
 
+const ZERO = "0x0000000000000000000000000000000000000000";
+const SAFE_TX_TYPES = {
+  SafeTx: [
+    { name: "to", type: "address" },
+    { name: "value", type: "uint256" },
+    { name: "data", type: "bytes" },
+    { name: "operation", type: "uint8" },
+    { name: "safeTxGas", type: "uint256" },
+    { name: "baseGas", type: "uint256" },
+    { name: "gasPrice", type: "uint256" },
+    { name: "gasToken", type: "address" },
+    { name: "refundReceiver", type: "address" },
+    { name: "nonce", type: "uint256" },
+  ],
+};
+
+/**
+ * Fake of Safe's transaction services. One store serves the older routes (used by the old-code modes) and the
+ * Queue Service routes (/api/v1/multisig-transactions...); a transaction stored through either is listed by both.
+ */
 export async function startTxService() {
-  const txs = new Map(); // safeTxHash → tx
+  const txs = new Map(); // safeTxHash → tx (old-route shape plus `wire`, the extra fields of the queue shape)
   const calls = [];
+  let failNextResponse = null;
+  const now = () => new Date().toISOString();
+
+  const oldView = (t) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== "wire"));
+  const queueConfirmation = (c) => ({
+    owner: c.owner,
+    signature: c.signature,
+    signatureType: c.signatureType,
+    created: c.submissionDate,
+    modified: c.submissionDate,
+  });
+  const queueView = (t, chainId) => ({
+    safeTxHash: t.safeTxHash,
+    chainId: String(t.wire?.chainId ?? chainId),
+    safe: t.safe,
+    nonce: String(t.nonce),
+    proposer: t.proposer ?? null,
+    proposedVia: "OWNER",
+    proposedBy: t.proposer ?? null,
+    to: t.to ?? null,
+    value: String(t.value),
+    data: t.data ?? null,
+    operation: Number(t.operation),
+    safeTxGas: String(t.wire?.safeTxGas ?? "0"),
+    baseGas: String(t.wire?.baseGas ?? "0"),
+    gasPrice: String(t.wire?.gasPrice ?? "0"),
+    gasToken: t.wire?.gasToken ?? null,
+    refundReceiver: t.wire?.refundReceiver ?? null,
+    failed: null,
+    notes: null,
+    originName: t.wire?.originName ?? null,
+    originUrl: null,
+    txHash: null,
+    executor: null,
+    created: t.submissionDate,
+    modified: t.submissionDate,
+    confirmations: t.confirmations.map(queueConfirmation),
+  });
+
   const { url } = await listen("tx-service mock", async (req, res) => {
     const u = new URL(req.url, "http://x");
     const body = req.method === "POST" ? await readJson(req) : null;
     calls.push(`${req.method} ${u.pathname}`);
     let m;
+
+    // ---- Queue Service routes (no trailing slash) ----
+    if (u.pathname.startsWith("/api/v1/multisig-transactions") && !u.pathname.endsWith("/") && !/\/confirmations$/.test(u.pathname)) {
+      if (failNextResponse) {
+        const f = failNextResponse;
+        failNextResponse = null;
+        return send(res, f.status, f.body);
+      }
+      if (u.pathname === "/api/v1/multisig-transactions" && req.method === "POST") {
+        const b = body ?? {};
+        const sigs = b.signatures;
+        if (b.chainId == null || !b.safe || b.nonce == null || !Array.isArray(sigs) || sigs.length < 1 || sigs.length > 50) {
+          return send(res, 422, { detail: "chainId, safe, nonce and 1 to 50 signatures are required" });
+        }
+        const badField = badNumberField(b);
+        if (badField) return send(res, 422, { detail: [{ loc: ["body", badField], msg: "Input should be a valid integer", type: "int_parsing" }] });
+        let safeTxHash;
+        try {
+          safeTxHash = hashTypedData({
+            domain: { chainId: Number(b.chainId), verifyingContract: b.safe },
+            types: SAFE_TX_TYPES,
+            primaryType: "SafeTx",
+            message: {
+              to: b.to ?? ZERO,
+              value: BigInt(b.value ?? 0),
+              data: b.data ?? "0x",
+              operation: Number(b.operation ?? 0),
+              safeTxGas: BigInt(b.safeTxGas ?? 0),
+              baseGas: BigInt(b.baseGas ?? 0),
+              gasPrice: BigInt(b.gasPrice ?? 0),
+              gasToken: b.gasToken ?? ZERO,
+              refundReceiver: b.refundReceiver ?? ZERO,
+              nonce: BigInt(b.nonce),
+            },
+          });
+        } catch (e) {
+          return send(res, 422, { detail: `Invalid transaction: ${String(e?.message ?? e).split("\n")[0]}` });
+        }
+        if (txs.has(safeTxHash)) return send(res, 409, { detail: "A transaction with the same safeTxHash already exists" });
+        const signers = await signersOf(sigs, safeTxHash);
+        if (!signers) return send(res, 422, { detail: "Invalid transaction or signatures" });
+        const stamp = now();
+        const tx = {
+          safe: b.safe,
+          safeTxHash,
+          nonce: Number(b.nonce),
+          to: b.to ?? ZERO,
+          value: String(b.value ?? "0"),
+          data: b.data ?? null,
+          operation: Number(b.operation ?? 0),
+          isExecuted: false,
+          isSuccessful: null,
+          transactionHash: null,
+          executionDate: null,
+          submissionDate: stamp,
+          confirmationsRequired: null,
+          proposer: signers[0].owner,
+          confirmations: sigs.map((signature, i) => ({ ...signers[i], signature, submissionDate: stamp })),
+          wire: {
+            chainId: Number(b.chainId),
+            safeTxGas: String(b.safeTxGas ?? "0"),
+            baseGas: String(b.baseGas ?? "0"),
+            gasPrice: String(b.gasPrice ?? "0"),
+            gasToken: b.gasToken ?? null,
+            refundReceiver: b.refundReceiver ?? null,
+            originName: b.originName ?? null,
+          },
+        };
+        txs.set(safeTxHash, tx);
+        return send(res, 201, queueView(tx));
+      }
+      if ((m = u.pathname.match(/^\/api\/v1\/multisig-transactions\/(0x[0-9a-fA-F]{64})\/signatures$/)) && req.method === "POST") {
+        const tx = txs.get(m[1]);
+        if (!tx) return send(res, 404, { detail: "Not found." });
+        const sigs = body?.signatures;
+        if (!Array.isArray(sigs) || sigs.length < 1 || sigs.length > 50) return send(res, 422, { detail: "1 to 50 signatures are required" });
+        const signers = await signersOf(sigs, tx.safeTxHash);
+        if (!signers) return send(res, 422, { detail: "Invalid signatures" });
+        const have = new Set(tx.confirmations.map((c) => String(c.owner).toLowerCase()));
+        if (signers.some((x) => have.has(String(x.owner).toLowerCase()))) return send(res, 409, { detail: "An owner already confirmed the transaction" });
+        const stamp = now();
+        const added = sigs.map((signature, i) => ({ ...signers[i], signature, submissionDate: stamp }));
+        tx.confirmations.push(...added);
+        return send(res, 201, added.map(queueConfirmation));
+      }
+      if (u.pathname === "/api/v1/multisig-transactions/queue" && req.method === "GET") {
+        const sm = (u.searchParams.get("safes") ?? "").match(/^(0x[0-9a-fA-F]{40}):(\d+)$/);
+        if (!sm) return send(res, 422, { detail: "Queue endpoint requires explicit chain IDs for each safe" });
+        const chainId = Number(sm[2]);
+        let results = [...txs.values()]
+          .filter((t) => t.safe.toLowerCase() === sm[1].toLowerCase() && !t.isExecuted && (t.wire?.chainId ?? chainId) === chainId)
+          .sort((a, b) => a.nonce - b.nonce);
+        if (u.searchParams.get("nonceOrder") === "desc") results.reverse();
+        const offset = Math.max(0, Number(u.searchParams.get("offset") ?? 0) || 0);
+        const limit = Math.min(100, Math.max(1, Number(u.searchParams.get("limit") ?? 50) || 50));
+        const count = results.length;
+        results = results.slice(offset, offset + limit).map((t) => queueView(t, chainId));
+        return send(res, 200, { count, next: null, previous: null, results });
+      }
+      return send(res, 404, { detail: "Not found." });
+    }
+
+    // ---- Older routes (old-code modes) ----
     if ((m = u.pathname.match(/^\/api\/v2\/safes\/(0x[0-9a-fA-F]{40})\/multisig-transactions\/?$/))) {
       const safe = m[1].toLowerCase();
       if (req.method === "POST") {
@@ -66,27 +269,27 @@ export async function startTxService() {
           isSuccessful: null,
           transactionHash: null,
           executionDate: null,
-          submissionDate: new Date().toISOString(),
+          submissionDate: now(),
           confirmationsRequired: null,
           proposer: body.sender,
           confirmations: body.signature
-            ? [{ owner: body.sender, signature: body.signature, signatureType: "CONTRACT_SIGNATURE", submissionDate: new Date().toISOString() }]
+            ? [{ owner: body.sender, signature: body.signature, signatureType: "CONTRACT_SIGNATURE", submissionDate: now() }]
             : [],
         });
         return send(res, 201, {});
       }
-      const results = [...txs.values()].filter((t) => t.safe.toLowerCase() === safe && !t.isExecuted).sort((a, b) => a.nonce - b.nonce);
+      const results = [...txs.values()].filter((t) => t.safe.toLowerCase() === safe && !t.isExecuted).sort((a, b) => a.nonce - b.nonce).map(oldView);
       return send(res, 200, { count: results.length, next: null, previous: null, results });
     }
     if ((m = u.pathname.match(/^\/api\/v1\/multisig-transactions\/(0x[0-9a-fA-F]{64})\/confirmations\/?$/)) && req.method === "POST") {
       const tx = txs.get(m[1]);
       if (!tx) return send(res, 404, { detail: "Not found." });
-      tx.confirmations.push({ owner: ownerOf(body.signature), signature: body.signature, signatureType: "CONTRACT_SIGNATURE", submissionDate: new Date().toISOString() });
+      tx.confirmations.push({ owner: ownerOf(body.signature), signature: body.signature, signatureType: "CONTRACT_SIGNATURE", submissionDate: now() });
       return send(res, 201, {});
     }
     if ((m = u.pathname.match(/^\/api\/v2\/multisig-transactions\/(0x[0-9a-fA-F]{64})\/?$/))) {
       const tx = txs.get(m[1]);
-      return tx ? send(res, 200, tx) : send(res, 404, { detail: "Not found." });
+      return tx ? send(res, 200, oldView(tx)) : send(res, 404, { detail: "Not found." });
     }
     return send(res, 404, { detail: "Not found." });
   });
@@ -94,9 +297,14 @@ export async function startTxService() {
   const addConfirmation = (safeTxHash, owner, signature) => {
     const tx = txs.get(safeTxHash);
     if (!tx) throw new Error(`tx service has no ${safeTxHash}`);
-    tx.confirmations.push({ owner, signature, signatureType: "EOA", submissionDate: new Date().toISOString() });
+    tx.confirmations.push({ owner, signature, signatureType: "EOA", submissionDate: now() });
   };
-  return { url: `${url}/api`, txs, calls, addConfirmation };
+  /** The next queue-route request answers this status and body once (for hand checks). */
+  const failNext = (status, jsonBody) => {
+    failNextResponse = { status, body: jsonBody };
+  };
+  // `url` is the older API root (…/api); `queueUrl` is the server root, the value of SAFE_QUEUE_SERVICE_URL.
+  return { url: `${url}/api`, queueUrl: url, txs, calls, addConfirmation, failNext };
 }
 
 export async function startMailSink() {

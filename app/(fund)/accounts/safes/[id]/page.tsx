@@ -336,7 +336,7 @@ async function SafeDetailView({
   // in line, everything above it waits for it.
   const nextNonce = safe.pending.length > 0 ? safe.pending[0]!.nonce : null;
 
-  // Proposals are mirrored to the Safe Transaction Service only when an
+  // Proposals are mirrored to Safe's queue service only when an
   // external owner may sign there (services/safe/proposals.ts shouldMirror),
   // so the Safe{Wallet} transaction link only resolves for those Safes.
   const hasExternalOwner = safe.owners.some((o) => o.kind === "EXTERNAL");

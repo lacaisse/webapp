@@ -113,10 +113,11 @@ import {
 // through `safe: { fundId }`. No revalidatePath here (cron-safe); the actions
 // layer revalidates.
 //
-// Tx-service calls (Safe{Wallet} mirror) are best-effort everywhere: a
+// Queue service calls (Safe{Wallet} mirror) are best-effort everywhere: a
 // failure never fails a proposal / signature, but it is kept on the row
 // (`errorMessage`, prefix `tx_service:`) so the card says the external
-// owners can't see it yet; sync's re-propose clears it.
+// owners can't see it yet; sync clears it once the service holds the
+// transaction with our signatures.
 //
 // Every stored transaction is checked against its proposal (services/safe/
 // verify: the raw fields decode to exactly what kind + summary say, and hash
@@ -1037,8 +1038,8 @@ function ruleOwnerOf(o: {
   return { kind: o.kind, personId: o.signer?.userId ?? o.passkey?.userId ?? null };
 }
 
-// Whether La Caisse publishes proposals / signatures to the public Safe
-// Transaction Service. The tx-service is only needed when someone signs
+// Whether La Caisse publishes proposals / signatures to Safe's public queue
+// service. The queue service is only needed when someone signs
 // outside La Caisse (an EXTERNAL owner in Safe{Wallet}). For a team-only Safe
 // it buys nothing and costs a lot: publishing partial signature sets lets
 // anyone collect a full set and execute the tx themselves, bypassing La
@@ -1212,7 +1213,7 @@ async function insertProposal(
 
 // (3) Announce, mirror, and execute when the proposer's signature is enough.
 async function finishProposal(p: PreparedProposal, created: { id: string }): Promise<ProposeResult> {
-  const { args: a, acting, safeAddress, tx, hash, signature } = p;
+  const { args: a, safeAddress, tx, hash, signature } = p;
   const { safe } = a;
   notifySafe({
     fundId: a.fundId,
@@ -1223,7 +1224,7 @@ async function finishProposal(p: PreparedProposal, created: { id: string }): Pro
   });
 
   if (!signature) {
-    // Mirrored to the Transaction Service with the first signature instead
+    // Mirrored to Safe's queue service with the first signature instead
     // (the service wants the proposer's signature with the proposal).
     return {
       transactionId: created.id,
@@ -1242,7 +1243,6 @@ async function finishProposal(p: PreparedProposal, created: { id: string }): Pro
         safeAddress,
         tx,
         safeTxHash: hash,
-        sender: acting.address,
         signature,
         origin: "La Caisse",
       });
@@ -1946,7 +1946,7 @@ async function rejectPair(a: { fundId: string; userId: string; pairId: string })
  * row is locked and again in the delete; the caller asks for step-up first
  * when the rule says so (withdrawNeedsStepUpFor). Only PENDING / FAILED rows
  * — an EXECUTING one may be on chain. For a Safe with external owners the
- * proposal was also mirrored to the Transaction Service, where it stays
+ * proposal was also mirrored to Safe's queue service, where it stays
  * visible; Safe{Wallet} can still gather signatures for it there, so the
  * dialog says so and the rejection flow remains the way to kill a nonce for
  * good (review S9). A side of a pair: every side still open is withdrawn
@@ -2579,7 +2579,7 @@ export async function signTransactionWithPasskey(a: {
   return { ...res, ownerAddress: owner };
 }
 
-// Store a signature, mirror it to the Transaction Service (the proposal
+// Store a signature, mirror it to Safe's queue service (the proposal
 // itself when this is its first signature), then try to execute.
 async function storeSignatureAndExecute(a: {
   fundId: string;
@@ -2622,7 +2622,6 @@ async function storeSignatureAndExecute(a: {
           safeAddress: getAddress(tx.safe.address),
           tx: a.safeTx,
           safeTxHash: tx.safeTxHash as Hex,
-          sender: a.owner,
           signature: a.signature,
           origin: "La Caisse",
         });
@@ -2659,10 +2658,10 @@ export async function checkStoredTransaction(
 
 export const MIRROR_ERROR_PREFIX = "tx_service:";
 
-/** Keep a Transaction Service failure on the (still PENDING) row. Never throws. */
+/** Keep a queue service failure on the (still PENDING) row. Never throws. */
 export async function noteMirrorFailure(fundId: string, transactionId: string, e: unknown): Promise<void> {
   const message = `${MIRROR_ERROR_PREFIX} ${errorMessageOf(e).replace(/^tx_service: /, "")}`.slice(0, 400);
-  console.warn("[safe] tx-service mirror failed", transactionId, message);
+  console.warn("[safe] queue service mirror failed", transactionId, message);
   try {
     await prisma.fundSafeTransaction.updateMany({
       where: { id: transactionId, safe: { fundId }, status: "PENDING" },
@@ -2921,7 +2920,7 @@ export async function tryExecute(a: {
   }
 
   // The tx is on chain: bookkeeping failures are logged, never turned into
-  // FAILED (sync re-detects the execution through the tx-service).
+  // FAILED (sync re-detects the execution from the chain).
   try {
     await recordExecuted({
       fundId: a.fundId,
@@ -2987,7 +2986,7 @@ export async function retryExecution(a: {
   if (state.nonce > tx.nonce) {
     // The nonce moved on. Maybe by this very transaction (a mined relayer tx
     // whose receipt or bookkeeping was lost): the Safe's own execution event
-    // settles it without the Transaction Service.
+    // settles it without asking Safe's services.
     const seen = await findSafeExecution({
       chainId: tx.safe.chainId,
       safeAddress,

@@ -72,7 +72,6 @@ const txService = vi.hoisted(() => ({
   isTxServiceEnabled: vi.fn(),
   proposeTransaction: vi.fn(),
   confirmTransaction: vi.fn(),
-  getMultisigTransaction: vi.fn(),
 }));
 vi.mock("@/services/safe/tx-service", () => txService);
 

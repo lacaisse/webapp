@@ -5,8 +5,8 @@ import { resumeStuckActivations } from "@/services/safe/activation";
 import { syncAllPendingSafes } from "@/services/safe/sync";
 
 // Vercel cron entry — see vercel.json. Mirrors every fund Safe with open
-// transactions (or not synced for an hour) from the chain and the Safe
-// Transaction Service: imports Safe{Wallet} confirmations, records external
+// transactions (or not synced for an hour) from the chain and Safe's
+// queue service: imports Safe{Wallet} confirmations, records external
 // executions, supersedes consumed nonces, recovers stuck executions, and
 // executes whatever now meets its threshold. Each safe is synced under its
 // own fundId (services/safe/sync.ts). Then Celo activations left DEPLOYING
