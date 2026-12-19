@@ -923,6 +923,7 @@
         "activation_stale": "Los firmantes han cambiado en Gnosis entretanto, así que no se ha enviado nada. Empieza de nuevo la activación.",
         "relayer_no_gas": "El relayer de La Caisse no tiene suficiente CELO para pagar la comisión de red. Envía CELO a su dirección (visible en Cuentas) y vuelve a intentarlo.",
         "celo_address_taken": "Alguien con las claves de los firmantes originales ya ha usado esta dirección en Celo. No envíes dinero allí; la cuenta en Gnosis no se ve afectada. Contacta con soporte.",
+        "celo_unverified": "No se ha podido comprobar la dirección en Celo en este momento, así que no se ha enviado nada: no se envía nada allí hasta poder comprobarla. Inténtalo más tarde; si vuelve a ocurrir, contacta con soporte.",
         "unknown": "Algo salió mal. Inténtalo de nuevo.",
         "tokenNotEnabled": "Este token no está activado para este fondo (Ajustes → Token).",
         "nameRequired": "Introduce un nombre.",

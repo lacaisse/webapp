@@ -1192,16 +1192,18 @@ async function usedAddressHistory(safeAddress: Address, intended: SafeTx | null,
  * Whose Safe is at the Celo address. All reads refer to one block, the head
  * when it starts:
  *  1. eth_getProof (activation-relayer proveFoundingStorage): no code =
- *     absent; SafeProxy code with exactly the founding setup's storage root
- *     is fresh by storage, then freshOrHistory (the logs, when the proxy is
+ *     absent (also a "used" or missing proof with no code at that block);
+ *     SafeProxy code with exactly the founding setup's storage root is
+ *     fresh by storage, then freshOrHistory (the logs, when the proxy is
  *     not our own creation). Any other root is never fresh.
  *  2. Used: P1 (our own broadcast `ourHash`, its calldata read back), then P2
  *     (the logs up to that block: ours or taken; "no execution" with a
  *     changed root cannot be explained: cannot verify).
  *  3. A node without eth_getProof: the log rule alone (absent by getCode,
  *     P1, P2; "fresh" only if the state also shows the founding setup).
- * `updateHash`: where the update was recorded as sent. Throws relayer_failed
- * when the answer cannot be known now (try again later).
+ * `updateHash`: where the update was recorded as sent. Throws celo_unverified
+ * (history or state cannot settle it) or relayer_failed (a read failed) when
+ * the answer cannot be known now (try again later).
  */
 async function celoVerdict(a: {
   primary: Primary;
@@ -1215,9 +1217,10 @@ async function celoVerdict(a: {
   const storage = await proveFoundingStorage({ chainId: CELO_CHAIN_ID, address: safeAddress, founding: a.founding, blockNumber });
   if (storage === "absent") return { kind: "absent" };
   if (storage === "fresh") return freshOrHistory(a, safeAddress, blockNumber);
-  if (storage === "unavailable" && (await ownerCodeKind(CELO_CHAIN_ID, safeAddress, blockNumber)) === "none") {
-    return { kind: "absent" };
-  }
+  // "used" with no code at that block (a node whose proof and code disagree)
+  // is absent too, not a history scan of an empty address. A failed code read
+  // throws: cannot verify.
+  if ((await ownerCodeKind(CELO_CHAIN_ID, safeAddress, blockNumber)) === "none") return { kind: "absent" };
   const relayer = relayerAddress();
   if (a.ourHash && HASH_RE.test(a.ourHash) && relayer) {
     const b = await readBroadcast(CELO_CHAIN_ID, a.ourHash as Hex);
@@ -1238,7 +1241,7 @@ async function celoVerdict(a: {
     }
   }
   const verdict = await usedAddressHistory(safeAddress, a.intended, blockNumber);
-  if (verdict.kind === "incomplete") throw new SafeError("relayer_failed", `Celo history incomplete: ${verdict.reason}`);
+  if (verdict.kind === "incomplete") throw new SafeError("celo_unverified", `Celo history incomplete: ${verdict.reason}`);
   if (verdict.kind === "taken") {
     console.warn("[safe-celo] address taken on Celo", a.primary.id, verdict.reason);
     return { kind: "taken" };
@@ -1248,7 +1251,7 @@ async function celoVerdict(a: {
     return { kind: "ours", txHash: verdict.txHash, by: mine ? "relayer" : "external" };
   }
   // No execution in the logs.
-  if (storage === "used") throw new SafeError("relayer_failed", "Celo storage changed without a logged execution");
+  if (storage === "used") throw new SafeError("celo_unverified", "Celo storage changed without a logged execution");
   // No proof from this node: the state must agree (founding signers in
   // order, nonce 0), or the history we were given is not the whole story.
   const state = await readActivationChainState(CELO_CHAIN_ID, safeAddress);
@@ -1258,7 +1261,7 @@ async function celoVerdict(a: {
     state.threshold === a.founding.threshold &&
     state.owners.length === a.founding.owners.length &&
     state.owners.every((o, i) => sameAddress(o, a.founding.owners[i]));
-  if (!asFounded) throw new SafeError("relayer_failed", "Celo history and state disagree");
+  if (!asFounded) throw new SafeError("celo_unverified", "Celo history and state disagree");
   return { kind: "fresh" };
 }
 

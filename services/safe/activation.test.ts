@@ -192,7 +192,7 @@ vi.mock("@/services/safe/activation-relayer", async (importOriginal) => {
       return { outcome: outcome(hash), tx: t ? { from: t.from, to: t.to, input: t.input } : null };
     }),
     readSafeHistory: vi.fn(async () => {
-      if (chain.historyFails) throw new SafeErrorForMock("relayer_failed", "Celo history not readable completely: test");
+      if (chain.historyFails) throw new SafeErrorForMock("celo_unverified", "Celo history not readable completely: test");
       return chain.logs.slice(chain.historyDrop).filter((l) => !chain.historyHide.has(String(l.transactionHash)));
     }),
     ownerCodeKind: vi.fn(async (chainId: number, address: string) => {
@@ -559,6 +559,27 @@ describe("one click (signers never changed)", () => {
     expect(activationTx()).toBeUndefined();
   });
 
+  it("a proof that says used while the address has no code at that block is absent: created as usual, no history scan", async () => {
+    // A node whose eth_getProof and eth_getCode disagree (e.g. a missing
+    // account answered with another code hash): the code decides.
+    const { proveFoundingStorage, readSafeHistory } = await import("./activation-relayer");
+    vi.mocked(proveFoundingStorage).mockResolvedValueOnce("used");
+    vi.mocked(readSafeHistory).mockClear();
+    expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({ outcome: "active" });
+    expect(readSafeHistory).not.toHaveBeenCalled();
+    expect(chain.sends).toHaveLength(1);
+    expect((chain.sends[0] as Batch).createProxy).toBe(true);
+  });
+
+  it("a used proof whose code cannot be read: cannot verify, nothing started or sent", async () => {
+    const { proveFoundingStorage, ownerCodeKind } = await import("./activation-relayer");
+    vi.mocked(proveFoundingStorage).mockResolvedValueOnce("used");
+    vi.mocked(ownerCodeKind).mockRejectedValueOnce(new SafeErrorForMock("relayer_failed", "Code read failed: test"));
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "relayer_failed" });
+    expect(celoRow()).toBeUndefined();
+    expect(chain.sends).toHaveLength(0);
+  });
+
   it("a later match at nonce 0 on a one-click Safe is not taken for the activation's update", async () => {
     await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" });
     expect(celoRow()!.status).toBe("ACTIVE");
@@ -668,7 +689,7 @@ describe("one click (signers never changed)", () => {
   it("storage changed with no execution in the logs (e.g. an approved hash): never fresh, cannot verify", async () => {
     strangerCreates(chain.gnosis.owners, 2);
     chain.storageDirty = true;
-    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "relayer_failed" });
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "celo_unverified" });
     expect(chain.sends).toHaveLength(0);
   });
 
@@ -713,11 +734,11 @@ describe("one click (signers never changed)", () => {
     strangerCreates(chain.gnosis.owners, 2);
     for (const o of chain.gnosis.owners) chain.celoCode.add(o.toLowerCase());
     chain.historyFails = true;
-    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "relayer_failed" });
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "celo_unverified" });
     expect(celoRow()).toBeUndefined(); // Start read Celo first and could not tell
     chain.historyFails = false;
     chain.historyDrop = 1; // the creation is missing from the answer
-    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "relayer_failed" });
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "celo_unverified" });
     chain.historyDrop = 0;
     expect((await startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).deploy).toEqual({ outcome: "active" });
     expect(chain.sends).toHaveLength(0);
@@ -728,7 +749,7 @@ describe("one click (signers never changed)", () => {
     strangerCreates(chain.gnosis.owners, 2);
     const h = foundersExecute(RIGGED, { owners: chain.gnosis.owners, threshold: 2, nonce: 1 });
     chain.historyHide.add(h);
-    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "relayer_failed" });
+    await expect(startActivation({ fundId: FUND, safeId: "g1", userId: "u1" })).rejects.toMatchObject({ code: "celo_unverified" });
     expect(chain.sends).toHaveLength(0);
   });
 });
@@ -1591,7 +1612,7 @@ describe("the verdict before confirming an unsealed Celo row (L4)", () => {
       clearCeloVerdictCache();
       chain.storageDirty = true;
       chain.historyFails = true;
-      await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).rejects.toMatchObject({ code: "relayer_failed" });
+      await expect(requireCeloSafeOurs({ fundId: FUND, celoSafeId: id })).rejects.toMatchObject({ code: "celo_unverified" });
     } finally {
       vi.mocked(readBroadcast).mockReset();
     }

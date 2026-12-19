@@ -14,6 +14,8 @@ const node = vi.hoisted(() => ({
   created: BigInt(0),
   setupAt: BigInt(0), // block of the SafeSetup log (0: none)
   codeCalls: 0,
+  codeBlocks: [] as bigint[],
+  codeFails: false,
 }));
 
 vi.mock("@/services/safe/relayer", async (importOriginal) => {
@@ -31,6 +33,8 @@ vi.mock("@/services/safe/relayer", async (importOriginal) => {
       getBlockNumber: async () => node.head,
       getCode: async (a: { blockNumber: bigint }) => {
         node.codeCalls++;
+        node.codeBlocks.push(a.blockNumber);
+        if (node.codeFails) throw new Error("getCode failed");
         return a.blockNumber >= node.created ? "0x60" : "0x";
       },
       getLogs: async (a: { fromBlock: bigint; toBlock: bigint }) => {
@@ -66,6 +70,8 @@ const BLOCK = BigInt(85564559);
 beforeEach(() => {
   node.proofCalls = [];
   node.codeCalls = 0;
+  node.codeBlocks = [];
+  node.codeFails = false;
 });
 
 describe("proveFoundingStorage", () => {
@@ -90,6 +96,24 @@ describe("proveFoundingStorage", () => {
   it("no code is absent; another founding set's root is used", async () => {
     expect(await prove(UNUSED, { codeHash: EMPTY_CODE_HASH, storageHash: UNUSED.storageHash })).toBe("absent");
     expect(await prove({ ...UNUSED, threshold: 3 }, { codeHash: SAFE_PROXY_RUNTIME_CODE_HASH, storageHash: UNUSED.storageHash })).toBe("used");
+  });
+  // A missing account on geth-style nodes (op-geth, some forno backends):
+  // codeHash and storageHash all zero. The code at the same block decides.
+  const ZERO = `0x${"0".repeat(64)}` as Hex;
+  it("an all-zero proof with no code at that block is absent", async () => {
+    node.created = BLOCK + BigInt(1); // no code at BLOCK
+    expect(await prove(UNUSED, { codeHash: ZERO, storageHash: ZERO })).toBe("absent");
+    expect(node.codeBlocks).toEqual([BLOCK]);
+  });
+  it("an all-zero proof with code at that block is used, never fresh", async () => {
+    node.created = BigInt(0);
+    expect(await prove(UNUSED, { codeHash: ZERO, storageHash: ZERO })).toBe("used");
+    expect(await prove(UNUSED, { codeHash: ZERO, storageHash: UNUSED.storageHash })).toBe("used");
+    expect(node.codeBlocks).toEqual([BLOCK, BLOCK]);
+  });
+  it("an all-zero proof whose code cannot be read: cannot verify", async () => {
+    node.codeFails = true;
+    await expect(prove(UNUSED, { codeHash: ZERO, storageHash: ZERO })).rejects.toMatchObject({ code: "relayer_failed" });
   });
   it("a node without eth_getProof: unavailable", async () => {
     expect(await prove(UNUSED, new Error("the method eth_getProof does not exist/is not available"))).toBe("unavailable");
