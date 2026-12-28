@@ -74,7 +74,8 @@ should revoke `EXECUTE` from `PUBLIC` itself; there is none today.
   dates BC, NULL next to `'NULL'` and `''`, arrays, line breaks, combining
   characters, text keys under two different locales.
 - The app's role owns all tables, with row-level security on and not forced.
-- `db-verify.mjs` notices one changed row, one missing row and one wrong owner.
+- `db-verify.mjs` notices one changed row, one missing row and one wrong owner,
+  and refuses (exit 2) one database given under two URLs.
 - Prisma finds nothing left to migrate on the copy.
 
 ## What it cannot prove

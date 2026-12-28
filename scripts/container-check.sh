@@ -184,6 +184,7 @@ done
 docker exec -i "$PG" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 >/dev/null <<SQL
 CREATE ROLE lacaisse LOGIN PASSWORD '$DB_PASSWORD';
 CREATE DATABASE lacaisse OWNER lacaisse;
+CREATE DATABASE lacaisse_empty OWNER lacaisse;
 SQL
 
 DB_URL="postgresql://lacaisse:$DB_PASSWORD@db:5432/lacaisse"
@@ -218,9 +219,14 @@ step "scripts/register-wallet-client" "" \
   -e WALLET_OAUTH_CLIENT_SECRET="$(openssl rand -hex 32)" -e CITIZENPAY_API_AUDIENCE=https://api.example.test \
   -- node release/scripts/register-wallet-client.mjs
 step "scripts/sync-card-holders (dry run)" "" -- node release/scripts/sync-card-holders.mjs
-# The same database on both sides: this shows the script runs from the image.
-step "db-verify" "" -e VERIFY_TARGET="$DB_URL?application_name=verify" \
+# Against an empty database: both are read, and every table is reported missing
+# (exit 1 alone could also be a crash).
+TABLES=$(psql_app "select count(*) from pg_tables where schemaname = 'public'")
+oneoff -e VERIFY_TARGET="${DB_URL}_empty" \
   -- node release/db-verify.mjs --source env:DATABASE_URL --target env:VERIFY_TARGET
+MISSING=$(grep -c 'table only in source: ' <<<"$OUT") || true
+expect "db-verify against an empty database" "exit 1, $TABLES of $TABLES tables missing" \
+  "exit $STATUS, $MISSING of $TABLES tables missing"
 
 # --- server --------------------------------------------------------------------
 

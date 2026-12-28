@@ -189,6 +189,20 @@ catches() { # copy name, expected text, sql
   grep -qF '1 difference(s)' <<<"$out"
 }
 
+# One database under two URLs: exit 2, by the cluster's identifier and, where
+# the role may not read that, by the server's start time.
+refuses_same_database() {
+  local out grant
+  for grant in 'REVOKE EXECUTE ON FUNCTION pg_control_system() FROM PUBLIC' \
+    'GRANT EXECUTE ON FUNCTION pg_control_system() TO PUBLIC'; do
+    sql "$target_admin/lacaisse" -c "$grant"
+    out=$(SOURCE="$target_url?application_name=x" TARGET=$target_url expect_exit 2 \
+      node docker/db-verify.mjs --source env:SOURCE --target env:TARGET 2>&1) || { echo "$out"; return 1; }
+    echo "$out"
+    grep -qF 'are the same database' <<<"$out"
+  done
+}
+
 refuses_filled_target() {
   local out
   out=$(expect_exit 1 bash scripts/db-move/move.sh "$source_url" "$target_url" 2>&1) || { echo "$out"; return 1; }
@@ -231,6 +245,7 @@ step 'db-verify catches a missing row' catches missing 'table Merchant: row coun
   "DELETE FROM \"Merchant\" WHERE id = 'rehearsal-4'"
 step 'db-verify catches a wrong owner' catches owner 'table Merchant: target owner is other' \
   'GRANT other TO lacaisse; ALTER TABLE "Merchant" OWNER TO other'
+step 'db-verify refuses one database under two URLs' refuses_same_database
 step 'move.sh refuses a target that is not empty' refuses_filled_target
 step 'target: prisma migrate deploy has nothing to do' nothing_pending
 step 'no password in any output' no_password_in_logs

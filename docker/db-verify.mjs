@@ -12,9 +12,9 @@
 // all rows. On the target also: the connected role owns every table, and
 // row-level security is enabled but not forced (the owner keeps full access).
 //
-// Exit 0 = the same, 1 = differences, 2 = bad arguments, or a database that
-// cannot be reached or read. It writes nothing (READ ONLY transactions) and
-// prints no URL. Both sides must be idle to compare equal: each is read in one
+// Exit 0 = the same, 1 = differences, 2 = bad arguments, a database that cannot
+// be reached or read, or one database given as both sides. It writes nothing (READ ONLY transactions) and
+// prints no URL, only each side's version, database and role. Both sides must be idle to compare equal: each is read in one
 // snapshot, but the two snapshots are not taken at the same instant.
 //
 // TLS follows the URLs (`sslmode=verify-full&sslrootcert=<file>`);
@@ -22,10 +22,13 @@
 //
 // Plain JS on `pg` alone: it also runs from release/ in the runtime image.
 
+import { BlockList, isIP } from "node:net";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
 const USAGE = "usage: node db-verify.mjs --source <url|env:NAME> --target <url|env:NAME> [--json]";
+
+const CONNECT_TIMEOUT_MS = 10_000;
 
 export class UsageError extends Error {}
 
@@ -49,6 +52,39 @@ export function parseArgs(argv, env = {}) {
   if (!out.source || !out.target) throw new UsageError("--source and --target are both required");
   if (out.source === out.target) throw new UsageError("--source and --target are the same URL");
   return out;
+}
+
+const LOCAL_ADDRESSES = new BlockList();
+for (const [net, bits] of [["127.0.0.0", 8], ["10.0.0.0", 8], ["172.16.0.0", 12], ["192.168.0.0", 16]]) {
+  LOCAL_ADDRESSES.addSubnet(net, bits, "ipv4");
+}
+for (const [net, bits] of [["::1", 128], ["fc00::", 7], ["fe80::", 10]]) {
+  LOCAL_ADDRESSES.addSubnet(net, bits, "ipv6");
+}
+
+/**
+ * Whether this connection crosses a network unencrypted: no TLS, and a host
+ * that is no socket path, loopback or private address. It asks `pg` how it
+ * understood the URL. Another host name than localhost counts as remote.
+ */
+export function isUnencryptedRemote(client) {
+  if (client.ssl) return false;
+  const host = client.host.replace(/^\[(.*)\]$/, "$1");
+  if (host.startsWith("/") || host.toLowerCase() === "localhost") return false;
+  const family = isIP(host);
+  return family === 0 || !LOCAL_ADDRESSES.check(host, family === 6 ? "ipv6" : "ipv4");
+}
+
+/**
+ * Whether two identities (see `identify`) are one database. The cluster's
+ * system identifier decides; where a role may not read it, the start time of
+ * the server and the database's oid do. The server's address is left out: one
+ * server can be reached under several.
+ */
+export function isSameDatabase(a, b) {
+  if (a.database !== b.database) return false;
+  if (a.systemId && b.systemId) return a.systemId === b.systemId;
+  return a.databaseOid === b.databaseOid && a.startedAt === b.startedAt;
 }
 
 function resolveUrl(arg, value, env) {
@@ -212,11 +248,26 @@ const SESSION = `
 
 const INSUFFICIENT_PRIVILEGE = "42501";
 
-async function snapshot(client) {
+/** Which database this is. Also starts the transaction that `snapshot` reads in. */
+async function identify(client) {
   await client.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
   await client.query(SESSION);
+  const { rows } = await client.query(`
+    SELECT current_setting('server_version') AS version, current_database()::text AS database,
+           current_user::text AS role, pg_postmaster_start_time()::text AS "startedAt",
+           (SELECT oid::text FROM pg_database WHERE datname = current_database()) AS "databaseOid"`);
+  let systemId = null;
+  await client.query("SAVEPOINT s");
+  try {
+    systemId = (await client.query("SELECT system_identifier::text AS id FROM pg_control_system()")).rows[0].id;
+  } catch {
+    await client.query("ROLLBACK TO SAVEPOINT s");
+  }
+  return { ...rows[0], systemId };
+}
+
+async function snapshot(client, role) {
   const list = async (sql) => (await client.query(sql)).rows.map((r) => r.v);
-  const role = (await client.query("SELECT current_user AS role")).rows[0].role;
   const found = (await client.query(Q.tables)).rows;
   const out = {
     role,
@@ -257,22 +308,32 @@ async function snapshot(client) {
 /** The server's own message, or only an error code: a client-side message can quote the URL. */
 export function describeError(e) {
   if (e?.severity && e?.message) return e.message;
+  if (/timeout/i.test(e?.message ?? "")) return `no answer within ${CONNECT_TIMEOUT_MS / 1000} s`;
   return e?.code ? String(e.code) : "connection failed (malformed URL, TLS or network)";
 }
 
-async function read(label, url) {
-  let client;
-  try {
-    client = new pg.Client({ connectionString: url, application_name: "db-verify" });
-    // A dropped connection also rejects the running query; without a listener it would crash.
-    client.on("error", () => {});
-    await client.connect();
-    return await snapshot(client);
-  } catch (e) {
-    throw new Error(`${label}: ${describeError(e)}`);
-  } finally {
-    await client?.end().catch(() => {});
+async function connect(side) {
+  side.client = new pg.Client({
+    connectionString: side.url,
+    application_name: "db-verify",
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+  });
+  // A dropped connection also rejects the running query; without a listener it would crash.
+  side.client.on("error", () => {});
+  if (isUnencryptedRemote(side.client)) {
+    console.error(`warning: the connection to the ${side.label} is not encrypted (set sslmode in its URL)`);
   }
+  await side.client.connect();
+  side.identity = await identify(side.client);
+}
+
+/** Run `fn` on both sides at once; false (with a line per failure) when one fails. */
+async function onBoth(sides, fn) {
+  const results = await Promise.allSettled(sides.map(fn));
+  results.forEach((r, i) => {
+    if (r.status === "rejected") console.error(`cannot read ${sides[i].label}: ${describeError(r.reason)}`);
+  });
+  return results.every((r) => r.status === "fulfilled");
 }
 
 function print({ same, tables, differences }) {
@@ -298,23 +359,44 @@ async function main() {
     console.error(`${e.message}\n${USAGE}`);
     return 2;
   }
-  const [source, target] = await Promise.allSettled([
-    read("source", args.source),
-    read("target", args.target),
-  ]);
-  const failed = [source, target].filter((r) => r.status === "rejected");
-  if (failed.length) {
-    for (const f of failed) console.error(`cannot read ${f.reason.message}`);
+  const source = { label: "source", url: args.source };
+  const target = { label: "target", url: args.target };
+  try {
+    return await verify(source, target, args.json);
+  } finally {
+    await Promise.all([source, target].map((side) => side.client?.end().catch(() => {})));
+  }
+}
+
+async function verify(source, target, json) {
+  const sides = [source, target];
+  if (!(await onBoth(sides, connect))) return 2;
+  if (!json) {
+    for (const { label, identity: i } of sides) {
+      console.log(`${label}: Postgres ${i.version}, database ${i.database}, role ${i.role}`);
+    }
+  }
+  if (isSameDatabase(source.identity, target.identity)) {
+    console.error("refused: --source and --target are the same database, so there is nothing to compare");
     return 2;
   }
-  const hidden = Object.entries(source.value.tables).filter(([, t]) => t.unreadable);
+  const readAll = async (side) => {
+    side.snapshot = await snapshot(side.client, side.identity.role);
+  };
+  if (!(await onBoth(sides, readAll))) return 2;
+  const hidden = Object.entries(source.snapshot.tables).filter(([, t]) => t.unreadable);
   if (hidden.length) {
     console.error(`cannot read source: its role may not read ${hidden.map(([n]) => n).join(", ")}`);
     return 2;
   }
-  const result = compareSnapshots(source.value, target.value);
-  if (args.json) console.log(JSON.stringify(result, null, 2));
-  else print(result);
+  const result = compareSnapshots(source.snapshot, target.snapshot);
+  if (json) {
+    const about = ({ identity: { version, database, role } }) => ({ version, database, role });
+    console.log(JSON.stringify({ source: about(source), target: about(target), ...result }, null, 2));
+  } else {
+    console.log("");
+    print(result);
+  }
   return result.same ? 0 : 1;
 }
 

@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import pg from "pg";
 import { describe, expect, it } from "vitest";
 
-import { checksumSql, compareSnapshots, describeError, diffLists, parseArgs } from "./db-verify.mjs";
+import {
+  checksumSql,
+  compareSnapshots,
+  describeError,
+  diffLists,
+  isSameDatabase,
+  isUnencryptedRemote,
+  parseArgs,
+} from "./db-verify.mjs";
 
 const A = "postgres://app:s3cret@a.example.org:5432/one";
 const B = "postgresql://app:s3cret@b.example.org:5432/two";
@@ -39,12 +48,62 @@ describe("db-verify parseArgs", () => {
   });
 });
 
+describe("db-verify isSameDatabase", () => {
+  const id = { systemId: "7301", database: "lacaisse", databaseOid: "16385", startedAt: "2026-01-01 00:00:00.123456+00" };
+
+  it("refuses the same database of the same cluster, whatever the role", () => {
+    expect(isSameDatabase({ ...id, role: "a" }, { ...id, role: "b" })).toBe(true);
+  });
+
+  it("allows another database of the same cluster", () => {
+    expect(isSameDatabase(id, { ...id, database: "copy", databaseOid: "16999" })).toBe(false);
+  });
+
+  it("allows another cluster, even with the same database name, oid and start time", () => {
+    expect(isSameDatabase(id, { ...id, systemId: "7302" })).toBe(false);
+  });
+
+  it("falls back to oid and start time when a side has no identifier", () => {
+    const blind = { ...id, systemId: null };
+    expect(isSameDatabase(blind, blind)).toBe(true);
+    expect(isSameDatabase(id, blind)).toBe(true);
+    expect(isSameDatabase(id, { ...blind, startedAt: "2026-01-01 00:00:09.5+00" })).toBe(false);
+    expect(isSameDatabase(id, { ...blind, databaseOid: "5" })).toBe(false);
+  });
+});
+
+describe("db-verify isUnencryptedRemote", () => {
+  const warns = (url: string) => isUnencryptedRemote(new pg.Client({ connectionString: url }));
+
+  it.each([
+    "postgres://u:p@db.example.org/x",
+    "postgres://u:p@db.example.org/x?sslmode=disable",
+    "postgres://u:p@203.0.113.7:5432/x",
+    "postgres://u:p@172.32.0.1/x",
+    "postgres://u:p@[2001:db8::1]/x",
+  ])("warns for %s", (url) => expect(warns(url)).toBe(true));
+
+  it.each([
+    "postgres://u:p@db.example.org/x?sslmode=verify-full",
+    "postgres://u:p@db.example.org/x?ssl=true",
+    "postgres://u:p@localhost/x",
+    "postgres://u:p@127.0.0.1/x?sslmode=disable",
+    "postgres://u:p@[::1]/x",
+    "postgres://u:p@10.0.0.6/x",
+    "postgres://u:p@172.17.0.1/x",
+    "postgres://u:p@192.168.1.2/x",
+    "postgres://u:p@[fd00::1]/x",
+    "postgres:///x?host=/tmp",
+  ])("is quiet for %s", (url) => expect(warns(url)).toBe(false));
+});
+
 describe("db-verify describeError", () => {
   it("shows a server's message and hides a client-side one", () => {
     const server = Object.assign(new Error('database "x" does not exist'), { severity: "FATAL", code: "3D000" });
     expect(describeError(server)).toBe('database "x" does not exist');
     const dns = Object.assign(new Error("getaddrinfo ENOTFOUND s3cret"), { code: "ENOTFOUND" });
     expect(describeError(dns)).toBe("ENOTFOUND");
+    expect(describeError(new Error("timeout expired"))).toBe("no answer within 10 s");
     expect(describeError(new Error("Invalid URL s3cret"))).not.toContain("s3cret");
   });
 });
