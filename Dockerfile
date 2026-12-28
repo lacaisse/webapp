@@ -7,7 +7,7 @@
 # of its multi-arch index, which lists linux/amd64 and linux/arm64. Refresh:
 #   docker buildx imagetools inspect node:22-bookworm-slim
 # and copy the top "Digest:" line here (check both platforms are listed).
-ARG NODE_IMAGE=node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 
 # ---------------------------------------------------------------------------
 # base: OpenSSL for Prisma's migration engine (release command) and the CA
