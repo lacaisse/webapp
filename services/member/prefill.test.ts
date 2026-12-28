@@ -222,3 +222,74 @@ describe("parseSignupPrefill — plain searchParams objects", () => {
     expect(result.firstName).toBe("");
   });
 });
+
+describe("parseSignupPrefill — tier by allocation amount", () => {
+  const tier: PrefillFieldDef = {
+    key: "tierId",
+    type: "SELECT",
+    options: [
+      { value: "tier_low", label: "Low — 75 €" },
+      { value: "tier_mid", label: "Mid — 150 €" },
+      { value: "tier_high", label: "High — 225 €" },
+    ],
+  };
+  const tierAmounts = { tier_low: 75, tier_mid: 150, tier_high: 225 };
+
+  function selected(
+    tierId: string,
+    amounts: Record<string, number> = tierAmounts,
+    field: PrefillFieldDef = tier,
+  ) {
+    return parseSignupPrefill(new URLSearchParams({ tierId }), [field], {
+      tierAmounts: amounts,
+    }).extras.tierId;
+  }
+
+  it("selects the tier with that amount", () => {
+    expect(selected("150")).toBe("tier_mid");
+    expect(selected("150.00")).toBe("tier_mid");
+    expect(selected(" 150 ")).toBe("tier_mid");
+  });
+
+  it("prefers an exact tier id over an amount", () => {
+    expect(selected("tier_high")).toBe("tier_high");
+    const numericIds: PrefillFieldDef = {
+      ...tier,
+      options: [
+        { value: "150", label: "Low — 75 €" },
+        { value: "tier_mid", label: "Mid — 150 €" },
+      ],
+    };
+    expect(selected("150", { "150": 75, tier_mid: 150 }, numericIds)).toBe(
+      "150",
+    );
+  });
+
+  it("selects nothing when two tiers share the amount", () => {
+    expect(selected("150", { ...tierAmounts, tier_high: 150 })).toBeUndefined();
+  });
+
+  it("selects nothing for an unmatched or invalid value", () => {
+    for (const bad of ["100", "abc", "150 €", "-150", "1.5e2", ""]) {
+      expect(selected(bad)).toBeUndefined();
+    }
+  });
+
+  it("fills the tier and the contribution together", () => {
+    const params = new URLSearchParams({
+      tierId: "150",
+      contributionAmount: "120",
+    });
+    const result = parseSignupPrefill(params, [tier], { tierAmounts });
+    expect(result.extras.tierId).toBe("tier_mid");
+    expect(result.contributionAmount).toBe("120");
+  });
+
+  it("ignores amounts when none are given", () => {
+    const result = parseSignupPrefill(
+      new URLSearchParams({ tierId: "150" }),
+      [tier],
+    );
+    expect(result.extras.tierId).toBeUndefined();
+  });
+});

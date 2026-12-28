@@ -145,7 +145,12 @@ export async function loadMemberSignupForm(
   // Prefill is resolved server-side so the first paint already shows the
   // visitor's details — no flash of empty inputs. It's convenience only:
   // the actions re-validate the submission regardless.
-  const prefill = parseSignupPrefill(params, fields, { showContribution });
+  const prefill = parseSignupPrefill(params, fields, {
+    showContribution,
+    tierAmounts: Object.fromEntries(
+      tiers.map((tier) => [tier.id, Number(tier.allocationAmount)]),
+    ),
+  });
 
   return {
     steps: buildFormSteps(rawSteps, fields),
