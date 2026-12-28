@@ -1433,6 +1433,34 @@
         "empty": "No hay actividad en este periodo.",
         "aria": "Aportaciones de los miembros y gasto en comercios por mes"
       },
+      "balance": {
+        "title": "Equilibrio",
+        "description": "Aportaciones recibidas menos asignaciones distribuidas, por mes y por año, para cada importe de asignación.",
+        "columns": {
+          "month": "Mes",
+          "contributions": "Aportaciones",
+          "allocations": "Asignaciones",
+          "balance": "Equilibrio",
+          "others": "Otros",
+          "topUps": "Recargas",
+          "rewards": "Referidos",
+          "manual": "Abonos y cargos manuales",
+          "unmatched": "Donaciones, subvenciones y transferencias sin asignar",
+          "global": "Global",
+          "globalExcl": "Equilibrio global sin donaciones ni subvenciones",
+          "globalIncl": "Equilibrio global con donaciones y subvenciones"
+        },
+        "noTier": "Sin nivel",
+        "yearTotal": "Total {year}",
+        "total": "Total",
+        "hint": "Una aportación cuenta el día de la transferencia; una asignación, el día en que se abonan los tokens. Las donaciones, las subvenciones y las transferencias sin asignar a un miembro solo cuentan en el equilibrio «con donaciones y subvenciones»; una transferencia sale de esa columna en cuanto se asigna a un miembro. Las recargas pagadas en un terminal son neutras y no aparecen aquí.",
+        "empty": "No hay actividad en este periodo.",
+        "detail": {
+          "title": "Detalle por nivel",
+          "amount": "Importe",
+          "tier": "Nivel"
+        }
+      },
       "merchants": {
         "title": "Por comercio",
         "description": "Gasto en cada comercio durante este periodo, de mayor a menor.",

@@ -1455,6 +1455,34 @@
         "empty": "Aucune activité sur cette période.",
         "aria": "Cotisations des membres et dépenses dans les commerces par mois"
       },
+      "balance": {
+        "title": "Équilibre",
+        "description": "Cotisations reçues moins allocations distribuées, par mois et par année, pour chaque montant d'allocation.",
+        "columns": {
+          "month": "Mois",
+          "contributions": "Cotisations",
+          "allocations": "Allocations",
+          "balance": "Équilibre",
+          "others": "Autres",
+          "topUps": "Recharges",
+          "rewards": "Parrainages",
+          "manual": "Crédits et débits manuels",
+          "unmatched": "Dons, subsides et virements non attribués",
+          "global": "Global",
+          "globalExcl": "Équilibre global hors dons et subsides",
+          "globalIncl": "Équilibre global incluant dons et subsides"
+        },
+        "noTier": "Sans palier",
+        "yearTotal": "Total {year}",
+        "total": "Total",
+        "hint": "Une cotisation compte le jour du virement, une allocation le jour où les jetons sont crédités. Les dons, les subsides et les virements non attribués ne comptent que dans l'équilibre « incluant dons et subsides » ; un virement quitte cette colonne dès qu'il est attribué à un membre. Les recharges payées au terminal sont neutres et ne figurent pas ici.",
+        "empty": "Aucune activité sur cette période.",
+        "detail": {
+          "title": "Détail par palier",
+          "amount": "Montant",
+          "tier": "Palier"
+        }
+      },
       "merchants": {
         "title": "Par commerce",
         "description": "Dépenses dans chaque commerce sur cette période, des plus importantes aux plus faibles.",

@@ -29,6 +29,7 @@ import {
   getPaidOutStats,
 } from "@/services/statistics/data";
 
+import { BalanceCard } from "./balance-card";
 import { DateRangeFilter } from "./date-range-filter";
 import { MonthlyChart } from "./monthly-chart";
 import { DEFAULT_RANGE, isRangePreset, resolveRangeWindow } from "./range";
@@ -114,6 +115,10 @@ export default async function StatisticsPage({
 
       <Suspense key={`m:${key}`} fallback={<ChartCardSkeleton />}>
         <MonthlyCard w={w} />
+      </Suspense>
+
+      <Suspense key={`e:${key}`} fallback={<MerchantsCardSkeleton />}>
+        <BalanceCard fundId={w.fundId} fromIso={w.fromIso} toIso={w.toIso} />
       </Suspense>
 
       <Suspense key={`b:${key}`} fallback={<MerchantsCardSkeleton />}>
