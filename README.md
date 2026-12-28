@@ -80,7 +80,7 @@ Funds are isolated from one another, with GDPR-conscious data handling throughou
 - **UI**: [shadcn/ui](https://ui.shadcn.com/) `base-nova` style on [Base UI](https://base-ui.com/) primitives, Tailwind CSS v4, [Lucide](https://lucide.dev/) icons
 - **Forms**: `react-hook-form` + `zod` (schemas shared between client validation and server-action input parsing)
 - **i18n**: [next-intl](https://next-intl.dev/) — cookie-based locale, no URL prefix
-- **Hosting & cron**: Vercel
+- **Hosting & cron**: Vercel. A container set-up for a runner with plain Postgres is prepared, not live: [docs/container.md](./docs/container.md)
 - **Open Banking & merchant payments**: Citizen Pay (custom integration)
 - **Email**: Resend (transactional)
 
