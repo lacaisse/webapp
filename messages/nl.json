@@ -1438,6 +1438,34 @@
         "empty": "Geen activiteit in deze periode.",
         "aria": "Bijdragen van leden en uitgaven bij handelaars per maand"
       },
+      "balance": {
+        "title": "Balans",
+        "description": "Ontvangen bijdragen min uitgekeerde toekenningen, per maand en per jaar, voor elk toekenningsbedrag.",
+        "columns": {
+          "month": "Maand",
+          "contributions": "Bijdragen",
+          "allocations": "Toekenningen",
+          "balance": "Balans",
+          "others": "Overige",
+          "topUps": "Opladingen",
+          "rewards": "Doorverwijzingen",
+          "manual": "Manuele crediteringen en debiteringen",
+          "unmatched": "Giften, subsidies en niet-gekoppelde overschrijvingen",
+          "global": "Globaal",
+          "globalExcl": "Globale balans exclusief giften en subsidies",
+          "globalIncl": "Globale balans inclusief giften en subsidies"
+        },
+        "noTier": "Zonder niveau",
+        "yearTotal": "Totaal {year}",
+        "total": "Totaal",
+        "hint": "Een bijdrage telt op de dag van de overschrijving, een toekenning op de dag waarop de tokens worden bijgeschreven. Giften, subsidies en niet-gekoppelde overschrijvingen tellen alleen mee in de balans ‘inclusief giften en subsidies’; een overschrijving verdwijnt uit die kolom zodra ze aan een lid is gekoppeld. Opladingen betaald aan een terminal zijn neutraal en staan hier niet.",
+        "empty": "Geen activiteit in deze periode.",
+        "detail": {
+          "title": "Detail per niveau",
+          "amount": "Bedrag",
+          "tier": "Niveau"
+        }
+      },
       "merchants": {
         "title": "Per handelaar",
         "description": "Uitgaven bij elke handelaar in deze periode, van hoog naar laag.",
