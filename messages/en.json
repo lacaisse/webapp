@@ -1455,6 +1455,34 @@
         "empty": "No activity in this period.",
         "aria": "Monthly member contributions and spending at merchants"
       },
+      "balance": {
+        "title": "Balance",
+        "description": "Contributions received minus allocations distributed, per month and per year, for each allocation amount.",
+        "columns": {
+          "month": "Month",
+          "contributions": "Contributions",
+          "allocations": "Allocations",
+          "balance": "Balance",
+          "others": "Others",
+          "topUps": "Top-ups",
+          "rewards": "Referrals",
+          "manual": "Manual credits and debits",
+          "unmatched": "Donations, subsidies and unattributed transfers",
+          "global": "Global",
+          "globalExcl": "Global balance excluding donations and subsidies",
+          "globalIncl": "Global balance including donations and subsidies"
+        },
+        "noTier": "No tier",
+        "yearTotal": "Total {year}",
+        "total": "Total",
+        "hint": "A contribution counts on the day of the transfer, an allocation on the day the tokens are credited. Donations, subsidies and unattributed transfers only count in the balance “including donations and subsidies”; a transfer leaves that column once it is attributed to a member. Top-ups paid at a terminal are neutral and not shown here.",
+        "empty": "No activity in this period.",
+        "detail": {
+          "title": "Detail per tier",
+          "amount": "Amount",
+          "tier": "Tier"
+        }
+      },
       "merchants": {
         "title": "By merchant",
         "description": "Spending at each merchant in this period, largest first.",

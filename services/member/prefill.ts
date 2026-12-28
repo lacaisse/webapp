@@ -79,7 +79,11 @@ function readParam(params: RawParams, key: string): string | undefined {
 export function parseSignupPrefill(
   params: RawParams,
   fields: PrefillFieldDef[],
-  options?: { showContribution?: boolean },
+  options?: {
+    showContribution?: boolean;
+    // Tier id -> allocation amount, for linking to a tier by its amount.
+    tierAmounts?: Record<string, number>;
+  },
 ): SignupPrefill {
   const prefill: SignupPrefill = {
     firstName: "",
@@ -124,7 +128,15 @@ export function parseSignupPrefill(
     const raw = readParam(params, field.key);
     if (raw === undefined) continue;
 
-    const value = coerceExtra(raw, field);
+    let value = coerceExtra(raw, field);
+    if (
+      value === undefined &&
+      field.key === "tierId" &&
+      field.type === "SELECT" &&
+      options?.tierAmounts
+    ) {
+      value = tierByAmount(raw, field, options.tierAmounts);
+    }
     if (value !== undefined) prefill.extras[field.key] = value;
   }
 
@@ -177,6 +189,22 @@ function coerceExtra(
     default:
       return truncate(raw.trim());
   }
+}
+
+// `?tierId=150` means "the tier that allocates 150". Ambiguous amounts select
+// nothing rather than guessing.
+function tierByAmount(
+  raw: string,
+  field: PrefillFieldDef,
+  tierAmounts: Record<string, number>,
+): string | undefined {
+  const amount = coerceAmount(raw);
+  if (amount === undefined) return undefined;
+  const cents = Math.round(Number(amount) * 100);
+  const matches = field.options.filter(
+    (o) => Math.round(tierAmounts[o.value] * 100) === cents,
+  );
+  return matches.length === 1 ? matches[0].value : undefined;
 }
 
 // "1" / "true" / "yes" / "on" (case-insensitive) check the box; "0" / "false" /
