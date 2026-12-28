@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { connection, NextResponse, type NextRequest } from "next/server";
 
-import { containerOnly, cronGate } from "@/services/cron/guard";
+import { bearerMatches, containerOnly, cronGate } from "@/services/cron/guard";
 import { prisma } from "@/services/db/prisma";
 import { classifyHostname } from "@/services/host/hostname-allowed";
 import { signingHost } from "@/services/host/signing";
@@ -12,14 +12,12 @@ import { signingHost } from "@/services/host/signing";
 // app serves that name, 404 = it does not. The runner treats any other
 // answer (401, 503, 5xx, timeout) as no.
 //
-// With HOSTNAME_ASK_LOCAL=1 the name may also be passed as `?domain=` (the
-// form Caddy's on-demand TLS `ask` uses, which cannot send a header), and a
-// request carrying none of Authorization, X-Forwarded-For and
-// X-Forwarded-Host is answered without the bearer. Every other request needs
-// the bearer as above.
-// The Next.js server adds X-Forwarded-For and X-Forwarded-Host to requests
-// that lack them, so behind `next start` or `server.js` every request
-// carries both and needs the bearer.
+// Caddy's on-demand TLS `ask` cannot send a header. When HOSTNAME_ASK_TOKEN
+// is set (at least 32 characters; anything shorter counts as unset), a
+// request without an Authorization header is also accepted with
+// `?token=<value>`, and the name may be passed as `?domain=`. A request with
+// an Authorization header is judged by the bearer alone. Put only URL-safe
+// characters in the token (hex, for instance).
 //
 // Exists only in the container image (DEPLOY_TARGET=container): anywhere
 // else, Vercel included, an empty 404. Then guarded exactly like the cron
@@ -32,12 +30,18 @@ function answer(status: 200 | 400 | 404): NextResponse {
   return new NextResponse(null, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function isLocalAsk(request: NextRequest): boolean {
-  return (
-    !request.headers.has("authorization") &&
-    !request.headers.has("x-forwarded-for") &&
-    !request.headers.has("x-forwarded-host")
-  );
+function askToken(): string | null {
+  const token = process.env.HOSTNAME_ASK_TOKEN;
+  return token && token.length >= 32 ? token : null;
+}
+
+// Exactly one `token` parameter equal to the configured one, and no
+// Authorization header.
+function hasAskToken(request: NextRequest, expected: string): boolean {
+  if (request.headers.has("authorization")) return false;
+  const given = request.nextUrl.searchParams.getAll("token");
+  // The cron guard's constant-time compare, applied to the token.
+  return given.length === 1 && bearerMatches(`Bearer ${given[0]}`, expected);
 }
 
 export async function GET(request: NextRequest) {
@@ -46,15 +50,15 @@ export async function GET(request: NextRequest) {
   await connection();
   const missing = containerOnly();
   if (missing) return missing;
-  const askLocal = process.env.HOSTNAME_ASK_LOCAL === "1";
-  if (!(askLocal && isLocalAsk(request))) {
+  const token = askToken();
+  if (!(token && hasAskToken(request, token))) {
     const gate = cronGate(request);
     if (gate) return gate;
   }
 
   const query = request.nextUrl.searchParams;
   const hostnames = query.getAll("hostname");
-  const domains = askLocal ? query.getAll("domain") : [];
+  const domains = token ? query.getAll("domain") : [];
   if (hostnames.length > 1 || domains.length > 1) return answer(400);
   const name = hostnames[0] ?? domains[0];
   if (name === undefined) return answer(400);
