@@ -1472,15 +1472,15 @@
           "globalExcl": "Équilibre global hors dons et subsides",
           "globalIncl": "Équilibre global incluant dons et subsides"
         },
-        "noTier": "Sans niveau",
+        "noTier": "Sans palier",
         "yearTotal": "Total {year}",
         "total": "Total",
         "hint": "Une cotisation compte le jour du virement, une allocation le jour où les jetons sont crédités. Les dons, les subsides et les virements non attribués ne comptent que dans l'équilibre « incluant dons et subsides » ; un virement quitte cette colonne dès qu'il est attribué à un membre. Les recharges payées au terminal sont neutres et ne figurent pas ici.",
         "empty": "Aucune activité sur cette période.",
         "detail": {
-          "title": "Détail par niveau",
+          "title": "Détail par palier",
           "amount": "Montant",
-          "tier": "Niveau"
+          "tier": "Palier"
         }
       },
       "merchants": {
