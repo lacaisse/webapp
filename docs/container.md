@@ -9,7 +9,7 @@ Two apps of this repository on one runner:
 | `lacaisse-staging` | `staging.lacaisse.eu` | 3000 | `/api/health/ready` | no | `lacaisse_staging` |
 | `lacaisse` | `lacaisse.eu` | 3000 | `/api/health/ready` | no | `lacaisse` |
 
-Files: `Dockerfile`, `.dockerignore`, `docker/release.mjs` (release command), `docker/db-verify.mjs` (database comparison), `docker/collect-deps.mjs` (build helper), `scripts/seed-staging.ts` (synthetic seed), `scripts/check-db-lockdown.mjs` (row-level security check), `scripts/db-move/` (moving the data).
+Files: `Dockerfile`, `.dockerignore`, `docker/release.mjs` (release command), `docker/db-verify.mjs` (database comparison), `docker/collect-deps.mjs` (build helper), `scripts/seed-staging.ts` (synthetic seed), `scripts/check-db-lockdown.mjs` (row-level security check), `scripts/container-check.sh` (builds the image and tries it under the runner's settings, on this machine only), `scripts/db-move/` (moving the data).
 
 ## What the runner must still provide
 
@@ -170,7 +170,7 @@ The image holds the recurring hand-run scripts as single files. **Required, not 
 | Command | What (usage and flags: the head of `scripts/<name>.ts`) |
 |---|---|
 | `node release/scripts/rotate-app-cred-key.mjs [--apply]` | re-encrypts rows under a new `APP_CRED_KEY`; dry run without `--apply` |
-| `node release/scripts/waive-subscription.mjs [<domain\|id> \| --all] [--reason "…"] [--apply]` | lists or waives the hosting subscription of funds |
+| `node release/scripts/waive-subscription.mjs [<domain\|id> \| --all] [--reason "…"] [--apply] [--confirm]` | lists or waives the hosting subscription of funds; `--all --apply` also needs `--confirm` |
 | `node release/scripts/register-wallet-client.mjs [--dry]` | registers the wallet's OAuth client from the environment |
 | `node release/scripts/sync-card-holders.mjs [--apply]` | replays the card holder sync to Citizen Pay; dry run without `--apply` |
 | `node release/db-verify.mjs --source <url\|env:NAME> --target <url\|env:NAME>` | compares two databases, read only; exit 0 same, 1 different, 2 bad arguments or unreachable |
@@ -299,6 +299,8 @@ Off until `SIGNING_HOST` is set. With it, Safe signing passkeys are registered a
 - **Never unset or change it once a signing key was registered with it.** New keys get the signing host as their WebAuthn RP ID (`FundPasskeySigner.rpId`); such a key works on that exact name only. Unset the variable or point it at another name and those keys can no longer sign anywhere in the app (they are refused with "signing_key_elsewhere"); their owners would have to replace them, which needs enough other owners' signatures to reach the threshold. If too few owners have a key outside the signing host, such as a hardware wallet, nobody can move the Safe's funds until the old name is back: keep such owners on every Safe with real funds. Older keys (RP ID = the apex) keep working on the signing host and, if it is unset again, on the fund hosts.
 
 ## Local run
+
+`bash scripts/container-check.sh` does all of this by itself against a throwaway Postgres, with the runner's container settings, and removes what it started (`IMAGE=<tag>` checks an image already built). By hand:
 
 ```sh
 docker build -t lacaisse-webapp .
