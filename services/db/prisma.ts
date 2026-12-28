@@ -2,6 +2,7 @@
 import "server-only";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "./generated/client";
+import { poolSettings } from "./pool-config";
 import { pgTlsConfig } from "./tls";
 
 declare global {
@@ -17,9 +18,12 @@ function createPrismaClient(): PrismaClient {
   // Supabase's Supavisor transaction-mode pooler (port 6543) requires.
   // DATABASE_CA_CERT (self-hosted only, services/db/tls.ts) adds TLS with
   // full verification against that CA; unset, the URL goes to pg as is.
-  const adapter = new PrismaPg(
-    pgTlsConfig(connectionString, process.env.DATABASE_CA_CERT),
-  );
+  // Direct Postgres (one long-lived process): DATABASE_POOL_MAX and
+  // DATABASE_CONNECT_TIMEOUT_MS size the pool (services/db/pool-config.ts).
+  const adapter = new PrismaPg({
+    ...pgTlsConfig(connectionString, process.env.DATABASE_CA_CERT),
+    ...poolSettings(process.env),
+  });
   return new PrismaClient({ adapter });
 }
 

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   migrationUrlWithCa,
   migrationUrlWithoutCa,
   normalizeCaPem,
+  planRelease,
   resolveMigrationUrl,
+  runSteps,
 } from "./release.mjs";
 
 describe("release migrationUrlWithCa", () => {
@@ -60,5 +62,56 @@ describe("release resolveMigrationUrl", () => {
     expect(resolveMigrationUrl({ DIRECT_URL: "  ", DATABASE_URL: "postgres://a" })).toBe("postgres://a");
     expect(resolveMigrationUrl({ DIRECT_URL: "", DATABASE_URL: "" })).toBeNull();
     expect(resolveMigrationUrl({})).toBeNull();
+  });
+});
+
+describe("release planRelease", () => {
+  it.each([
+    [[], ["migrate"]],
+    [["--check"], ["migrate", "check"]],
+    [["--seed"], ["migrate", "seed"]],
+    [["--check", "--seed"], ["migrate", "check", "seed"]],
+    [["--seed", "--check"], ["migrate", "check", "seed"]],
+  ])("%j runs %j", (args, steps) => {
+    expect(planRelease(args)).toEqual({ unknown: [], steps });
+  });
+
+  it("reports unknown arguments", () => {
+    expect(planRelease(["--check", "--chek", "seed"]).unknown).toEqual(["--chek", "seed"]);
+  });
+});
+
+describe("release runSteps", () => {
+  const runners = (statuses: Record<string, number> = {}) => {
+    const ran: string[] = [];
+    const of = (step: string) =>
+      vi.fn(async () => {
+        ran.push(step);
+        return statuses[step] ?? 0;
+      });
+    return { ran, runners: { migrate: of("migrate"), check: of("check"), seed: of("seed") } };
+  };
+  const all = ["migrate", "check", "seed"];
+
+  it("runs every step in order and returns 0", async () => {
+    const r = runners();
+    expect(await runSteps(all, r.runners)).toBe(0);
+    expect(r.ran).toEqual(all);
+  });
+
+  it.each([
+    ["migrate", 1, ["migrate"]],
+    ["check", 2, ["migrate", "check"]],
+    ["seed", 1, all],
+  ])("a failing %s ends the release with its status", async (step, status, ran) => {
+    const r = runners({ [step]: status });
+    expect(await runSteps(all, r.runners)).toBe(status);
+    expect(r.ran).toEqual(ran);
+  });
+
+  it("starts nothing more after a signal", async () => {
+    const r = runners();
+    expect(await runSteps(all, r.runners, () => r.ran.length > 0)).toBe(143);
+    expect(r.ran).toEqual(["migrate"]);
   });
 });

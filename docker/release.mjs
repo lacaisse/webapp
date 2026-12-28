@@ -4,8 +4,15 @@
 // environment and runs, before the new version takes traffic:
 //
 //   node release/release.mjs           prisma migrate deploy
+//   node release/release.mjs --check   the same, then the read-only database
+//                                      lockdown check
+//                                      (scripts/check-db-lockdown.mjs)
 //   node release/release.mjs --seed    the same, then the synthetic seed
 //                                      (staging only; scripts/seed-staging.ts)
+//
+// The flags combine: migrate, check, seed, in that order whatever the order
+// of the arguments. The first step that fails ends the release with its
+// exit code.
 //
 // Exit 0 = success. Anything else aborts the deploy.
 //
@@ -35,6 +42,7 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PRISMA_CLI = join(HERE, "node_modules", "prisma", "build", "index.js");
 const PRISMA_CONFIG = join(HERE, "prisma.config.ts");
+const CHECK = join(HERE, "check-db-lockdown.mjs");
 const SEED = join(HERE, "seed-staging.mjs");
 
 // libpq / Prisma URL parameters that steer TLS; replaced when the CA is set.
@@ -187,19 +195,42 @@ async function migrate() {
   }
 }
 
+const FLAGS = ["--check", "--seed"];
+
+/** The arguments as `{ unknown, steps }`; the steps in the order they run. */
+export function planRelease(args) {
+  const steps = ["migrate"];
+  if (args.includes("--check")) steps.push("check");
+  if (args.includes("--seed")) steps.push("seed");
+  return { unknown: args.filter((a) => !FLAGS.includes(a)), steps };
+}
+
+/**
+ * Run the steps in order. A failed step's status is the result and nothing
+ * comes after it; so is 143 when a signal arrived before the next step.
+ */
+export async function runSteps(steps, runners, isStopping = () => false) {
+  for (const [i, step] of steps.entries()) {
+    if (i > 0 && isStopping()) return 143;
+    const status = await runners[step]();
+    if (status !== 0) return status;
+  }
+  return isStopping() ? 143 : 0;
+}
+
+const RUNNERS = {
+  migrate,
+  check: () => run("database lockdown check", [CHECK], process.env),
+  seed: () => run("synthetic seed", [SEED], process.env),
+};
+
 async function main() {
-  const args = process.argv.slice(2);
-  const unknown = args.filter((a) => a !== "--seed");
+  const { unknown, steps } = planRelease(process.argv.slice(2));
   if (unknown.length > 0) {
     console.error(`[release] unknown argument(s): ${unknown.join(" ")}`);
     return 64;
   }
-  const status = await migrate();
-  if (status !== 0 || stopping) return status || 143;
-  if (args.includes("--seed")) {
-    return run("synthetic seed", [SEED], process.env);
-  }
-  return 0;
+  return runSteps(steps, RUNNERS, () => stopping !== null);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

@@ -20,7 +20,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 # ---------------------------------------------------------------------------
 # build: install from the lockfile, build the standalone server, bundle the
-# seed, collect the Prisma CLI for the release command.
+# seed and the maintenance scripts, collect the Prisma CLI for the release
+# command and `pg` for the database checks.
 FROM base AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
@@ -38,17 +39,24 @@ COPY . .
 RUN NEXT_OUTPUT=standalone \
     DATABASE_URL=postgresql://build-placeholder@127.0.0.1:9/none \
     npm run build
-# Release tooling: docker/release.mjs, the seed as one bundled file, the
-# Prisma config + schema + migrations, and the Prisma CLI with its
+# Release and maintenance tooling, all in /release:
+# docker/release.mjs, the lockdown check and the comparison of two databases
+# (plain JS), the seed and the hand-run scripts as one bundled file each, the
+# Prisma config + schema + migrations, and the Prisma CLI and `pg` with their
 # dependencies exactly as installed above.
-RUN mkdir -p /release \
- && cp docker/release.mjs prisma.config.ts /release/ \
+RUN mkdir -p /release/scripts \
+ && cp docker/release.mjs docker/db-verify.mjs scripts/check-db-lockdown.mjs \
+      prisma.config.ts /release/ \
  && cp -r prisma /release/prisma \
- && npx esbuild scripts/seed-staging.ts --bundle --platform=node --format=esm \
-      --target=node22 --outfile=/release/seed-staging.mjs --external:pg-native \
+ && bundle() { npx esbuild "$@" --bundle --platform=node --format=esm \
+      --target=node22 --external:pg-native \
       --banner:js="import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" \
-      --log-level=warning \
- && node docker/collect-deps.mjs /src /release/node_modules prisma dotenv
+      --log-level=warning; } \
+ && bundle scripts/seed-staging.ts --outfile=/release/seed-staging.mjs \
+ && bundle scripts/rotate-app-cred-key.ts scripts/waive-subscription.ts \
+      scripts/register-wallet-client.ts scripts/sync-card-holders.ts \
+      --outdir=/release/scripts --out-extension:.js=.mjs \
+ && node docker/collect-deps.mjs /src /release/node_modules prisma dotenv pg
 
 # ---------------------------------------------------------------------------
 # runtime
