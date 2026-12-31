@@ -13,6 +13,7 @@
 .idea
 .git
 .github
+.org-machine
 .claude
 .vercel
 .next

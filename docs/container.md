@@ -1,30 +1,44 @@
 # Running La Caisse on an Org Machine runner
 
-Production runs on Vercel with a Supabase database, and nothing in this document changes that. This is how the same code is prepared to run as a container on a dedicated Org Machine runner with plain PostgreSQL 17 on that machine. It is not live: the move happens in a later cut-over, staging first.
+Production runs on Vercel with a Supabase database, and nothing in this document changes that. This is how the same code is prepared to run as a container on a dedicated Org Machine runner with plain PostgreSQL 17 in a second container beside it. It is not live: the move happens in a later cut-over, staging first.
 
 Two apps of this repository on one runner:
 
-| App | `APP_DOMAIN` | Port | Health path | `/data` | Database role and database |
+| App | `APP_DOMAIN` | Port | Health path | `/data` | Database and login |
 |---|---|---|---|---|---|
-| `lacaisse-staging` | `staging.lacaisse.eu` | 3000 | `/api/health/ready` | no | `lacaisse_staging` |
-| `lacaisse` | `lacaisse.eu` | 3000 | `/api/health/ready` | no | `lacaisse` |
+| `lacaisse-staging` | `staging.lacaisse.eu` | 3000 | `/api/health/ready` | no | `am_lacaisse_staging` |
+| `lacaisse` | `lacaisse.eu` | 3000 | `/api/health/ready` | no | `am_lacaisse` |
 
-Files: `Dockerfile`, `.dockerignore`, `docker/release.mjs` (release command), `docker/db-verify.mjs` (database comparison), `docker/collect-deps.mjs` (build helper), `scripts/seed-staging.ts` (synthetic seed), `scripts/check-db-lockdown.mjs` (row-level security check), `scripts/container-check.sh` (builds the image and tries it under the runner's settings, on this machine only), `scripts/db-move/` (moving the data).
+Files: `.org-machine/app.yml` (the services the runner runs beside the app), `Dockerfile`, `.dockerignore`, `docker/release.mjs` (release command), `docker/db-verify.mjs` (database comparison), `docker/collect-deps.mjs` (build helper), `scripts/seed-staging.ts` (synthetic seed), `scripts/check-db-lockdown.mjs` (row-level security check), `scripts/container-check.sh` (builds the image and tries it under the runner's settings, on this machine only), `scripts/db-move/` (moving the data).
 
-## What the runner must still provide
+## The app record
 
-Parts of this document describe features that the runner does not have yet. They are marked **Required, not yet available**, and nothing marked so can be used until Org Machine delivers it. The image itself builds and runs without them.
+Besides the repository, each app has a record on the runner, proposed by an Org Machine task and confirmed by an admin or the owner of the Org Machine agent that proposed it. Variables are set on the runner's page, never in the record.
 
-| Required from the runner | Today | Needed for |
+| Field | `lacaisse-staging` | `lacaisse` |
 |---|---|---|
-| PostgreSQL 17 on the host, per app a database and its owner role; dumps, restore, import | no database | staging and production |
-| A release command in a one-off container of the new image, before the new version starts | none | staging and production |
-| A one-off command in the live image | none | staging and production |
-| Scheduled calls (crons), with pause and resume | none | production |
-| On-demand TLS certificates, with the app answering which names it serves | a fixed list of at most 10 names per app | production |
-| Per app: stop grace (120 s) and memory limit (2 GB); no proxy timeout under 150 s | 10 s and 1 GB | production |
-| Applying changed variables without a new commit | at the next release | production |
-| Optional: the released commit as `GIT_COMMIT_SHA`; turning off the runner's `/_am/` paths on the signing host | neither | production |
+| `domains` (1 to 10; the first is what health checks, scheduled calls and links use) | `staging.lacaisse.eu` first | `lacaisse.eu` first |
+| `wildcard` | `*.staging.lacaisse.eu` | `*.lacaisse.eu` |
+| `port`, `health_path` | 3000, `/api/health/ready` | the same |
+| `release_command` | `node release/release.mjs --check --seed` | `node release/release.mjs --check` |
+| `stop_grace_s` (10 to 300, default 10) | 120 | 120 |
+| `memory_mb` (256 to 8192, default 1024) | 2048 | 2048 |
+| `services` | `db`, as in `.org-machine/app.yml` | the same |
+| `crons` | the table under "Crons" | the same |
+| `no_am_paths` | the signing host, if set | the signing host, if set |
+
+`.org-machine/app.yml` serves the whole repository, so both apps declare the same services; each app runs its own container and volume of each. A release compares the file at the released commit with the confirmed record and ends before the build when they differ: after a change to the file, propose the record again and have it confirmed. A commit alone starts no new image.
+
+## Known limits of the runner
+
+- **Custom fund domains.** The wildcard covers names one label below it only. A fund's own domain must be one of the record's fixed domains. These are at most 10 and include the apex and, when set, the signing host (the wildcard serves the auth host), which leaves 9 for funds' own domains, 8 with a signing host. Each new one needs a record change and takes effect with a release (one of the commit that is already live is enough), not with the record change alone.
+- **No copy off the runner.** Dumps are on the same disk as the database (see "Backups and restore").
+- **Scheduled calls are not made up** after a reboot or a pause. The nightly reboot, when one is due, is tried from 04:00 to 06:00 UTC, and `payment-reminders` runs at 06:00 UTC on the 1st: check that run.
+- **A release during the nightly dump** (after 02:30 UTC) is refused as busy: publish again.
+- **A cut-off release command** (runner found in drift, blocked or its access cut) can leave a migration that is not transactional half applied. A server restart during a release command closes the release as unknown; an admin presses CHECK NOW before the next one.
+- **A reboot can fall into a switch.** A release beyond its release command, a roll back, **Apply variables**, **Stop** and **Start** do not hold off the nightly reboot or an upgrade.
+- **A pause cannot reach an unreachable runner**, which goes on calling until a sync reaches it or it reboots.
+- **Proven systems.** Services were proven on arm64, Debian 13, with PostgreSQL 17; amd64 and other systems are not.
 
 ## Build
 
@@ -32,6 +46,7 @@ Parts of this document describe features that the runner does not have yet. They
 docker build -t lacaisse-webapp .
 ```
 
+- **Where.** A release on the runner builds with `docker build --no-cache --pull` on a CI machine of the runner's CPU architecture.
 - **Build arguments: none.** The app reads no `NEXT_PUBLIC_*` variable, so nothing is baked into the client bundle at build time. The runner passes none. (`NEXT_PUBLIC_APP_DOMAIN` is read by nothing.)
 - **No secret and no database at build time.** `next build` only needs `DATABASE_URL` to be present: `services/db/prisma.ts` throws at import without it while Next collects route configuration. The Dockerfile sets a placeholder (`postgresql://build-placeholder@127.0.0.1:9/none`) for that one `RUN` only; nothing connects to it. No other variable is needed, and no environment value ends up in a prerendered page (checked by building with sentinel values and searching `.next/`).
 - The build log shows 14 lines `BetterAuthError: You are using the default secret` while Next prerenders: Better Auth refuses to start without `BETTER_AUTH_SECRET`, Next drops those prerender attempts, and the route table is the same as a build with a secret. Nothing is wrong; the secret is a runtime variable.
@@ -51,17 +66,17 @@ docker build -t lacaisse-webapp .
 | Stop | `SIGTERM`: Next stops accepting connections, finishes in-flight requests and pending `after()` callbacks, then exits with 143 |
 | User | `node` (uid 1000) |
 
-The runner starts the container with a read-only root file system, a 256 MB `tmpfs` on `/tmp`, all capabilities dropped, `no-new-privileges`, a 1 GB memory limit, at most 512 processes, and the port published on `127.0.0.1` only. A release starts the new container, waits for it to be healthy, switches traffic and then stops the old one, so both run at the same time for a moment.
+The runner starts the container with a read-only root file system, a 256 MB `tmpfs` on `/tmp`, all capabilities dropped, `no-new-privileges`, the record's memory limit (1 GB unless `memory_mb` says otherwise), at most 2 CPUs and 512 processes, and the port published on `127.0.0.1` only. An app with services also joins a network of its own, `am-<app>`, on which it reaches them. A release starts the new container, waits for it to be healthy, switches traffic and then stops the old one, so both run at the same time for a moment.
 
 Both health paths answer on any `Host` (the proxy does not classify the host for them). `/api/health` exists everywhere. `/api/health/ready`, `/api/internal/hostname-allowed` and `/api/maintenance/reencrypt-app-cred` exist only in the image: without `DEPLOY_TARGET=container` (so on Vercel) they answer an empty 404.
 
-**`after()` and shutdown.** Eight places schedule work after the response with Next's `after()`: the Citizen Pay pushes (`services/citizenpay/after-response.ts`: top-up URL, events webhook, treasury kind), `services/citizenpay/token-roles.ts`, the card holder syncs (`services/card/holder-sync.ts`, three), `services/card/publish-holder-name.ts`, `services/token-account/publish-name.ts` and the subscription emails (`services/fund-setup/admin-actions.ts`). Under the standalone server they run after the response is sent, and a `SIGTERM` waits for them: checked by accepting a subscription with a fake mail API that answers after 8 s and stopping the container right after the response; the email went out, the next log line was written, and the process exited (143) 8.2 s after the signal. An idle container stops in about 0.3 s. The runner's stop grace must leave room for the slowest of these: Citizen Pay calls time out after 15 s at most (3 s for the settings pushes), an email send has no timeout of its own, and a request can wait up to 120 s for a blockchain. A callback or request still running when the grace ends is cut by `SIGKILL`, as on Vercel when a function times out. **Required, not yet available:** a stop grace of 120 s and a memory limit of 2 GB for these apps (today 10 s and 1 GB).
+**`after()` and shutdown.** Eight places schedule work after the response with Next's `after()`: the Citizen Pay pushes (`services/citizenpay/after-response.ts`: top-up URL, events webhook, treasury kind), `services/citizenpay/token-roles.ts`, the card holder syncs (`services/card/holder-sync.ts`, three), `services/card/publish-holder-name.ts`, `services/token-account/publish-name.ts` and the subscription emails (`services/fund-setup/admin-actions.ts`). Under the standalone server they run after the response is sent, and a `SIGTERM` waits for them: checked by accepting a subscription with a fake mail API that answers after 8 s and stopping the container right after the response; the email went out, the next log line was written, and the process exited (143) 8.2 s after the signal. An idle container stops in about 0.3 s. The runner's stop grace must leave room for the slowest of these: Citizen Pay calls time out after 15 s at most (3 s for the settings pushes), an email send has no timeout of its own, and a request can wait up to 120 s for a blockchain. A callback or request still running when the grace ends is cut by `SIGKILL`, as on Vercel when a function times out. The record therefore sets `stop_grace_s: 120` and `memory_mb: 2048` for these apps; both take effect in the next new container. The runner sets no proxy timeout below 150 s, so it does not cut a long request.
 
 ### Database TLS
 
 `DATABASE_CA_CERT` (the PEM of the CA that signed the database's certificate) turns on TLS with full verification for every connection: the app's Prisma client (`services/db/tls.ts`), the migration engine and the seed. The chain must lead to that CA and the certificate must name the host of the URL (a DNS name or an IP address SAN). The URL's own `sslmode` and related parameters are replaced. A PEM flattened to one line with literal `\n` is accepted. A malformed URL fails with an error that carries no part of it. Without `DATABASE_CA_CERT`, the app uses the URL as is, exactly as on Vercel.
 
-The runner's own database is reached without leaving the machine and without TLS, so `DATABASE_CA_CERT` stays unset there.
+The runner's database is on the app's own network and is reached without TLS, so `DATABASE_CA_CERT` stays unset there.
 
 Prisma's migration engine takes the CA as a file, so `release.mjs` writes it to a fresh private temporary directory (0700, file 0600), passes `sslmode=require&sslcert=<file>&sslaccept=strict` to the engine, and removes the directory when the migration ends. The engine on macOS cannot speak TLS 1.3; inside the image (Linux, OpenSSL 3) it can.
 
@@ -77,21 +92,27 @@ Host handling does not depend on the scheme the request arrived with. `proxy.ts`
 
 ### Domains and certificates
 
-Production serves `lacaisse.eu`, `auth.lacaisse.eu`, the signing host, one subdomain per fund (created in the app at run time) and any custom domain a fund brings. The runner gives an app a fixed list of at most 10 names, without wildcards, each with its own certificate. Staging uses that list: the apex, the auth host, the signing host if set, and the fund hosts to be tried.
+Production serves `lacaisse.eu`, `auth.lacaisse.eu`, the signing host, one subdomain per fund (created in the app at run time) and any custom domain a fund brings. The record holds 1 to 10 fixed domains and at most one wildcard domain; the apex is the first fixed domain, and `*.<APP_DOMAIN>` is the wildcard, which serves the auth host and every fund subdomain. The signing host is listed as a fixed domain too, so that `no_am_paths` can name it. Point the apex, `*.<APP_DOMAIN>` and every other listed name at the runner in DNS; a custom domain needs its owner to change theirs.
 
-**Required, not yet available (production):** on-demand TLS, where the edge issues a certificate at the first request for a name the app allows. The edge asks the app with
+The record's `wildcard_cert` chooses how the wildcard gets its certificates:
 
-```
-GET http://127.0.0.1:<live port>/api/internal/hostname-allowed?token=<HOSTNAME_ASK_TOKEN>&domain=<name>
-```
+| | `on_demand` (the default) | `wildcard`, one certificate |
+|---|---|---|
+| DNS | the wildcard record to the runner | the wildcard record, and once a CNAME from `_acme-challenge.<APP_DOMAIN>` to the target the set-up card shows |
+| New fund subdomains | a certificate per name at its first visit; Let's Encrypt issues at most 50 new certificates per registered domain per 7 days | no limit per subdomain |
+| The app | is asked per name (below) | is not asked |
+| First release | at once | refused until the certificate has arrived |
 
-(Caddy's on-demand TLS `ask`: the configured URL ends at the token and Caddy adds `domain=`). A new fund then works without a release. Each name must resolve to the runner before it can get a certificate, so custom domains need their owners to change their DNS. Let's Encrypt issues at most 50 new certificates per registered domain per week; check the number of fund hosts before a cut-over.
+- **On demand.** The runner asks the app `GET /api/internal/hostname-allowed?hostname=<name>` with `Authorization: Bearer <CRON_SECRET>`; a 2xx within 5 s is yes. A release of a wildcard app without `CRON_SECRET` is refused. A new fund works without a release. The app is asked again after a restart of the runner's web server and when a certificate is due for renewal, so an app that is down then loses the name's HTTPS until it answers. Beyond the weekly limit a new name fails or hangs until a certificate can be issued: count the fund hosts before a cut-over.
+- **One certificate.** The Org Machine server orders it, delivers it to the runner and renews it; its DNS zone must have been set up by an admin. The CNAME stays for every renewal. A CAA record on the domain, if there is one, must allow `letsencrypt.org`.
 
 ### Platform endpoints
 
-Both exist only in the image (empty 404 without `DEPLOY_TARGET=container`). Both are guarded like the cron routes: `Authorization: Bearer <CRON_SECRET>` (compared in constant time), 401 on a wrong or missing bearer, 503 when `CRON_SECRET` is unset. The hostname question also has a token form, below.
+Both exist only in the image (empty 404 without `DEPLOY_TARGET=container`). Both are guarded like the cron routes: `Authorization: Bearer <CRON_SECRET>` (compared in constant time), 401 on a wrong or missing bearer, 503 when `CRON_SECRET` is unset.
 
-**`GET /api/internal/hostname-allowed?hostname=<lowercase fqdn>`** (on-demand TLS). For an edge that cannot send a header: when `HOSTNAME_ASK_TOKEN` is set (at least 32 characters, URL-safe, e.g. `openssl rand -hex 32`; shorter counts as unset), `GET /api/internal/hostname-allowed?token=<value>&domain=<name>` without an `Authorization` header is accepted too. A request with an `Authorization` header is judged by the bearer alone. `domain` is another name for `hostname`, read only while the token is set. Unset = bearer only. The token is a secret: keep the URL that holds it out of logs. Caddy includes the configured ask URL in the error it writes when a name is refused, so expect the token in the web server's error log; it is therefore a value of its own, separate from `CRON_SECRET`, that answers only whether a name is served. Answers: 200 for `APP_DOMAIN`, `auth.<APP_DOMAIN>`, `<sub>.<APP_DOMAIN>` of an existing fund, a registered custom `Fund.domain`, and `SIGNING_HOST` while it is set. 404 for anything else, including reserved subdomains (`www`, `api`, `admin`, `app`, `sign` when no signing host is set), deeper names, and `*.lacaisse.eu` names on a non-production apex. 400 on missing, repeated or malformed input (upper case, a port, a trailing dot) and when `hostname` and `domain` differ. Empty bodies. One unique-index lookup on `Fund.domain`, never a listing.
+**`GET /api/internal/hostname-allowed?hostname=<lowercase fqdn>`** (on-demand TLS). Answers: 200 for `APP_DOMAIN`, `auth.<APP_DOMAIN>`, `<sub>.<APP_DOMAIN>` of an existing fund, a registered custom `Fund.domain`, and `SIGNING_HOST` while it is set. 404 for anything else, including reserved subdomains (`www`, `api`, `admin`, `app`, `sign` when no signing host is set), deeper names, and `*.lacaisse.eu` names on a non-production apex. 400 on missing, repeated or malformed input (upper case, a port, a trailing dot). Empty bodies. One unique-index lookup on `Fund.domain`, never a listing.
+
+**The token form** is an option for a proxy that cannot send a header. The Org Machine runner sends the bearer and does not use it: `HOSTNAME_ASK_TOKEN` stays unset there. When it is set (at least 32 characters, URL-safe, e.g. `openssl rand -hex 32`; shorter counts as unset), `GET /api/internal/hostname-allowed?token=<value>&domain=<name>` without an `Authorization` header is accepted too. A request with an `Authorization` header is judged by the bearer alone. `domain` is another name for `hostname`, read only while the token is set; 400 when the two differ. The token is a secret: keep the URL that holds it out of logs (Caddy includes the configured ask URL in the error it writes when a name is refused). It is therefore a value of its own, separate from `CRON_SECRET`, that answers only whether a name is served.
 
 **`POST /api/maintenance/reencrypt-app-cred`** (APP_CRED_KEY rotation, built on `scripts/lib/app-cred-rotation*.ts`, the same code as `scripts/rotate-app-cred-key.ts`). With `APP_CRED_KEY=<new>` and `APP_CRED_KEY_PREVIOUS=<old>` in the environment, each call re-encrypts at most 50 cells sealed under the previous key, in one transaction, and answers 200 `{"done": <bool>, "reencrypted": <int>, "remaining": <int>, "skippedSeals": <int>}`. Call it until `done` is true; a call after that is a no-op (`{"done":true,"reencrypted":0,"remaining":0,"skippedSeals":0}`). Other answers mean "not done, read the app's log": 409 when a cell opens with neither key (nothing is written) or changed during the write (rolled back, call again), 500 when a key is malformed. The Safe address seals (`FundSafe.addressSeal`) count as cells: each is re-sealed under the new key. A seal that matches neither key does not stop the run: it is left as it is, counted in `skippedSeals` and logged with its row id (the CLI lists the ids too), and the app keeps showing that Safe's address as differing.
 
@@ -101,35 +122,54 @@ Both exist only in the image (empty 404 without `DEPLOY_TARGET=container`). Both
 
 ## Database on the runner
 
-**Required, not yet available.** PostgreSQL 17 runs as a service on the runner itself, outside the app containers: one cluster, and per app one database with one role that owns it (`lacaisse`, `lacaisse_staging`). The role is not a superuser and has no `BYPASSRLS`; it may create in schema `public` and use temporary tables; the time zone is UTC. The app needs no extension and no schema but `public`. The same role migrates and runs, because the tables have row-level security without policies and their owner is the one that sees the rows.
+The database is a service of the app, not software installed on the runner: `.org-machine/app.yml` declares `db` (`kind: postgres`, `image: postgres:17`, 1024 MB, 60 s stop grace), and it is confirmed with the app's record. It runs as one container per app with its own volume, on the app's internal network, with no published port. The app reaches it as host `db`. A release leaves it running unless a confirmed setting changed or a newer image of the tag waits; then it is changed after the dump, before the release command. A waiting newer image is thus applied at the next release, which restarts the database while the old version serves: a few seconds in which requests fail. A release does not upgrade across PostgreSQL major versions.
 
-The containers reach it over the Docker bridge, port 5432, with a password (scram), and it is not reachable from outside the machine. The connection does not leave the machine and uses no TLS. `DATABASE_URL` holds the direct URL (no pooler); leave `DIRECT_URL` unset, and `DATABASE_CA_CERT` too.
+**`DATABASE_URL`** is made by the runner: `postgresql://am_<app>:<password>@db:5432/am_<app>`, with `-` in the app's name written as `_`. It cannot be set or deleted by hand, and a release is refused while the app still has one that was set by hand. Leave `DIRECT_URL` and `DATABASE_CA_CERT` unset. The URL has no parameters and the connection uses no TLS.
 
-**Connections.** `DATABASE_POOL_MAX` (1 to 50) sets the size of each container's pool, `DATABASE_CONNECT_TIMEOUT_MS` (1000 to 60000) how long it waits for a connection; unset or invalid leaves `pg`'s defaults (10 connections, no timeout). Two containers overlap during a switch, and the health probe, the release command and one-off commands connect too: two pools of 10 and those stay under 40 of the server's 100.
+The login owns its database, is not a superuser, cannot create databases or logins, and may hold 80 connections of the server's 100. The time zone is UTC. The app needs no extension and no schema but `public`. The same login migrates and runs, because the tables have row-level security without policies and their owner is the one that sees the rows.
+
+**Connections.** `DATABASE_POOL_MAX` (1 to 50) sets the size of each container's pool, `DATABASE_CONNECT_TIMEOUT_MS` (1000 to 60000) how long it waits for a connection; unset or invalid leaves `pg`'s defaults (10 connections, no timeout). Two containers overlap during a switch, and the health probe, the release command and one-off commands connect too: two pools of 10 and those stay well under the login's 80. A larger pool counts twice against the 80, so keep it at 30 or less.
 
 **Lockdown check.** `node release/check-db-lockdown.mjs` (`npm run db:check-lockdown` in a checkout; `--check` in the release command) only reads: exit 0 when the runtime role owns the app's tables or bypasses row-level security, 1 when it does not, 2 when a database cannot be reached.
 
+The app may start before its database answers after a reboot: readiness then says 503 until it does.
+
+### Moving an existing database here
+
+The runner's **Import** does it. It copies schema `public` only, without owners or grants, in one transaction, into an empty database.
+
+1. Confirm the record with its `db` service and release once. This makes the database, and the release command makes the tables.
+2. Stop everything that writes to the source, and **Stop** the app here.
+3. **Empty…** (Containers tab), because the database already has tables.
+4. **Import…** with the source URL, which is not stored. The source must be reachable from the runner (not in a private network), of PostgreSQL 17 or older, and at the migration state of the released commit. Use the session pooler's address, or a direct connection (which the runner may not reach when its address is IPv6 only), never the transaction pooler, and none of Prisma's parameters. End the URL in `?sslmode=require`. The import takes no certificate file (`sslrootcert`), so it cannot check the server's certificate (the comparison in step 5 does, with `verify-full` and the CA file), and `verify-full` or `verify-ca` fail here. Without `sslmode` the connection can fall back to an unencrypted one.
+5. Compare, while the app is still stopped, with **Run a command** (Releases tab): `node release/db-verify.mjs --source env:SOURCE_URL --target env:DATABASE_URL`, with `SOURCE_URL` as the extra secret and the provider's CA file as the extra file, e.g. `ca.crt`; the source URL then ends in `?sslmode=verify-full&sslrootcert=/run/am-extra/ca.crt`. The warning that the target connection is not encrypted is expected. Then run `node release/check-db-lockdown.mjs` the same way.
+6. **Start** the app. The import paused its crons. Press **Resume** only after the comparison of step 5 has passed and the scheduled calls of the old side are switched off for good: never while both sides could run them.
+
+Between the production app's first release and the DNS switch no certificate can be issued for its first domain. The runner's uptime check asks `https://<first domain>/api/health/ready` and needs a valid certificate, so it reports the app as down: switch the app's alerts off until the cut-over, and on again then.
+
+`scripts/db-move/move.sh` stays for rehearsal and as the fallback ([scripts/db-move/README.md](../scripts/db-move/README.md)). It needs a target it can connect to; the runner's database has no published port, so it cannot write to that one from outside.
+
 ## Releases and migrations
 
-A release on the runner: build the image from the merged commit, dump the database, run the release command in a one-off container of the new image, start the new container, wait for the health path, switch traffic, stop the old container. **Required, not yet available:** the dump and the release command; today the runner starts the new container directly and runs nothing before it.
+A release on the runner, in this order: check `.org-machine/app.yml` against the confirmed record; build the image from the merged commit; make the missing services and start the stopped ones; dump the database (kind `pre`, with or without a release command); change the services that need it; run the release command; start the new container, wait for the health path, switch traffic, stop the old container. A step that fails ends the release and the old version keeps serving. A changed service stays changed when a later step fails.
 
-| | Release command in the app record |
+| | `release_command` in the app record |
 |---|---|
 | Production (migrate, then check) | `node release/release.mjs --check` |
 | Staging (migrate, check, then the synthetic seed) | `node release/release.mjs --check --seed` |
 
-It runs from `/app` with the app's variables. `--check` and `--seed` combine; the order is always migrate, check, seed, and the first step that fails ends the release with its exit code. `--check` runs the lockdown check (see "Database on the runner"). Exit 0 on success, 64 on an unknown argument; anything non-zero aborts the release before the new version starts, and the old one keeps serving. The migration URL is `DIRECT_URL`, else `DATABASE_URL` (an empty value counts as unset), resolved once and given to the engine as is (plus the TLS settings under "Database TLS"). `SIGTERM` / `SIGINT` (a runner timeout) are passed on to the running `migrate deploy`, which stops on its own terms; the release exits with its code and never starts a later step after a signal. **Required, not yet available:** a time limit of its own for the command (15 minutes by default), apart from the 90 s health limit.
+It runs once, in a container of the new image with the app's variables, on the app's network, from the image's working directory `/app`, with the app's memory limit and no port. There is no shell: the line is split into the program and its arguments; quotes work, while pipes, redirections, `&&`, `;`, unquoted `$`, globs and `VAR=value` prefixes are refused (use `sh -c '...'` for shell syntax; the commands above need none). Its time limit is 15 minutes unless `release_timeout_s` (60 to 7200) says otherwise, apart from the health wait and the release's own limit. `--check` and `--seed` combine; the order is always migrate, check, seed, and the first step that fails ends the release with its exit code. `--check` runs the lockdown check (see "Database on the runner"). Exit 0 on success, 64 on an unknown argument. The migration URL is `DIRECT_URL`, else `DATABASE_URL` (an empty value counts as unset), resolved once and given to the engine as is (plus the TLS settings under "Database TLS"). `SIGTERM` / `SIGINT` are passed on to the running `migrate deploy`, which stops on its own terms; the release exits with its code and never starts a later step after a signal. The output goes to the publishing task, and admins see it on the app's **Releases** tab.
 
 **Compatibility rule.** Every migration must work with the previous release's code. The old version keeps serving while the migration runs and until traffic has switched, and a roll back puts the old program back, not the old data. So expand first (add tables, columns, indexes; keep what the running code reads and writes) and contract in a later release, once no running or rollback version uses the old shape.
 
 **A failed migration.** The new version never starts. Prisma records the migration as failed and refuses further `migrate deploy` runs until it is resolved. Read the release log, find out what the migration left in the database, then either:
 
-- resolve it with the Prisma CLI in the image, through the runner's one-off command: `node release/node_modules/prisma/build/index.js migrate resolve --rolled-back <migration> --config release/prisma.config.ts` after its changes are undone; or
-- restore the dump taken before the release (see "Backups and restore").
+- resolve it with the Prisma CLI in the image, through **Run a command**: `node release/node_modules/prisma/build/index.js migrate resolve --rolled-back <migration> --config release/prisma.config.ts` after its changes are undone; or
+- restore the `pre` dump taken before the release (see "Backups and restore"). It does not come back by itself.
 
-The one-off command runs in the live image, which does not hold the files of a migration that never went live: `--rolled-back` works there, `--applied` does not (Prisma `P3017`, the migration is not found). For a migration that did complete, restore the dump instead.
+**Run a command** runs in the live image (it needs a release that is live), which does not hold the files of a migration that never went live: `--rolled-back` works there, `--applied` does not (Prisma `P3017`, the migration is not found). For a migration that did complete, restore the dump instead.
 
-**Automatic roll back stays off** for both apps: the runner must not put an older program in front of a changed database on its own.
+**Roll back** puts the previous program back; it runs no release command and touches no data. **Automatic roll back** is switched off by the runner for an app with a database and cannot be switched on.
 
 **Try on staging first.** A release with a migration goes to `lacaisse-staging`, then to `lacaisse`.
 
@@ -146,9 +186,11 @@ What the seed creates: three funds (`alpha.lacaisse.eu` and `beta.lacaisse.eu`, 
 
 ## Crons
 
-**Required, not yet available:** the runner calls the ten routes of `vercel.json`, with the same schedules (UTC). Each call is a `GET` to the live container with `Host` = the app's first domain and `Authorization: Bearer <CRON_SECRET>`. In the image (`DEPLOY_TARGET=container`) the routes run for real and require the bearer; on Vercel nothing changed.
+The runner calls the ten routes of `vercel.json`, with the same schedules (UTC), from the `crons` list of the app record: `{"path": "/api/cron/topups", "schedule": "* * * * *", "timeout_s": 300}` (at most 20 paths; `timeout_s` 1 to 900, default 300). The runner does not read `vercel.json`: a change there goes into the record too, and the calls follow the record of the last release that went live. Each call is a `GET` sent on the runner straight to the live container, with `Host` = the app's first domain (so the first domain is `APP_DOMAIN`), `Authorization: Bearer <CRON_SECRET>`, plain HTTP and no `X-Forwarded-*` headers. Only a 2xx answer is a success; a redirect is a failure. In the image (`DEPLOY_TARGET=container`) the routes run for real and require the bearer; on Vercel nothing changed.
 
-There is one scheduler only, so the app has none of its own (two containers run during a switch). A path must never overlap itself, also not across a switch. Missed runs are not caught up. Also required from the runner and not yet available: an admin can pause and resume an app's crons; a new app starts paused, so that they never run against it while Vercel still runs them; each run is logged with its status and duration.
+There is one scheduler only, so the app has none of its own (two containers run during a switch). A path never runs twice at once, also not across a switch: a call that is due while the last one still runs is skipped. A call that exceeds its `timeout_s` ends and frees the path while the app may still be working. Missed calls are not made up.
+
+A new app starts **paused**, so that the calls never run against it while Vercel still runs them. After a move, press **Resume** only when the comparison of the two databases has passed and the old side's scheduled calls are switched off for good: never while both sides could run them. The runner also pauses them after a restore, an import or an empty of the database, and for every app when the runner comes back with an older disk. Admins pause and resume on the app's **Crons** tab (**Resume** needs `CRON_SECRET`), which shows each path's last run, answer and duration; failing calls open an incident.
 
 | Path (`/api/cron/…`) | Schedule | Timeout |
 |---|---|---|
@@ -165,7 +207,7 @@ There is one scheduler only, so the app has none of its own (two containers run 
 
 ## Maintenance scripts
 
-The image holds the recurring hand-run scripts as single files. **Required, not yet available:** the runner's one-off command, which runs one of them in a container of the live image with the app's variables, from `/app`, and returns its output and exit code. In a checkout the same scripts run with `npx tsx scripts/<name>.ts` and `DATABASE_URL` set.
+The image holds the recurring hand-run scripts as single files. An admin runs one on the runner with **Run a command** (the app's **Releases** tab): a container of the live image, with the app's variables, on the app's network, whether the app serves or is stopped. It has no shell and the quoting rules of the release command, takes one extra secret variable and one extra file of at most 64 KiB (at `/run/am-extra/<name>`) for that run, may run 15 minutes unless set otherwise (at most 2 hours), and cannot be cancelled; a release waits until it ends. In a checkout the same scripts run with `npx tsx scripts/<name>.ts` and `DATABASE_URL` set.
 
 | Command | What (usage and flags: the head of `scripts/<name>.ts`) |
 |---|---|
@@ -177,11 +219,12 @@ The image holds the recurring hand-run scripts as single files. **Required, not 
 
 ## Backups and restore
 
-- **Machine backup.** The daily Hetzner backup of the whole runner, database included. It must be switched on for the server, and it is up to a day old.
-- **Dumps (required, not yet available).** The runner takes a `pg_dump -Fc` of each app's database before every release command and every night, and keeps 7 pre-release and 14 nightly dumps on the machine. An admin lists them and restores one into a fresh database, with the app and its crons stopped. A failed pre-release dump stops the release.
-- **Moving the data from Supabase** is a one-time step with `scripts/db-move/move.sh` and `docker/db-verify.mjs`; the commands and their flags are in [scripts/db-move/README.md](../scripts/db-move/README.md).
+- **Machine backup.** The daily Hetzner backup of the whole runner, database included. It must be switched on for the server, and it is up to a day old. It is the only copy off the runner.
+- **Dumps.** The runner dumps each app's database before every release and every night after 02:30 UTC, keeping 7 pre-release and 14 nightly ones; **Dump now** keeps 5 more, and a restore or an empty makes a `safety` dump first (3 kept). A failed pre-release dump stops the release. They are on the runner's disk only.
+- **Restore** (Containers tab, admins): **Stop** the app, pick a dump and type the database's name. It is all or nothing, and the app stays stopped until **Start**.
+- **Moving the data from Supabase** is a one-time step: see "Moving an existing database here".
 
-**After restoring an older copy, keep the crons paused and reconcile first.** The database is then behind the chain and behind Citizen Pay, and what was done since the copy looks undone: unsent mints would be sent again, card top-ups minted again, deposits ingested again and period closes run again. Compare token operations, top-ups, deposits and allocation periods with the chain and Citizen Pay, correct the rows, and only then resume the crons.
+**After restoring an older copy, keep the crons paused and reconcile first.** The runner pauses them; do not press **Resume** yet. The database is then behind the chain and behind Citizen Pay, and what was done since the copy looks undone: unsent mints would be sent again, card top-ups minted again, deposits ingested again and period closes run again. Compare token operations, top-ups, deposits and allocation periods with the chain and Citizen Pay, correct the rows, and only then resume the crons.
 
 ## Celo for Safe accounts
 
@@ -242,11 +285,11 @@ reverted or unknown, the chain decides (ours: finish; taken by someone else: blo
 
 Set by the image (do not set them on the runner): `NODE_ENV=production`, `HOSTNAME=0.0.0.0`, `PORT=3000`, `DEPLOY_TARGET=container`, `NEXT_TELEMETRY_DISABLED=1`.
 
-"Secret" = set as a secret variable of the app on the runner and nowhere else. A value has no line breaks. A change takes effect at the next release (**required, not yet available:** applying it without one). The runner sets no variable of its own, `PORT` included.
+"Secret" = set as a secret variable of the app on the runner and nowhere else. A value has no line breaks. A change takes effect when an admin presses **Apply variables** (the live version starts again with today's values; no build, no release command, no dump), or else at the next release that starts a new container. The runner itself sets `DATABASE_URL` and `GIT_COMMIT_SHA`, not `PORT`.
 
 | Variable | Required | Secret | What |
 |---|---|---|---|
-| `DATABASE_URL` | yes | yes | Postgres URL for the app (and the release command when `DIRECT_URL` is unset) |
+| `DATABASE_URL` | yes | yes | Postgres URL for the app (and the release command when `DIRECT_URL` is unset); made by the runner, do not set it there |
 | `DIRECT_URL` | no | yes | Postgres URL for migrations only (Supabase's session pooler on Vercel); leave unset with a direct database |
 | `DATABASE_POOL_MAX` | no | no | connections per container, 1 to 50; unset = `pg`'s default (10) |
 | `DATABASE_CONNECT_TIMEOUT_MS` | no | no | wait for a connection, 1000 to 60000; unset = no timeout |
@@ -255,8 +298,8 @@ Set by the image (do not set them on the runner): `NODE_ENV=production`, `HOSTNA
 | `BETTER_AUTH_SECRET` | yes | yes | signs sessions and encrypts the OAuth signing keys |
 | `APP_CRED_KEY` | yes | yes | 64 hex chars; encrypts secrets stored in rows, signs unsubscribe links |
 | `APP_CRED_KEY_PREVIOUS` | no | yes | only during a key rotation |
-| `CRON_SECRET` | yes | yes | bearer of the crons and of the two platform endpoints |
-| `HOSTNAME_ASK_TOKEN` | with on-demand TLS | yes | at least 32 URL-safe characters (`openssl rand -hex 32`); accepts the token form of the hostname question; unset = bearer only |
+| `CRON_SECRET` | yes | yes | bearer of the crons, of the two platform endpoints and of the runner's hostname question |
+| `HOSTNAME_ASK_TOKEN` | no | yes | only for a proxy that cannot send a header; not used by the Org Machine runner, leave it unset there; at least 32 URL-safe characters |
 | `CITIZENPAY_API_BASE_URL` | no | no | unset = in-process Citizen Pay mock |
 | `CITIZENPAY_BUNDLER_URL` | no | no | 4337 bundler for mint and burn |
 | `CITIZENPAY_DASHBOARD_URL` | no | no | default `https://my.citizenpay.xyz` |
@@ -278,7 +321,7 @@ Set by the image (do not set them on the runner): `NODE_ENV=production`, `HOSTNA
 | `COW_API_URL` | no | no | override of the CoW orderbook base |
 | `SIGNING_HOST` | no | no | the signing host, e.g. `sign.staging.lacaisse.eu`; unset = off (see "Signing host" below) |
 | `CSP_REPORT_ONLY` | no | no | `1` = the script policy is only reported, not enforced (a restart applies it; framing stays enforced) |
-| `GIT_COMMIT_SHA` | no | no | commit shown by the source link (Vercel uses `VERCEL_GIT_COMMIT_SHA`) |
+| `GIT_COMMIT_SHA` | no | no | commit shown by the source link; the runner sets it to the released commit (a variable of that name wins); Vercel uses `VERCEL_GIT_COMMIT_SHA` |
 | `SEED_SYNTHETIC_OK` | seed only | no | must be `1` for `--seed` |
 | `SEED_STAFF_PASSWORD` | no | yes | password of the seeded fund staff (OWNER / OPERATOR); unset = they have none |
 | `SEED_ADMIN_PASSWORD` | no | yes | password of the seeded platform admin; unset = it has none |
@@ -293,7 +336,7 @@ Off until `SIGNING_HOST` is set. With it, Safe signing passkeys are registered a
 **Older keys.** A key registered before the switch (RP ID = the apex) keeps working, on the signing host. It has the protection of the signing host only once it has been replaced by a key for the signing host and the owner change has been executed on each Safe it owns; until then it stays bound to the apex, not to the signing host. The Safe page's Signers tab marks such owners "older key" while the host is on, so that everyone sees who still has to move.
 
 - **Name.** A host directly below `APP_DOMAIN` (it must end in `.<APP_DOMAIN>`; `auth`, `www`, `api`, `admin` and `app` are refused): `sign.lacaisse.eu` in production, `sign.staging.lacaisse.eu` on staging. Lower case, no port, no scheme. A malformed value counts as unset. `sign` is reserved as a fund name, so no fund can own it.
-- **DNS and certificate.** The name must resolve to the same edge as the apex and the fund hosts, with a certificate for exactly that name (a wildcard `*.<APP_DOMAIN>` covers it). With on-demand TLS, `GET /api/internal/hostname-allowed` answers 200 for it once the variable is set. The edge must pass the original `Host`, as for every other host. **Required, not yet available:** turning off the runner's own `/_am/` paths on this host.
+- **DNS and certificate.** The name must resolve to the same edge as the apex and the fund hosts, with a certificate for exactly that name (a wildcard `*.<APP_DOMAIN>` covers it). With on-demand TLS, `GET /api/internal/hostname-allowed` answers 200 for it once the variable is set. The edge must pass the original `Host`, as for every other host. The record's `no_am_paths` names this host, so that the app and not the runner answers the `/_am/` paths there; it takes effect at the next release.
 - **What it serves** (`services/host/signing-paths.ts`): `/`, `/t/<transactionId>`, `/key/<fundId>`, `/auth/exchange`, `/auth/logout`, `GET /api/auth/get-session`, `GET /api/auth/passkey/generate-authenticate-options`, `POST /api/auth/passkey/verify-authentication` and Next's static assets. `/recover` is routed but has no page, so it is 404. Everything else is 404 there, the platform endpoints included: call `/api/health*`, `/api/internal/*` and `/api/maintenance/*` with another `Host`. Its own CSP (`default-src 'none'`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `Referrer-Policy: no-referrer`. It publishes no `/.well-known/webauthn`.
 - **Login** is the normal hand-off: the auth host accepts the signing host as `return_to` and sends a one-time code to its `/auth/exchange`; the session and step-up proof there belong to that host only.
 - **Never unset or change it once a signing key was registered with it.** New keys get the signing host as their WebAuthn RP ID (`FundPasskeySigner.rpId`); such a key works on that exact name only. Unset the variable or point it at another name and those keys can no longer sign anywhere in the app (they are refused with "signing_key_elsewhere"); their owners would have to replace them, which needs enough other owners' signatures to reach the threshold. If too few owners have a key outside the signing host, such as a hardware wallet, nobody can move the Safe's funds until the old name is back: keep such owners on every Safe with real funds. Older keys (RP ID = the apex) keep working on the signing host and, if it is unset again, on the fund hosts.
