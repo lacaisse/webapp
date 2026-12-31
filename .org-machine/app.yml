@@ -1,0 +1,9 @@
+# Containers an Org Machine runner runs beside the app (docs/container.md,
+# "Database on the runner"). A change here must be confirmed with the app's
+# record before the next release. Vercel does not read this file.
+services:
+  db:
+    kind: postgres
+    image: postgres:17
+    memory_mb: 1024
+    stop_grace_s: 60
