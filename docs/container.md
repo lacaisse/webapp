@@ -1,6 +1,6 @@
 # Running La Caisse on an Org Machine runner
 
-Production runs on Vercel with a Supabase database, and nothing in this document changes that. This is how the same code is prepared to run as a container on a dedicated Org Machine runner with plain PostgreSQL 17 in a second container beside it. It is not live: the move happens in a later cut-over, staging first.
+Production runs on Vercel with a Supabase database, and nothing in this document changes that. This is how the same code runs as a container on a dedicated Org Machine runner with plain PostgreSQL 17 in a second container beside it. Staging runs there as the app `lacaisse-staging` (`APP_DOMAIN=staging.lacaisse.eu`), with `staging.lacaisse.eu` as its only fixed domain and the wildcard `*.staging.lacaisse.eu` with certificates on demand, so the auth host and the fund hosts come through the wildcard, the same layout production will have. Production moves in a later cut-over.
 
 Two apps of this repository on one runner:
 
