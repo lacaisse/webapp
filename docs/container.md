@@ -145,7 +145,7 @@ The runner's **Import** does it. It copies schema `public` only, without owners 
 5. Compare, while the app is still stopped, with **Run a command** (Releases tab): `node release/db-verify.mjs --source env:SOURCE_URL --target env:DATABASE_URL`, with `SOURCE_URL` as the extra secret and the provider's CA file as the extra file, e.g. `ca.crt`; the source URL then ends in `?sslmode=verify-full&sslrootcert=/run/am-extra/ca.crt`. The warning that the target connection is not encrypted is expected. Then run `node release/check-db-lockdown.mjs` the same way.
 6. **Start** the app. The import paused its crons. Press **Resume** only after the comparison of step 5 has passed and the scheduled calls of the old side are switched off for good: never while both sides could run them.
 
-Between the production app's first release and the DNS switch no certificate can be issued for its first domain. The runner's uptime check asks `https://<first domain>/api/health/ready` and needs a valid certificate, so it reports the app as down: switch the app's alerts off until the cut-over, and on again then.
+Between the production app's first release and the DNS switch no certificate can be issued for its first domain. Org Machine's uptime check asks `https://<first domain>/api/health/ready` and needs a valid certificate, so it reports the app as down: switch the app's alerts off until the cut-over, and on again then.
 
 `scripts/db-move/move.sh` stays for rehearsal and as the fallback ([scripts/db-move/README.md](../scripts/db-move/README.md)). It needs a target it can connect to; the runner's database has no published port, so it cannot write to that one from outside.
 
