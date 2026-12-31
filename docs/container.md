@@ -31,7 +31,7 @@ Besides the repository, each app has a record on the runner, proposed by an Org 
 
 ## Known limits of the runner
 
-- **Custom fund domains.** The wildcard covers names one label below it only. A fund's own domain must be one of the at most 10 fixed domains of the record, the apex included, so each new one needs a record change.
+- **Custom fund domains.** The wildcard covers names one label below it only. A fund's own domain must be one of the record's fixed domains. These are at most 10 and include the apex and, when set, the signing host (the wildcard serves the auth host), which leaves 9 for funds' own domains, 8 with a signing host. Each new one needs a record change and takes effect with a release (one of the commit that is already live is enough), not with the record change alone.
 - **No copy off the runner.** Dumps are on the same disk as the database (see "Backups and restore").
 - **Scheduled calls are not made up** after a reboot or a pause. The nightly reboot, when one is due, is tried from 04:00 to 06:00 UTC, and `payment-reminders` runs at 06:00 UTC on the 1st: check that run.
 - **A release during the nightly dump** (after 02:30 UTC) is refused as busy: publish again.
@@ -122,7 +122,7 @@ Both exist only in the image (empty 404 without `DEPLOY_TARGET=container`). Both
 
 ## Database on the runner
 
-The database is a service of the app, not software installed on the runner: `.org-machine/app.yml` declares `db` (`kind: postgres`, `image: postgres:17`, 1024 MB, 60 s stop grace), and it is confirmed with the app's record. It runs as one container per app with its own volume, on the app's internal network, with no published port. The app reaches it as host `db`. A release leaves it running unless a confirmed setting changed or a newer image of the tag waits; then it is changed after the dump, before the release command. A release does not upgrade across PostgreSQL major versions.
+The database is a service of the app, not software installed on the runner: `.org-machine/app.yml` declares `db` (`kind: postgres`, `image: postgres:17`, 1024 MB, 60 s stop grace), and it is confirmed with the app's record. It runs as one container per app with its own volume, on the app's internal network, with no published port. The app reaches it as host `db`. A release leaves it running unless a confirmed setting changed or a newer image of the tag waits; then it is changed after the dump, before the release command. A waiting newer image is thus applied at the next release, which restarts the database while the old version serves: a few seconds in which requests fail. A release does not upgrade across PostgreSQL major versions.
 
 **`DATABASE_URL`** is made by the runner: `postgresql://am_<app>:<password>@db:5432/am_<app>`, with `-` in the app's name written as `_`. It cannot be set or deleted by hand, and a release is refused while the app still has one that was set by hand. Leave `DIRECT_URL` and `DATABASE_CA_CERT` unset. The URL has no parameters and the connection uses no TLS.
 
@@ -141,9 +141,11 @@ The runner's **Import** does it. It copies schema `public` only, without owners 
 1. Confirm the record with its `db` service and release once. This makes the database, and the release command makes the tables.
 2. Stop everything that writes to the source, and **Stop** the app here.
 3. **Empty…** (Containers tab), because the database already has tables.
-4. **Import…** with the source URL, which is not stored. The source must be reachable from the runner (not in a private network), of PostgreSQL 17 or older, and at the migration state of the released commit. Use a direct connection or the session pooler, not the transaction pooler, and none of Prisma's parameters. `sslmode` is accepted, a certificate file (`sslrootcert`) is not.
+4. **Import…** with the source URL, which is not stored. The source must be reachable from the runner (not in a private network), of PostgreSQL 17 or older, and at the migration state of the released commit. Use the session pooler's address, or a direct connection (which the runner may not reach when its address is IPv6 only), never the transaction pooler, and none of Prisma's parameters. End the URL in `?sslmode=require`. The import takes no certificate file (`sslrootcert`), so it cannot check the server's certificate (the comparison in step 5 does, with `verify-full` and the CA file), and `verify-full` or `verify-ca` fail here. Without `sslmode` the connection can fall back to an unencrypted one.
 5. Compare, while the app is still stopped, with **Run a command** (Releases tab): `node release/db-verify.mjs --source env:SOURCE_URL --target env:DATABASE_URL`, with `SOURCE_URL` as the extra secret and the provider's CA file as the extra file, e.g. `ca.crt`; the source URL then ends in `?sslmode=verify-full&sslrootcert=/run/am-extra/ca.crt`. The warning that the target connection is not encrypted is expected. Then run `node release/check-db-lockdown.mjs` the same way.
-6. **Start** the app. The import paused its crons; see "Crons".
+6. **Start** the app. The import paused its crons. Press **Resume** only after the comparison of step 5 has passed and the scheduled calls of the old side are switched off for good: never while both sides could run them.
+
+Between the production app's first release and the DNS switch no certificate can be issued for its first domain. The runner's uptime check asks `https://<first domain>/api/health/ready` and needs a valid certificate, so it reports the app as down: switch the app's alerts off until the cut-over, and on again then.
 
 `scripts/db-move/move.sh` stays for rehearsal and as the fallback ([scripts/db-move/README.md](../scripts/db-move/README.md)). It needs a target it can connect to; the runner's database has no published port, so it cannot write to that one from outside.
 
@@ -188,7 +190,7 @@ The runner calls the ten routes of `vercel.json`, with the same schedules (UTC),
 
 There is one scheduler only, so the app has none of its own (two containers run during a switch). A path never runs twice at once, also not across a switch: a call that is due while the last one still runs is skipped. A call that exceeds its `timeout_s` ends and frees the path while the app may still be working. Missed calls are not made up.
 
-A new app starts **paused**, so that the calls never run against it while Vercel still runs them. The runner also pauses them after a restore, an import or an empty of the database, and for every app when the runner comes back with an older disk. Admins pause and resume on the app's **Crons** tab (**Resume** needs `CRON_SECRET`), which shows each path's last run, answer and duration; failing calls open an incident.
+A new app starts **paused**, so that the calls never run against it while Vercel still runs them. After a move, press **Resume** only when the comparison of the two databases has passed and the old side's scheduled calls are switched off for good: never while both sides could run them. The runner also pauses them after a restore, an import or an empty of the database, and for every app when the runner comes back with an older disk. Admins pause and resume on the app's **Crons** tab (**Resume** needs `CRON_SECRET`), which shows each path's last run, answer and duration; failing calls open an incident.
 
 | Path (`/api/cron/…`) | Schedule | Timeout |
 |---|---|---|
