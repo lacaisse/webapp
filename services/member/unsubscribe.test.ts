@@ -101,4 +101,39 @@ describe("unsubscribe token", () => {
       expect(verifyUnsubscribeToken(buildUnsubscribeToken("member_abc123"))).toBeNull();
     });
   });
+
+  describe("key roles (APP_CRED_KEY_PRIMARY)", () => {
+    const B = "2".repeat(64);
+    afterEach(() => {
+      delete process.env.APP_CRED_KEY_PRIMARY;
+    });
+
+    it("signs with the promoted key and keeps accepting links of the other", () => {
+      const before = buildUnsubscribeToken("member_abc123");
+      process.env.APP_CRED_KEY_PREVIOUS = B;
+      process.env.APP_CRED_KEY_PRIMARY = "previous";
+      const token = buildUnsubscribeToken("member_abc123");
+      expect(token).not.toBe(before);
+      expect(verifyUnsubscribeToken(token)).toBe("member_abc123");
+      expect(verifyUnsubscribeToken(before)).toBe("member_abc123");
+
+      // Without the switch, both keys still configured.
+      delete process.env.APP_CRED_KEY_PRIMARY;
+      expect(verifyUnsubscribeToken(token)).toBe("member_abc123");
+      // The first key alone does not verify it, the promoted one alone does.
+      delete process.env.APP_CRED_KEY_PREVIOUS;
+      expect(verifyUnsubscribeToken(token)).toBeNull();
+      process.env.APP_CRED_KEY = B;
+      expect(verifyUnsubscribeToken(token)).toBe("member_abc123");
+    });
+
+    it("signs with APP_CRED_KEY when the switch does not apply", () => {
+      const before = buildUnsubscribeToken("member_abc123");
+      process.env.APP_CRED_KEY_PRIMARY = "previous";
+      expect(buildUnsubscribeToken("member_abc123")).toBe(before);
+      process.env.APP_CRED_KEY_PREVIOUS = B;
+      process.env.APP_CRED_KEY_PRIMARY = "other";
+      expect(buildUnsubscribeToken("member_abc123")).toBe(before);
+    });
+  });
 });

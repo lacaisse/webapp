@@ -7,6 +7,8 @@ import {
   randomBytes,
 } from "node:crypto";
 
+import { appCredKeyRoles } from "./key-roles";
+
 // AES-256-GCM envelope for app secrets stored on Prisma rows (CitizenPay
 // API secrets, token-minter private keys, Safe signer keys, etc.). Generic —
 // not tied to any one feature.
@@ -37,6 +39,10 @@ import {
 // script's dry run reports every row current, drop `APP_CRED_KEY_PREVIOUS`.
 // The fallback never relaxes the v2 binding: the aad is checked under both
 // keys. (See .env.example for the full recipe.)
+//
+// `APP_CRED_KEY_PRIMARY=previous` swaps the two roles (./key-roles.ts):
+// APP_CRED_KEY_PREVIOUS then encrypts and is tried first, APP_CRED_KEY is the
+// fallback. "Current" and "previous" below mean the primary and secondary key.
 
 const ALGORITHM = "aes-256-gcm";
 const IV_LEN = 12;
@@ -50,20 +56,22 @@ function parseKey(name: string, hex: string): Buffer {
 }
 
 function loadKey(): Buffer {
-  const hex = process.env.APP_CRED_KEY;
+  const { primary } = appCredKeyRoles();
+  const hex = process.env[primary];
   if (!hex) {
     throw new Error(
-      "[crypto] APP_CRED_KEY is not set — generate with `openssl rand -hex 32`",
+      `[crypto] ${primary} is not set — generate with \`openssl rand -hex 32\``,
     );
   }
-  return parseKey("APP_CRED_KEY", hex);
+  return parseKey(primary, hex);
 }
 
-/** The retiring key during a rotation, or null when none is configured. */
+/** The secondary key (read only), or null when none is configured. */
 function loadPreviousKey(): Buffer | null {
-  const hex = process.env.APP_CRED_KEY_PREVIOUS;
+  const { secondary } = appCredKeyRoles();
+  const hex = process.env[secondary];
   if (!hex) return null;
-  return parseKey("APP_CRED_KEY_PREVIOUS", hex);
+  return parseKey(secondary, hex);
 }
 
 /** Encrypt; with `aad` the envelope is `v2:` and bound to that string. */
@@ -105,8 +113,8 @@ function openWith(
  * Decrypt. A `v2` envelope needs the `aad` it was sealed with (wrong or
  * missing → "unable to authenticate data"); `v1` ignores it.
  *
- * Tries `APP_CRED_KEY`, then `APP_CRED_KEY_PREVIOUS` when set (rotation in
- * progress). A GCM tag failure is indistinguishable between "wrong key" and
+ * Tries the primary key, then the secondary one when set (by default
+ * `APP_CRED_KEY`, then `APP_CRED_KEY_PREVIOUS`). A GCM tag failure is indistinguishable between "wrong key" and
  * "wrong aad / tampered", so the fallback re-checks the same aad under the
  * previous key and the error of the current key is what surfaces when
  * neither matches.

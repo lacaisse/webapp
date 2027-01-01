@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { randomBytes } from "node:crypto";
+
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -124,5 +126,49 @@ describe("secret envelope", () => {
         /APP_CRED_KEY_PREVIOUS/,
       );
     });
+  });
+});
+
+describe("key roles (APP_CRED_KEY_PRIMARY)", () => {
+  const A = randomBytes(32).toString("hex");
+  const B = randomBytes(32).toString("hex");
+  const AAD = "signer:fund-1:user-1";
+  afterEach(() => vi.unstubAllEnvs());
+
+  function env(current: string, previous: string, primary: string) {
+    vi.stubEnv("APP_CRED_KEY", current);
+    vi.stubEnv("APP_CRED_KEY_PREVIOUS", previous);
+    vi.stubEnv("APP_CRED_KEY_PRIMARY", primary);
+  }
+
+  it("encrypts with the promoted key and still opens cells of the other", () => {
+    env(A, "", "");
+    const before = encryptSecret("before", AAD);
+    env(A, B, "previous");
+    const after = encryptSecret("after", AAD);
+    expect(decryptSecret(after, AAD)).toBe("after");
+    expect(decryptSecret(before, AAD)).toBe("before");
+    expect(() => decryptSecret(before, "signer:fund-1:user-2")).toThrow();
+
+    env(B, "", "");
+    expect(decryptSecret(after, AAD)).toBe("after");
+    env(A, "", "");
+    expect(() => decryptSecret(after, AAD)).toThrow();
+    // Both keys configured, without the switch.
+    env(A, B, "");
+    expect(decryptSecret(after, AAD)).toBe("after");
+  });
+
+  it.each([
+    ["primary_value", B, "other"],
+    ["previous_missing", "", "previous"],
+    ["previous_malformed", "not-hex", "previous"],
+    ["same_key", A, "previous"],
+  ])("encrypts with APP_CRED_KEY when the switch does not apply (%s)", (_, previous, primary) => {
+    env(A, previous, primary);
+    const cell = encryptSecret("x", AAD);
+    expect(decryptSecret(cell, AAD)).toBe("x");
+    env(A, "", "");
+    expect(decryptSecret(cell, AAD)).toBe("x");
   });
 });
