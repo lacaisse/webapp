@@ -248,12 +248,13 @@ export async function sweepChain(a: {
     await client.sendRawTransaction({ serializedTransaction: raw });
   } catch (e) {
     const answer = e instanceof BaseError ? e.walk((x) => x instanceof RpcRequestError) : null;
-    if (answer instanceof RpcRequestError) {
+    // "already known": the node has this transaction from an earlier attempt.
+    if (answer instanceof RpcRequestError && !/already known|known transaction/i.test(answer.details)) {
       const code = /insufficient funds/i.test(answer.details) ? "insufficient_funds" : "send_refused";
       console.warn(`[relayer-sweep] ${code} ${line}`);
       return { ok: false, code };
     }
-    // No answer: the node may have taken it, so the receipt decides.
+    // No answer, or known already: the node may have it, so the receipt decides.
   }
   console.info(`[relayer-sweep] sent ${line}`);
 

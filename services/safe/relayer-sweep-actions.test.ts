@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (k: string) => k }));
 const requireAdmin = vi.hoisted(() => vi.fn());
 vi.mock("@/services/auth/dal", () => ({ requireAdmin }));
+const hostType = vi.hoisted(() => ({ value: "apex" }));
+vi.mock("@/services/host/server", () => ({ getHostType: async () => hostType.value }));
 const stepUp = vi.hoisted(() => vi.fn());
 vi.mock("@/services/auth/step-up", () => ({ stepUpRequired: stepUp }));
 const core = vi.hoisted(() => ({ sweepPreview: vi.fn(), sweepChain: vi.fn() }));
@@ -17,6 +19,7 @@ const input = { chainId: 100, expectedFrom: "0xa", expectedTo: "0xb" };
 
 beforeEach(() => {
   vi.resetAllMocks();
+  hostType.value = "apex";
   requireAdmin.mockResolvedValue({ id: "u1" });
   stepUp.mockResolvedValue(null);
 });
@@ -66,6 +69,14 @@ describe("relayerSweepRunAction", () => {
       expect(await relayerSweepRunAction({ ...input, to: "0xc" } as typeof input)).toEqual(answer);
       expect(core.sweepChain).toHaveBeenLastCalledWith(input);
     }
+  });
+
+  it.each(["fund", "auth", "sign"])("refuses the %s host before step-up", async (host) => {
+    hostType.value = host;
+    expect(await relayerSweepRunAction(input)).toEqual({ ok: false, code: "invalid_request" });
+    expect(requireAdmin).toHaveBeenCalledOnce();
+    expect(stepUp).not.toHaveBeenCalled();
+    expect(core.sweepChain).not.toHaveBeenCalled();
   });
 
   it("refuses a malformed request", async () => {

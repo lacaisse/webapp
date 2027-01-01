@@ -36,6 +36,9 @@ async function main() {
   console.log(`${APPLY ? "APPLY" : "DRY RUN"} — token signing keys`);
   console.log(`${liveKeys} live key(s) in Jwks`);
   console.log(`${pinnedResources} OauthResource row(s) with a signingKeyId`);
+  if (pinnedResources > 0) {
+    console.log("This count must be 0: a resource with a key of its own is not renewed by this command.");
+  }
   if (!APPLY) {
     console.log("Re-run with --apply to expire the live keys.");
     return;

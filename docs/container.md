@@ -202,7 +202,7 @@ The key check on the runner, with **Run a command**:
 node release/scripts/rotate-app-cred-key.mjs --verify
 ```
 
-It needs `DATABASE_URL` and `APP_CRED_KEY` only, writes nothing, and exits 0 only when every cell and every Safe address seal opens with that key; otherwise it lists the row ids.
+It needs `DATABASE_URL` and `APP_CRED_KEY` only, writes nothing, and exits 0 only when every cell and every Safe address seal opens with that key; otherwise it lists the row ids. The printed "open" count must equal the "On the target key" count noted on the admin page after S4: an empty database also exits 0.
 
 ### `BETTER_AUTH_SECRET`: a new value
 
@@ -212,7 +212,7 @@ The database holds the token signing keys (`Jwks`) encrypted under this secret. 
 node release/scripts/renew-token-keys.mjs --apply
 ```
 
-Without `--apply` it only prints counts: the live `Jwks` rows and the `OauthResource` rows with a `signingKeyId`. With it, the live keys expire and a new one is made at the next signing; the old public keys stay published for 30 days. The source database is not touched.
+Without `--apply` it only prints counts: the live `Jwks` rows and the `OauthResource` rows with a `signingKeyId`. With it, the live keys expire and a new one is made at the next signing; the old public keys stay published for 30 days. The count of `OauthResource` rows with a `signingKeyId` must be 0: a resource with a key of its own is not renewed by this command. The source database is not touched.
 
 Every browser session signs in again (passkeys and passwords are unchanged), a login or passkey prompt in progress starts over, and an email verification link from the last 24 hours has to be requested again. Refresh tokens, client secrets and consents stay valid when the keys are renewed before the first request.
 

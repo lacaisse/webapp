@@ -343,6 +343,16 @@ describe("after signing", () => {
     expect(logged.join()).not.toContain(KEY.slice(2));
   });
 
+  it.each(["already known", "Known transaction: 0x1"])("the node has it already (%j): the receipt decides", async (message) => {
+    node.sendError = rpcError(message);
+    expect(await run()).toMatchObject({ ok: true, txHash: lastHash() });
+    node.receipt = () => {
+      throw new Error(url);
+    };
+    expect(await run()).toEqual({ ok: false, code: "no_receipt", txHash: lastHash() });
+    expect(logged.join()).not.toMatch(/send_refused|rpc\.example/);
+  });
+
   it("no answer: the receipt decides", async () => {
     node.sendError = new HttpRequestError({ url, details: "timeout" });
     expect(await run()).toMatchObject({ ok: true, txHash: keccak256(node.sent[0].raw as Hex) });

@@ -53,6 +53,11 @@
 //        DATABASE_URL='<url>' APP_CRED_KEY=<key> \
 //          npx tsx scripts/rotate-app-cred-key.ts --verify
 //
+// This script always writes under APP_CRED_KEY. With
+// APP_CRED_KEY_PRIMARY=previous the app and /admin/credentials move rows the
+// other way, towards APP_CRED_KEY_PREVIOUS, so `--apply` is refused then and
+// the dry run says so.
+//
 // Dry run is the default. Nothing here prints a key or a plaintext; the keys
 // come from the env only. Exit code 1 whenever any row failed (dry run
 // included) so a wrapper notices.
@@ -76,6 +81,18 @@ const VERIFY = process.argv.includes("--verify");
 if (APPLY && VERIFY) {
   console.error("Use either --apply or --verify, not both.");
   process.exit(1);
+}
+
+if (!VERIFY && process.env.APP_CRED_KEY_PRIMARY?.trim() === "previous") {
+  if (APPLY) {
+    console.error(
+      "APP_CRED_KEY_PRIMARY is `previous`: --apply would move rows the other way, to APP_CRED_KEY. Use /admin/credentials.",
+    );
+    process.exit(1);
+  }
+  console.log(
+    "APP_CRED_KEY_PRIMARY is `previous`: this dry run counts towards APP_CRED_KEY, the other way, and --apply is refused.",
+  );
 }
 
 const { DATABASE_URL } = process.env;

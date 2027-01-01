@@ -7,11 +7,12 @@ import { z } from "zod";
 import { requireAdmin } from "@/services/auth/dal";
 import { stepUpRequired } from "@/services/auth/step-up";
 import type { ReauthRequiredError } from "@/services/auth/step-up-types";
+import { getHostType } from "@/services/host/server";
 
 import { sweepChain, sweepPreview, type SweepPreview, type SweepResult } from "./relayer-sweep";
 
 // Platform admin actions around ./relayer-sweep.ts: what would be sent, and
-// one send per call. Errors of the sweep itself are fixed codes.
+// one send per call, on the apex host only. Errors of the sweep itself are fixed codes.
 
 const RunSchema = z.object({
   chainId: z.number(),
@@ -37,6 +38,7 @@ export async function relayerSweepRunAction(a: {
   expectedTo: string;
 }): Promise<SweepResult | { ok: false; code: "invalid_request" } | ReauthRequiredError> {
   await requireAdmin();
+  if ((await getHostType()) !== "apex") return { ok: false, code: "invalid_request" };
   const parsed = RunSchema.safeParse(a);
   if (!parsed.success) return { ok: false, code: "invalid_request" };
 
