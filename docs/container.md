@@ -1,6 +1,6 @@
 # Running La Caisse on an Org Machine runner
 
-Production runs on Vercel with a Supabase database, and nothing in this document changes that. This is how the same code runs as a container on a dedicated Org Machine runner with plain PostgreSQL 17 in a second container beside it. Staging runs there as the app `lacaisse-staging` (`APP_DOMAIN=staging.lacaisse.eu`), with `staging.lacaisse.eu` as its only fixed domain and the wildcard `*.staging.lacaisse.eu` with certificates on demand, so the auth host and the fund hosts come through the wildcard, the same layout production will have. Production moves in a later cut-over.
+Production runs on Vercel with a Supabase database, and nothing in this document changes that. This is how the same code runs as a container on a dedicated Org Machine runner with plain PostgreSQL 17 in a second container beside it. Staging runs there as the app `lacaisse-staging` (`APP_DOMAIN=staging.lacaisse.eu`), with `staging.lacaisse.eu` as its only fixed domain and the wildcard `*.staging.lacaisse.eu` with certificates on demand, so the auth host and the fund hosts come through the wildcard, the same domain layout production will have (its wildcard uses one certificate instead, see "Domains and certificates"). Production moves in a later cut-over.
 
 Two apps of this repository on one runner:
 
@@ -94,7 +94,7 @@ Host handling does not depend on the scheme the request arrived with. `proxy.ts`
 
 Production serves `lacaisse.eu`, `auth.lacaisse.eu`, the signing host, one subdomain per fund (created in the app at run time) and any custom domain a fund brings. The record holds 1 to 10 fixed domains and at most one wildcard domain; the apex is the first fixed domain, and `*.<APP_DOMAIN>` is the wildcard, which serves the auth host and every fund subdomain. The signing host is listed as a fixed domain too, so that `no_am_paths` can name it. Point the apex, `*.<APP_DOMAIN>` and every other listed name at the runner in DNS; a custom domain needs its owner to change theirs.
 
-The record's `wildcard_cert` chooses how the wildcard gets its certificates. The production app `lacaisse` is recorded with certificates on demand, like `lacaisse-staging`.
+The record's `wildcard_cert` chooses how the wildcard gets its certificates. The production app `lacaisse` uses one certificate for `*.lacaisse.eu` (`wildcard_cert: wildcard`), so beside the wildcard record the `_acme-challenge.lacaisse.eu` CNAME is set once and its first release waits until the certificate has arrived; `lacaisse-staging` stays on demand.
 
 | | `on_demand` (the default) | `wildcard`, one certificate |
 |---|---|---|
@@ -103,7 +103,7 @@ The record's `wildcard_cert` chooses how the wildcard gets its certificates. The
 | The app | is asked per name (below) | is not asked |
 | First release | at once | refused until the certificate has arrived |
 
-- **On demand.** The runner asks the app `GET /api/internal/hostname-allowed?hostname=<name>` with `Authorization: Bearer <CRON_SECRET>`; a 2xx within 5 s is yes. A release of a wildcard app without `CRON_SECRET` is refused. A new fund works without a release. The app is asked again after a restart of the runner's web server and when a certificate is due for renewal, so an app that is down then loses the name's HTTPS until it answers. Beyond the weekly limit a new name fails or hangs until a certificate can be issued: count the fund hosts before a cut-over.
+- **On demand.** The runner asks the app `GET /api/internal/hostname-allowed?hostname=<name>` with `Authorization: Bearer <CRON_SECRET>`; a 2xx within 5 s is yes. A release of a wildcard app without `CRON_SECRET` is refused. A new fund works without a release. The app is asked again after a restart of the runner's web server and when a certificate is due for renewal, so an app that is down then loses the name's HTTPS until it answers. Beyond the weekly limit a new name fails or hangs until a certificate can be issued.
 - **One certificate.** The Org Machine server orders it, delivers it to the runner and renews it; its DNS zone must have been set up by an admin. The CNAME stays for every renewal. A CAA record on the domain, if there is one, must allow `letsencrypt.org`.
 
 ### Platform endpoints
@@ -245,7 +245,7 @@ Leave `WALLET_OAUTH_CLIENT_SECRET` unset on the runner while member login is not
 
 ### Order of the move
 
-1. Before: S1 to S4 on Vercel. Enter the variables on the runner, publish, note the new relayer's address, and rehearse an import (`--verify` exits 0), then empty the database again. Set `SAFE_RELAYER_SWEEP_TO` on Vercel and redeploy.
+1. Before: S1 to S4 on Vercel. Enter the variables on the runner, set the `_acme-challenge.lacaisse.eu` CNAME and wait until the certificate has arrived, publish (the first release on the runner), note the new relayer's address, and rehearse an import (`--verify` exits 0), then empty the database again. Set `SAFE_RELAYER_SWEEP_TO` on Vercel and redeploy.
 2. Nothing remains on the admin page. Switch off the scheduled calls on Vercel and wait until the page shows no work in progress.
 3. Send the relayer's balance on Vercel, Gnosis then Celo, and check both transactions.
 4. Stop the old host (pause the Vercel project), so that nothing writes to the old database any more.
