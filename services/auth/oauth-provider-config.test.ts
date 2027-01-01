@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 
-import { insecureLoopbackRedirectAllowed } from "./oauth-provider-config";
+import {
+  apiAudienceFromEnv,
+  insecureLoopbackRedirectAllowed,
+  walletClientConfigFromEnv,
+} from "./oauth-provider-config";
 
 // better-auth 1.7.30 lets a "web" client use an http: redirect only where
 // allowInsecureRedirectUri accepts it. Ours accepts the exact loopback hosts
@@ -33,5 +37,25 @@ describe("insecureLoopbackRedirectAllowed", () => {
     ]) {
       expect(insecureLoopbackRedirectAllowed(new URL(u), "development"), u).toBe(false);
     }
+  });
+});
+
+describe("apiAudienceFromEnv", () => {
+  const CITIZENPAY_API_AUDIENCE = " https://api.example.com// ";
+
+  it("gives the audience without a wallet client secret", () => {
+    const env = { CITIZENPAY_API_AUDIENCE };
+    expect(apiAudienceFromEnv(env)).toBe("https://api.example.com");
+    expect(walletClientConfigFromEnv(env)).toBeNull();
+  });
+
+  it("matches the wallet client's audience when both are set", () => {
+    const env = { CITIZENPAY_API_AUDIENCE, WALLET_OAUTH_CLIENT_SECRET: "test" };
+    expect(apiAudienceFromEnv(env)).toBe(walletClientConfigFromEnv(env)?.audience);
+  });
+
+  it("gives null when the audience is unset or blank", () => {
+    expect(apiAudienceFromEnv({})).toBeNull();
+    expect(apiAudienceFromEnv({ CITIZENPAY_API_AUDIENCE: "  " })).toBeNull();
   });
 });

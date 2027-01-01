@@ -15,7 +15,7 @@ import {
   clientIdFromTokenRequest,
   oauthProviderOptions,
   resourceAllowedForClient,
-  walletClientConfigFromEnv,
+  apiAudienceFromEnv,
 } from "@/services/auth/oauth-provider-config";
 import {
   EMAIL_NOT_VERIFIED_CODE,
@@ -351,7 +351,7 @@ export const auth = betterAuth({
       // refused before the provider looks at the request. The token endpoint
       // is covered for a refresh or exchange that names the api outright;
       // a code only ever carries resources the authorize step allowed.
-      const audience = walletClientConfigFromEnv()?.audience;
+      const audience = apiAudienceFromEnv();
       const query = (ctx.query ?? {}) as Record<string, unknown>;
       const clientId =
         ctx.path === "/oauth2/authorize"
