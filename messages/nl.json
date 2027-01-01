@@ -4841,6 +4841,92 @@
         "expiresRange": "De geldigheid moet een geheel aantal dagen tussen 1 en {maxDays} zijn.",
         "notFound": "Deze code bestaat niet meer."
       }
+    },
+    "credentials": {
+      "title": "Opgeslagen waarden en sleutels",
+      "description": "Hoeveel opgeslagen waarden op de primaire sleutel staan, en een uitvoering die de andere ernaartoe verplaatst.",
+      "target": "Waarden worden verplaatst naar de sleutel in",
+      "set": "ingesteld",
+      "notSet": "niet ingesteld",
+      "run": "Uitvoeren",
+      "running": "Bezig…",
+      "runError": "De uitvoering is niet voltooid. Laad de pagina opnieuw om de aantallen te zien.",
+      "unreadable": "De aantallen konden niet worden gelezen.",
+      "counts": {
+        "onTarget": "Op de doelsleutel",
+        "remaining": "Resterend",
+        "failed": "Mislukt",
+        "skippedSeals": "Overgeslagen zegels"
+      },
+      "problem": {
+        "primary_value": "APP_CRED_KEY_PRIMARY heeft een niet-herkende waarde. Er is niets gelezen.",
+        "previous_missing": "APP_CRED_KEY_PRIMARY staat op previous, maar APP_CRED_KEY_PREVIOUS is niet ingesteld. Er is niets gelezen.",
+        "previous_malformed": "APP_CRED_KEY_PREVIOUS bestaat niet uit 64 hexadecimale tekens. Er is niets gelezen.",
+        "same_key": "APP_CRED_KEY_PREVIOUS is gelijk aan APP_CRED_KEY. Er is niets gelezen.",
+        "keys": "Een sleutelvariabele ontbreekt of bestaat niet uit 64 hexadecimale tekens. Er is niets gelezen."
+      },
+      "outcome": {
+        "done": "Klaar: elke verplaatsbare waarde staat op de doelsleutel.",
+        "more": "Een deel van de waarden is verplaatst. Voer opnieuw uit om de rest te verplaatsen.",
+        "failed": "Sommige waarden openen met geen van beide sleutels. Er is niets verplaatst; de rij-id's staan in de serverlogboeken.",
+        "conflict": "Een waarde is tijdens de uitvoering gewijzigd, dus de laatste reeks is niet geschreven. Voer opnieuw uit.",
+        "misconfigured": "De sleutelvariabelen laten geen uitvoering toe. Er is niets verplaatst."
+      },
+      "sweep": {
+        "title": "Saldo van de relayer",
+        "description": "Een eenmalige overdracht van het saldo van de relayer naar het adres in SAFE_RELAYER_SWEEP_TO.",
+        "from": "Van",
+        "to": "Naar",
+        "balance": "Saldo",
+        "fee": "Kosten",
+        "amount": "Bedrag",
+        "send": "Versturen",
+        "sending": "Versturen…",
+        "unreadable": "Het onderdeel met het saldo van de relayer kon niet worden gelezen.",
+        "inFlight": "Versturen is uitgeschakeld zolang er bewerkingen lopen: Safe-implementaties {deploying}, uitvoeringen {executing}, conversies {conversions}.",
+        "waiting": "Wachtende bewerkingen, die versturen niet tegenhouden: activeringen {activating}, voorgestelde transacties {pendingTx}.",
+        "sent": "{amount} verstuurd.",
+        "lost": "Er kwam geen antwoord. Controleer het adres van de relayer in de explorer voordat u opnieuw verstuurt.",
+        "confirm": {
+          "title": "Versturen op {chain}?",
+          "description": "Deze overdracht kan niet ongedaan worden gemaakt. Controleer het adres en het bedrag.",
+          "cancel": "Annuleren"
+        },
+        "problem": {
+          "to_malformed": "SAFE_RELAYER_SWEEP_TO is geen adres met controlesom.",
+          "to_is_relayer": "SAFE_RELAYER_SWEEP_TO is het adres van de relayer zelf.",
+          "no_relayer": "Er is geen relayer geconfigureerd."
+        },
+        "blocked": {
+          "too_little": "Er blijft te weinig over om te versturen.",
+          "fee_high": "De kosten liggen boven het vaste maximum. Probeer het later opnieuw.",
+          "pending_nonce": "Er staat nog een transactie van de relayer open.",
+          "to_has_code": "Het doeladres bevat code op deze keten.",
+          "unreadable": "Deze keten kon niet worden gelezen."
+        },
+        "code": {
+          "not_configured": "SAFE_RELAYER_SWEEP_TO is niet ingesteld.",
+          "to_malformed": "SAFE_RELAYER_SWEEP_TO is geen adres met controlesom.",
+          "to_is_relayer": "SAFE_RELAYER_SWEEP_TO is het adres van de relayer zelf.",
+          "no_relayer": "Er is geen relayer geconfigureerd.",
+          "unsupported_chain": "Deze keten wordt niet ondersteund.",
+          "address_changed": "De adressen zijn gewijzigd. Laad de pagina opnieuw en controleer ze.",
+          "in_flight": "Er lopen bewerkingen. Wacht tot ze klaar zijn.",
+          "too_little": "Er blijft te weinig over om te versturen.",
+          "pending_nonce": "Er staat nog een transactie van de relayer open.",
+          "to_has_code": "Het doeladres bevat code op deze keten.",
+          "fee_high": "De kosten liggen boven het vaste maximum. Probeer het later opnieuw.",
+          "unreadable": "De keten of de database kon niet worden gelezen.",
+          "invalid_request": "Het verzoek was niet geldig.",
+          "sign_failed": "De transactie kon niet worden ondertekend.",
+          "insufficient_funds": "Het saldo dekt het bedrag en de kosten niet.",
+          "send_refused": "De node heeft de transactie geweigerd.",
+          "no_receipt": "Er kwam niet op tijd een ontvangstbewijs. Controleer deze transactie voordat u opnieuw verstuurt.",
+          "reverted": "De transactie is op de keten mislukt. Controleer ze voordat u opnieuw verstuurt.",
+          "replaced": "Een andere transactie heeft haar plaats ingenomen. Controleer ze voordat u opnieuw verstuurt.",
+          "unknown": "De overdracht is niet voltooid. Controleer het adres van de relayer voordat u opnieuw verstuurt."
+        }
+      }
     }
   },
   "errors": {

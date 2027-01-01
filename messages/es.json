@@ -4830,6 +4830,92 @@
         "expiresRange": "La validez debe ser un número entero de días entre 1 y {maxDays}.",
         "notFound": "Este código ya no existe."
       }
+    },
+    "credentials": {
+      "title": "Valores almacenados y claves",
+      "description": "Cuántos valores almacenados están en la clave principal, y una ejecución que traslada los demás a ella.",
+      "target": "Los valores se trasladan a la clave de",
+      "set": "definida",
+      "notSet": "no definida",
+      "run": "Ejecutar",
+      "running": "Ejecutando…",
+      "runError": "La ejecución no terminó. Vuelva a cargar la página para ver los recuentos.",
+      "unreadable": "No se pudieron leer los recuentos.",
+      "counts": {
+        "onTarget": "En la clave de destino",
+        "remaining": "Pendientes",
+        "failed": "Con error",
+        "skippedSeals": "Sellos omitidos"
+      },
+      "problem": {
+        "primary_value": "APP_CRED_KEY_PRIMARY tiene un valor no reconocido. No se leyó nada.",
+        "previous_missing": "APP_CRED_KEY_PRIMARY está en previous, pero APP_CRED_KEY_PREVIOUS no está definida. No se leyó nada.",
+        "previous_malformed": "APP_CRED_KEY_PREVIOUS no tiene 64 caracteres hexadecimales. No se leyó nada.",
+        "same_key": "APP_CRED_KEY_PREVIOUS es igual que APP_CRED_KEY. No se leyó nada.",
+        "keys": "Falta una variable de clave o no tiene 64 caracteres hexadecimales. No se leyó nada."
+      },
+      "outcome": {
+        "done": "Terminado: todos los valores que se pueden trasladar están en la clave de destino.",
+        "more": "Se trasladó una parte de los valores. Ejecute de nuevo para trasladar el resto.",
+        "failed": "Algunos valores no se abren con ninguna de las dos claves. No se trasladó nada; los identificadores de las filas están en los registros del servidor.",
+        "conflict": "Un valor cambió durante la ejecución, así que el último lote no se escribió. Ejecute de nuevo.",
+        "misconfigured": "Las variables de clave no permiten la ejecución. No se trasladó nada."
+      },
+      "sweep": {
+        "title": "Saldo del relayer",
+        "description": "Una transferencia única del saldo del relayer a la dirección de SAFE_RELAYER_SWEEP_TO.",
+        "from": "Desde",
+        "to": "Hacia",
+        "balance": "Saldo",
+        "fee": "Comisión",
+        "amount": "Importe",
+        "send": "Enviar",
+        "sending": "Enviando…",
+        "unreadable": "No se pudo leer la sección del saldo del relayer.",
+        "inFlight": "El envío está desactivado mientras haya operaciones en curso: despliegues de Safe {deploying}, ejecuciones {executing}, conversiones {conversions}.",
+        "waiting": "Operaciones en espera, que no impiden el envío: activaciones {activating}, transacciones propuestas {pendingTx}.",
+        "sent": "Enviado: {amount}.",
+        "lost": "No llegó ninguna respuesta. Compruebe la dirección del relayer en el explorador antes de volver a enviar.",
+        "confirm": {
+          "title": "¿Enviar en {chain}?",
+          "description": "Esta transferencia no se puede deshacer. Compruebe la dirección y el importe.",
+          "cancel": "Cancelar"
+        },
+        "problem": {
+          "to_malformed": "SAFE_RELAYER_SWEEP_TO no es una dirección con suma de comprobación.",
+          "to_is_relayer": "SAFE_RELAYER_SWEEP_TO es la dirección del propio relayer.",
+          "no_relayer": "No hay ningún relayer configurado."
+        },
+        "blocked": {
+          "too_little": "Queda demasiado poco para enviar.",
+          "fee_high": "La comisión supera el máximo fijado. Inténtelo más tarde.",
+          "pending_nonce": "Todavía hay una transacción pendiente del relayer.",
+          "to_has_code": "La dirección de destino tiene código en esta cadena.",
+          "unreadable": "No se pudo leer esta cadena."
+        },
+        "code": {
+          "not_configured": "SAFE_RELAYER_SWEEP_TO no está definida.",
+          "to_malformed": "SAFE_RELAYER_SWEEP_TO no es una dirección con suma de comprobación.",
+          "to_is_relayer": "SAFE_RELAYER_SWEEP_TO es la dirección del propio relayer.",
+          "no_relayer": "No hay ningún relayer configurado.",
+          "unsupported_chain": "Esta cadena no es compatible.",
+          "address_changed": "Las direcciones cambiaron. Vuelva a cargar la página y compruébelas.",
+          "in_flight": "Hay operaciones en curso. Espere a que terminen.",
+          "too_little": "Queda demasiado poco para enviar.",
+          "pending_nonce": "Todavía hay una transacción pendiente del relayer.",
+          "to_has_code": "La dirección de destino tiene código en esta cadena.",
+          "fee_high": "La comisión supera el máximo fijado. Inténtelo más tarde.",
+          "unreadable": "No se pudo leer la cadena o la base de datos.",
+          "invalid_request": "La solicitud no era válida.",
+          "sign_failed": "No se pudo firmar la transacción.",
+          "insufficient_funds": "El saldo no cubre el importe y la comisión.",
+          "send_refused": "El nodo rechazó la transacción.",
+          "no_receipt": "No llegó ningún recibo a tiempo. Compruebe esta transacción antes de volver a enviar.",
+          "reverted": "La transacción falló en la cadena. Compruébela antes de volver a enviar.",
+          "replaced": "Otra transacción ocupó su lugar. Compruébela antes de volver a enviar.",
+          "unknown": "La transferencia no se completó. Compruebe la dirección del relayer antes de volver a enviar."
+        }
+      }
     }
   },
   "errors": {
