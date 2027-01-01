@@ -138,7 +138,7 @@ app/
   api/
     auth/[...all]/    Better Auth handler
     citizenpay/       register, connect, callback/[fundState], invite-callback
-    cron/             8 Vercel cron handlers (see §7)
+    cron/             10 cron handlers (see §7)
   auth/               cross-host exchange + logout route handlers
   _landing/ _policy/  marketing + legal page fragments
   privacy/ terms/ source/ licenses/   static-ish pages
@@ -153,7 +153,7 @@ docs/                 this file + design system + treasury integration notes
 scripts/              license generation, secret-encryption CLI helper
 proxy.ts              Next 16 middleware (host routing)
 prisma.config.ts      Prisma 7 CLI config (loads .env, splits DIRECT/DATABASE URL)
-vercel.json           cron schedules
+vercel.json           cron schedules (the runner's app record repeats them)
 ```
 
 ### Staff dashboard routes — `app/(fund)/`
@@ -249,10 +249,12 @@ credentials throws (no silent fallback).
 
 ---
 
-## 7. Background jobs (Vercel cron)
+## 7. Background jobs (cron)
 
 Schedules in [`vercel.json`](../vercel.json); handlers in `app/api/cron/*`. All
-are authorized with `CRON_SECRET`.
+are authorized with `CRON_SECRET`. In production and staging the Org Machine
+runner makes the calls, from the list in its app record, which repeats that file
+([container.md](./container.md#crons)).
 
 | Cron | Schedule | Job |
 | --- | --- | --- |
@@ -353,8 +355,8 @@ From [`.env.example`](../.env.example):
 | Variable | Concern |
 | --- | --- |
 | `APP_DOMAIN` / `NEXT_PUBLIC_APP_DOMAIN` | Apex domain (server / client-visible mirror). |
-| `DATABASE_URL` | Pooled Postgres (Supavisor, txn mode, :6543) — runtime PrismaClient. |
-| `DIRECT_URL` | Direct Postgres (:5432) — Prisma CLI migrations/studio. |
+| `DATABASE_URL` | Postgres for the runtime PrismaClient; made by the runner in production and staging. |
+| `DIRECT_URL` | Direct Postgres for the Prisma CLI, only behind a pooler; unset on a runner. |
 | `BETTER_AUTH_SECRET` | Better Auth session signing key. |
 | `APP_CRED_KEY` | AES-256-GCM key for `*Enc` secret columns (32 bytes / 64 hex). |
 | `APP_CRED_KEY_PREVIOUS` | The second key during a rotation (read fallback; writes only with `APP_CRED_KEY_PRIMARY=previous`); see `.env.example` and `scripts/rotate-app-cred-key.ts`. |

@@ -75,12 +75,12 @@ Funds are isolated from one another, with GDPR-conscious data handling throughou
 
 - **Framework**: Next.js 16 (App Router) on React 19
 - **Language**: TypeScript
-- **Database**: PostgreSQL on Supabase, accessed via [Prisma](https://www.prisma.io/) 7 with the `@prisma/adapter-pg` driver adapter (Supavisor pooler, transaction mode)
+- **Database**: PostgreSQL 17, accessed via [Prisma](https://www.prisma.io/) 7 with the `@prisma/adapter-pg` driver adapter
 - **Auth**: [Better Auth](https://www.better-auth.com/) — cookie-based sessions plus WebAuthn passkeys
 - **UI**: [shadcn/ui](https://ui.shadcn.com/) `base-nova` style on [Base UI](https://base-ui.com/) primitives, Tailwind CSS v4, [Lucide](https://lucide.dev/) icons
 - **Forms**: `react-hook-form` + `zod` (schemas shared between client validation and server-action input parsing)
 - **i18n**: [next-intl](https://next-intl.dev/) — cookie-based locale, no URL prefix
-- **Hosting & cron**: Vercel. A container set-up for a runner with plain Postgres is prepared, not live: [docs/container.md](./docs/container.md)
+- **Hosting & cron**: a container on an Org Machine runner, with PostgreSQL in a second container beside it: [docs/container.md](./docs/container.md)
 - **Open Banking & merchant payments**: Citizen Pay (custom integration)
 - **Email**: Resend (transactional)
 
@@ -94,7 +94,7 @@ The interface is available in **English**, **Français**, **Nederlands**, and **
 
 - Node.js 20+
 - npm
-- A Supabase project (Postgres)
+- A PostgreSQL database
 - A Resend account (for transactional email)
 - A Citizen Pay account (for merchant payment features)
 
@@ -129,11 +129,13 @@ npm run build
 npm start
 ```
 
+Production (`lacaisse.eu`) and staging (`staging.lacaisse.eu`) run the container image on an Org Machine runner. A release goes through Org Machine: merge to `main` on its git machine, publish to the runner (see [docs/container.md](./docs/container.md#releases-and-migrations)). The code still builds on Vercel, which is no longer the production host.
+
 ### Rollout
 
 For a deployment that moves to the hardened schema (row-level security, `SAFE_ALERT` mails):
 
-1. `npm run db:check-lockdown` with the target's `DATABASE_URL` and `DIRECT_URL` (read-only). It
+1. `npm run db:check-lockdown` with the target's `DATABASE_URL` (and `DIRECT_URL`, if set; read-only). It
    must exit 0: the runtime role has to own the tables or bypass row-level security, or the app
    reads empty tables. Back up the database.
 2. Run the migrations against it (`npx prisma migrate deploy`; the container image does this in
@@ -152,9 +154,9 @@ Optional: Safe signing passkeys then live on one host (for example `sign.lacaiss
 [docs/safe-passkeys.md](./docs/safe-passkeys.md). Switching it on:
 
 1. Check that no fund uses the name (`sign` is reserved, but look at custom domains too).
-2. Set up DNS and the certificate (or the Vercel domain) for the name.
+2. Set up DNS and the certificate for the name (on the runner, the signing host is one of the app's fixed domains).
 3. Merge and deploy first, with `SIGNING_HOST` unset.
-4. Then set `SIGNING_HOST` in production only and redeploy.
+4. Then set `SIGNING_HOST` in production only and apply it (on the runner: **Apply variables**).
 5. Check `/` on the new host, the login, one signature with an existing key and one new key.
 
 **Never unset or change the name once a key was registered on it.** Those keys cannot sign
@@ -193,10 +195,11 @@ NEXT_PUBLIC_APP_DOMAIN="localhost"
 # Better Auth — signing secret (generate with: openssl rand -hex 32)
 BETTER_AUTH_SECRET=""
 
-# Database (Prisma against Supabase Postgres)
-# Pooled connection (Supavisor, transaction mode, port 6543) — runtime
+# Database (Prisma against PostgreSQL)
+# Runtime connection
 DATABASE_URL=""
-# Direct connection (port 5432) — Prisma CLI for migrations, studio
+# Only behind a pooler: direct connection for the Prisma CLI (migrations, studio).
+# With a direct database, delete this line.
 DIRECT_URL=""
 
 # Email (Resend)
