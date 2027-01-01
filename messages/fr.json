@@ -4927,6 +4927,92 @@
         "expiresRange": "La validité doit être un nombre entier de jours entre 1 et {maxDays}.",
         "notFound": "Ce code n'existe plus."
       }
+    },
+    "credentials": {
+      "title": "Valeurs stockées et clés",
+      "description": "Combien de valeurs stockées sont sur la clé principale, et une exécution qui y déplace les autres.",
+      "target": "Les valeurs sont déplacées vers la clé de",
+      "set": "définie",
+      "notSet": "non définie",
+      "run": "Exécuter",
+      "running": "Exécution…",
+      "runError": "L'exécution n'est pas terminée. Rechargez la page pour voir les compteurs.",
+      "unreadable": "Les compteurs n'ont pas pu être lus.",
+      "counts": {
+        "onTarget": "Sur la clé cible",
+        "remaining": "Restantes",
+        "failed": "En échec",
+        "skippedSeals": "Sceaux ignorés"
+      },
+      "problem": {
+        "primary_value": "APP_CRED_KEY_PRIMARY a une valeur non reconnue. Rien n'a été lu.",
+        "previous_missing": "APP_CRED_KEY_PRIMARY vaut previous, mais APP_CRED_KEY_PREVIOUS n'est pas définie. Rien n'a été lu.",
+        "previous_malformed": "APP_CRED_KEY_PREVIOUS ne comporte pas 64 caractères hexadécimaux. Rien n'a été lu.",
+        "same_key": "APP_CRED_KEY_PREVIOUS est identique à APP_CRED_KEY. Rien n'a été lu.",
+        "keys": "Une variable de clé manque ou ne comporte pas 64 caractères hexadécimaux. Rien n'a été lu."
+      },
+      "outcome": {
+        "done": "Terminé : toutes les valeurs déplaçables sont sur la clé cible.",
+        "more": "Une partie des valeurs a été déplacée. Relancez pour déplacer le reste.",
+        "failed": "Certaines valeurs ne s'ouvrent avec aucune des deux clés. Rien n'a été déplacé ; les identifiants des lignes sont dans les journaux du serveur.",
+        "conflict": "Une valeur a changé pendant l'exécution, le dernier lot n'a donc pas été écrit. Relancez.",
+        "misconfigured": "Les variables de clé ne permettent pas l'exécution. Rien n'a été déplacé."
+      },
+      "sweep": {
+        "title": "Solde du relayeur",
+        "description": "Un transfert unique du solde du relayeur vers l'adresse de SAFE_RELAYER_SWEEP_TO.",
+        "from": "De",
+        "to": "Vers",
+        "balance": "Solde",
+        "fee": "Frais",
+        "amount": "Montant",
+        "send": "Envoyer",
+        "sending": "Envoi…",
+        "unreadable": "La section du solde du relayeur n'a pas pu être lue.",
+        "inFlight": "L'envoi est désactivé tant que des opérations sont en cours : déploiements de Safe {deploying}, exécutions {executing}, conversions {conversions}.",
+        "waiting": "Opérations en attente, qui n'empêchent pas l'envoi : activations {activating}, transactions proposées {pendingTx}.",
+        "sent": "{amount} envoyés.",
+        "lost": "Aucune réponse n'est revenue. Vérifiez l'adresse du relayeur dans l'explorateur avant de renvoyer.",
+        "confirm": {
+          "title": "Envoyer sur {chain} ?",
+          "description": "Ce transfert est irréversible. Vérifiez l'adresse et le montant.",
+          "cancel": "Annuler"
+        },
+        "problem": {
+          "to_malformed": "SAFE_RELAYER_SWEEP_TO n'est pas une adresse avec somme de contrôle.",
+          "to_is_relayer": "SAFE_RELAYER_SWEEP_TO est l'adresse du relayeur lui-même.",
+          "no_relayer": "Aucun relayeur n'est configuré."
+        },
+        "blocked": {
+          "too_little": "Il reste trop peu à envoyer.",
+          "fee_high": "Les frais dépassent le plafond fixé. Réessayez plus tard.",
+          "pending_nonce": "Une transaction du relayeur est encore en attente.",
+          "to_has_code": "L'adresse de destination contient du code sur cette chaîne.",
+          "unreadable": "Cette chaîne n'a pas pu être lue."
+        },
+        "code": {
+          "not_configured": "SAFE_RELAYER_SWEEP_TO n'est pas définie.",
+          "to_malformed": "SAFE_RELAYER_SWEEP_TO n'est pas une adresse avec somme de contrôle.",
+          "to_is_relayer": "SAFE_RELAYER_SWEEP_TO est l'adresse du relayeur lui-même.",
+          "no_relayer": "Aucun relayeur n'est configuré.",
+          "unsupported_chain": "Cette chaîne n'est pas prise en charge.",
+          "address_changed": "Les adresses ont changé. Rechargez la page et vérifiez-les.",
+          "in_flight": "Des opérations sont en cours. Attendez qu'elles soient terminées.",
+          "too_little": "Il reste trop peu à envoyer.",
+          "pending_nonce": "Une transaction du relayeur est encore en attente.",
+          "to_has_code": "L'adresse de destination contient du code sur cette chaîne.",
+          "fee_high": "Les frais dépassent le plafond fixé. Réessayez plus tard.",
+          "unreadable": "La chaîne ou la base de données n'a pas pu être lue.",
+          "invalid_request": "La demande n'était pas valide.",
+          "sign_failed": "La transaction n'a pas pu être signée.",
+          "insufficient_funds": "Le solde ne couvre pas le montant et les frais.",
+          "send_refused": "Le nœud a refusé la transaction.",
+          "no_receipt": "Aucun reçu n'est arrivé à temps. Vérifiez cette transaction avant de renvoyer.",
+          "reverted": "La transaction a échoué sur la chaîne. Vérifiez-la avant de renvoyer.",
+          "replaced": "Une autre transaction a pris sa place. Vérifiez-la avant de renvoyer.",
+          "unknown": "Le transfert n'a pas abouti. Vérifiez l'adresse du relayeur avant de renvoyer."
+        }
+      }
     }
   },
   "errors": {
