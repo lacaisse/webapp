@@ -94,7 +94,7 @@ Host handling does not depend on the scheme the request arrived with. `proxy.ts`
 
 Production serves `lacaisse.eu`, `auth.lacaisse.eu`, the signing host, one subdomain per fund (created in the app at run time) and any custom domain a fund brings. The record holds 1 to 10 fixed domains and at most one wildcard domain; the apex is the first fixed domain, and `*.<APP_DOMAIN>` is the wildcard, which serves the auth host and every fund subdomain. The signing host is listed as a fixed domain too, so that `no_am_paths` can name it. Point the apex, `*.<APP_DOMAIN>` and every other listed name at the runner in DNS; a custom domain needs its owner to change theirs.
 
-The record's `wildcard_cert` chooses how the wildcard gets its certificates:
+The record's `wildcard_cert` chooses how the wildcard gets its certificates. The production app `lacaisse` is recorded with certificates on demand, like `lacaisse-staging`.
 
 | | `on_demand` (the default) | `wildcard`, one certificate |
 |---|---|---|
@@ -237,7 +237,7 @@ Safes waiting for activation and pending Safe transactions are shown as a notice
 
 When a transaction was sent but its receipt did not arrive, or it did not succeed, the answer carries the transaction hash: look it up on the explorer before sending again.
 
-Send during the move: after the import is verified on the runner and before DNS changes, with the scheduled calls stopped (the page needs the Vercel deployment and the production host name). Until DNS changes, Vercel still serves pages, logins, payments and mints; Safe deployment, signer deployment, execution and Celo activation fail there. To go back, send gas from the new relayer to the old address, above the warning levels (0.05 xDAI, 1 CELO).
+Send during the move, after the old host's scheduled calls are switched off and the page shows no work in progress, and before the old host is stopped and the database imported (the page needs the Vercel deployment and the production host name). After the transfer, Safe deployment, signer deployment, execution and Celo activation fail on the old host; it is stopped next in any case. To go back, send gas from the new relayer to the old address, above the warning levels (0.05 xDAI, 1 CELO).
 
 ### The wallet's client secret
 
@@ -246,12 +246,13 @@ Leave `WALLET_OAUTH_CLIENT_SECRET` unset on the runner while member login is not
 ### Order of the move
 
 1. Before: S1 to S4 on Vercel. Enter the variables on the runner, publish, note the new relayer's address, and rehearse an import (`--verify` exits 0), then empty the database again. Set `SAFE_RELAYER_SWEEP_TO` on Vercel and redeploy.
-2. Nothing remains on the admin page. Stop the writes and scheduled calls on Vercel, and wait until the page shows no work in progress.
-3. Import, then compare the databases ("Moving an existing database here"). Compare before the next step, which changes rows.
-4. On the runner: `--verify`, then `renew-token-keys.mjs --apply`. Only then send traffic to the app.
-5. Send the relayer's balance on Vercel, Gnosis then Celo, and check both transactions.
-6. Point DNS at the runner. Sign in, check on the Accounts page the relayer's balance on both chains (add gas if it is under the warning levels), send one test email, then resume the crons.
-7. Once there is no way back: remove Vercel's variables and project, and revoke the old Resend key.
+2. Nothing remains on the admin page. Switch off the scheduled calls on Vercel and wait until the page shows no work in progress.
+3. Send the relayer's balance on Vercel, Gnosis then Celo, and check both transactions.
+4. Stop the old host (pause the Vercel project), so that nothing writes to the old database any more.
+5. Import, then compare the databases ("Moving an existing database here"). Compare before the next step, which changes rows.
+6. On the runner: `--verify`, then `renew-token-keys.mjs --apply`. Then start the app.
+7. Point DNS at the runner. Sign in, check on the Accounts page the relayer's balance on both chains (add gas if it is under the warning levels), send one test email, then resume the crons.
+8. Once there is no way back: remove Vercel's variables and project, and revoke the old Resend key.
 
 ## Releases and migrations
 
