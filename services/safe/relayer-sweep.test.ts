@@ -232,8 +232,8 @@ describe("amounts", () => {
 });
 
 describe("the fee ceiling", () => {
-  // 21000 * 2 * price reaches 0.01 between these two prices.
-  const below = BigInt("238095238095");
+  // 21000 * 2 * price reaches 0.05 between these two prices.
+  const below = BigInt("1190476190476");
   const above = below + BigInt(1);
   const feeOf = (price: bigint) => BigInt(42_000) * price;
 
@@ -241,7 +241,7 @@ describe("the fee ceiling", () => {
     [100, 0, BigInt(0)],
     [42220, 1, parseEther("0.01")],
   ])("chain %i sends just below it and refuses just above", async (chainId, index, reserve) => {
-    expect(feeOf(below) < parseEther("0.01") && feeOf(above) > parseEther("0.01")).toBe(true);
+    expect(feeOf(below) < parseEther("0.05") && feeOf(above) > parseEther("0.05")).toBe(true);
 
     node.gasPrice = above;
     const high = await sweepPreview();

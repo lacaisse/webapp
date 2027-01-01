@@ -34,7 +34,7 @@ const ZERO = BigInt(0);
 /** Less than this is not worth a transaction; also what stops a second run. */
 const MIN_SEND_WEI = parseEther("0.001");
 /** A fee above this is not paid: the gas price is out of the ordinary. */
-const MAX_FEE_WEI = parseEther("0.01");
+const MAX_FEE_WEI = parseEther("0.05");
 // Left behind on Celo: room for a data fee charged besides gas.
 const RESERVE_WEI: Record<SweepChainId, bigint> = { 100: ZERO, 42220: parseEther("0.01") };
 
