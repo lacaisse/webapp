@@ -231,6 +231,52 @@ describe("amounts", () => {
   });
 });
 
+describe("the fee ceiling", () => {
+  // 21000 * 2 * price reaches 0.01 between these two prices.
+  const below = BigInt("238095238095");
+  const above = below + BigInt(1);
+  const feeOf = (price: bigint) => BigInt(42_000) * price;
+
+  it.each([
+    [100, 0, BigInt(0)],
+    [42220, 1, parseEther("0.01")],
+  ])("chain %i sends just below it and refuses just above", async (chainId, index, reserve) => {
+    expect(feeOf(below) < parseEther("0.01") && feeOf(above) > parseEther("0.01")).toBe(true);
+
+    node.gasPrice = above;
+    const high = await sweepPreview();
+    expect(high.configured && high.chains[index]).toEqual({
+      chainId,
+      balanceWei: String(parseEther("2")),
+      feeWei: String(feeOf(above)),
+      reserveWei: String(reserve),
+      sendWei: "0",
+      blocked: "fee_high",
+    });
+    expect(await run(chainId)).toEqual({ ok: false, code: "fee_high" });
+    expect(node.sent).toEqual([]);
+    expect(logged).toEqual([]);
+
+    node.gasPrice = below;
+    const send = String(parseEther("2") - feeOf(below) - reserve);
+    const fine = await sweepPreview();
+    expect(fine.configured && fine.chains[index]).toMatchObject({ sendWei: send, blocked: null });
+    expect(await run(chainId)).toMatchObject({ ok: true, sentWei: send });
+    expect(node.sent).toHaveLength(1);
+  });
+
+  it("comes after code and a pending nonce, before too little", async () => {
+    Object.assign(node, { gasPrice: above, balance: BigInt(0), pending: 8, code: "0x60" });
+    expect(await run()).toEqual({ ok: false, code: "to_has_code" });
+    node.code = undefined;
+    expect(await run()).toEqual({ ok: false, code: "pending_nonce" });
+    node.pending = 7;
+    expect(await run()).toEqual({ ok: false, code: "fee_high" });
+    node.gasPrice = below;
+    expect(await run()).toEqual({ ok: false, code: "too_little" });
+  });
+});
+
 describe("refusals before sending", () => {
   it.each([
     ["safe.DEPLOYING", { deploying: 1, executing: 0, conversions: 0 }],
@@ -281,6 +327,7 @@ describe("refusals before sending", () => {
 });
 
 describe("after signing", () => {
+  const lastHash = () => keccak256(node.sent[node.sent.length - 1].raw as Hex);
   const url = "https://rpc.example/v2/abcdefghijkl";
   const rpcError = (message: string) =>
     new RpcRequestError({ body: {}, url, error: { code: -32000, message } });
@@ -303,15 +350,15 @@ describe("after signing", () => {
     node.receipt = () => {
       throw new Error(url);
     };
-    expect(await run()).toEqual({ ok: false, code: "no_receipt" });
+    expect(await run()).toEqual({ ok: false, code: "no_receipt", txHash: lastHash() });
     expect(logged.join()).not.toContain("rpc.example");
   });
 
   it("a reverted or replaced transaction is not a success", async () => {
     node.receipt = (hash) => ({ status: "reverted", transactionHash: hash });
-    expect(await run()).toEqual({ ok: false, code: "reverted" });
+    expect(await run()).toEqual({ ok: false, code: "reverted", txHash: lastHash() });
     node.balance = parseEther("2");
     node.receipt = () => ({ status: "success", transactionHash: `0x${"1".repeat(64)}` });
-    expect(await run()).toEqual({ ok: false, code: "replaced" });
+    expect(await run()).toEqual({ ok: false, code: "replaced", txHash: lastHash() });
   });
 });

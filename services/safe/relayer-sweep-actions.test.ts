@@ -58,6 +58,9 @@ describe("relayerSweepRunAction", () => {
     for (const answer of [
       { ok: true, txHash: "0x1", sentWei: "5" },
       { ok: false, code: "not_configured" },
+      { ok: false, code: "no_receipt", txHash: "0x1" },
+      { ok: false, code: "reverted", txHash: "0x1" },
+      { ok: false, code: "replaced", txHash: "0x1" },
     ]) {
       core.sweepChain.mockResolvedValueOnce(answer);
       expect(await relayerSweepRunAction({ ...input, to: "0xc" } as typeof input)).toEqual(answer);

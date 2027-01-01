@@ -33,6 +33,8 @@ const GAS_PRICE_FACTOR = BigInt(2);
 const ZERO = BigInt(0);
 /** Less than this is not worth a transaction; also what stops a second run. */
 const MIN_SEND_WEI = parseEther("0.001");
+/** A fee above this is not paid: the gas price is out of the ordinary. */
+const MAX_FEE_WEI = parseEther("0.01");
 // Left behind on Celo: room for a data fee charged besides gas.
 const RESERVE_WEI: Record<SweepChainId, bigint> = { 100: ZERO, 42220: parseEther("0.01") };
 
@@ -41,9 +43,9 @@ export type SweepChain = {
   balanceWei: string;
   feeWei: string;
   reserveWei: string;
-  /** "0" when blocked is "too_little" or "unreadable". */
+  /** "0" when the fee is too high, too little is left or the chain is unreadable. */
   sendWei: string;
-  blocked: null | "too_little" | "pending_nonce" | "to_has_code" | "unreadable";
+  blocked: null | "too_little" | "fee_high" | "pending_nonce" | "to_has_code" | "unreadable";
 };
 
 export type SweepPreview =
@@ -73,12 +75,15 @@ export type SweepCode =
   | "sign_failed"
   | "insufficient_funds"
   | "send_refused"
-  // Sent, or possibly sent: the hash is in the log.
+  // Sent, or possibly sent: the answer carries the hash.
   | "no_receipt"
   | "reverted"
   | "replaced";
 
-export type SweepResult = { ok: true; txHash: string; sentWei: string } | { ok: false; code: SweepCode };
+export type SweepResult =
+  | { ok: true; txHash: string; sentWei: string }
+  /** txHash: the signed transaction, with "no_receipt", "reverted" and "replaced" only. */
+  | { ok: false; code: SweepCode; txHash?: string };
 
 type Route =
   | { problem: null; from: Address; to: Address }
@@ -142,16 +147,19 @@ async function planChain(chainId: SweepChainId, from: Address, to: Address): Pro
     const feePerGas = GAS_PRICE_FACTOR * gasPrice;
     const fee = TRANSFER_GAS * feePerGas;
     const rest = balance - fee - RESERVE_WEI[chainId];
+    const feeHigh = fee > MAX_FEE_WEI;
     const tooLittle = rest < MIN_SEND_WEI;
     const blocked =
       code && code !== "0x"
         ? "to_has_code"
         : pendingNonce !== nonce
           ? "pending_nonce"
-          : tooLittle
-            ? "too_little"
-            : null;
-    return { balance, feePerGas, fee, send: tooLittle ? ZERO : rest, nonce, blocked };
+          : feeHigh
+            ? "fee_high"
+            : tooLittle
+              ? "too_little"
+              : null;
+    return { balance, feePerGas, fee, send: feeHigh || tooLittle ? ZERO : rest, nonce, blocked };
   } catch {
     return null;
   }
@@ -186,7 +194,7 @@ export async function sweepPreview(): Promise<SweepPreview> {
 /**
  * Send the balance of one chain, after reading everything again. `ok` only
  * once the transaction is mined. After "no_receipt" the transaction may still
- * be mined: look at the relayer's address before another run.
+ * be mined: look its hash up before another run.
  */
 export async function sweepChain(a: {
   chainId: number;
@@ -253,10 +261,10 @@ export async function sweepChain(a: {
   try {
     receipt = await waitForReceipt(client, txHash, "sweep");
   } catch {
-    return { ok: false, code: "no_receipt" };
+    return { ok: false, code: "no_receipt", txHash };
   }
   // The wait also ends when another transaction took the nonce.
-  if (receipt.transactionHash !== txHash) return { ok: false, code: "replaced" };
-  if (receipt.status !== "success") return { ok: false, code: "reverted" };
+  if (receipt.transactionHash !== txHash) return { ok: false, code: "replaced", txHash };
+  if (receipt.status !== "success") return { ok: false, code: "reverted", txHash };
   return { ok: true, txHash, sentWei: String(plan.send) };
 }
