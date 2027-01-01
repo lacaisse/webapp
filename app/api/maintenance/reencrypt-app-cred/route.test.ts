@@ -211,6 +211,22 @@ describe("POST /api/maintenance/reencrypt-app-cred", () => {
     expect((await POST(req())).status).toBe(500);
   });
 
+  it("follows APP_CRED_KEY_PRIMARY: cells move to APP_CRED_KEY_PREVIOUS", async () => {
+    seed(1, 1, NEW);
+    vi.stubEnv("APP_CRED_KEY_PRIMARY", "previous");
+    expect(await (await POST(req())).json()).toEqual({ done: true, reencrypted: 3, remaining: 0, skippedSeals: 0 });
+    expect(decryptWith(OLD, db.state.funds[0]!.tokenMinterPrivateKeyEnc!)).toBe("minter-0");
+    expect(decryptWith(OLD, db.state.signers[0]!.privateKeyEnc!, "signer:f000:u0")).toBe("signer-0");
+  });
+
+  it("500 and nothing written when APP_CRED_KEY_PRIMARY does not apply", async () => {
+    seed(1, 1, OLD);
+    const before = JSON.stringify(db.state);
+    vi.stubEnv("APP_CRED_KEY_PRIMARY", "other");
+    expect((await POST(req())).status).toBe(500);
+    expect(JSON.stringify(db.state)).toBe(before);
+  });
+
   it("401 without the bearer", async () => {
     seed(1, 0, OLD);
     expect((await POST(req(null))).status).toBe(401);

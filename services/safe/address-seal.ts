@@ -2,7 +2,8 @@
 import "server-only";
 
 // The Safe address seal with the server's keys (APP_CRED_KEY, and
-// APP_CRED_KEY_PREVIOUS during a rotation). The seal itself is
+// APP_CRED_KEY_PREVIOUS during a rotation; which of them seals:
+// services/crypto/key-roles.ts). The seal itself is
 // ./address-seal-core.ts; how it combines with the recorded setup is
 // ./safe-address.ts (addressProofFrom).
 //
@@ -11,6 +12,8 @@ import "server-only";
 // chain) or when an owner of the Safe or a fund OWNER confirms the address.
 // It never comes from the database alone, so a row rewritten in the
 // database (address and setup together) no longer passes.
+
+import { appCredKeyRoles } from "@/services/crypto/key-roles";
 
 import { SafeError } from "./types";
 import { sealMatches, sealWith, type SealedSafe } from "./address-seal-core";
@@ -25,10 +28,11 @@ function keyFrom(name: string): Buffer | null {
   return Buffer.from(hex, "hex");
 }
 
-/** The seal for this Safe under APP_CRED_KEY. Throws when the key is missing. */
+/** The seal for this Safe under the primary key. Throws when the key is missing. */
 export function sealSafeAddress(s: SealedSafe): string {
-  const key = keyFrom("APP_CRED_KEY");
-  if (!key) throw new Error("[safe-seal] APP_CRED_KEY is not set");
+  const { primary } = appCredKeyRoles();
+  const key = keyFrom(primary);
+  if (!key) throw new Error(`[safe-seal] ${primary} is not set`);
   return sealWith(key, s);
 }
 
@@ -40,8 +44,9 @@ export function checkAddressSeal(s: SealedSafe & { addressSeal: string | null })
   let current: Buffer | null;
   let previous: Buffer | null;
   try {
-    current = keyFrom("APP_CRED_KEY");
-    previous = keyFrom("APP_CRED_KEY_PREVIOUS");
+    const { primary, secondary } = appCredKeyRoles();
+    current = keyFrom(primary);
+    previous = keyFrom(secondary);
   } catch (e) {
     current = null;
     previous = null;

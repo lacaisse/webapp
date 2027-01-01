@@ -164,3 +164,37 @@ describe("key rotation", () => {
     });
   });
 });
+
+describe("key roles (APP_CRED_KEY_PRIMARY)", () => {
+  const PROMOTED = randomBytes(32);
+
+  it("seals with the promoted key and keeps accepting seals of the other", () => {
+    const row = safeRow();
+    const before = sealed(row);
+    vi.stubEnv("APP_CRED_KEY_PREVIOUS", PROMOTED.toString("hex"));
+    vi.stubEnv("APP_CRED_KEY_PRIMARY", "previous");
+    const after = sealed(row);
+    expect(sealMatches(PROMOTED, row, after.addressSeal!)).toBe(true);
+    expect(sealMatches(KEY, row, after.addressSeal!)).toBe(false);
+    expect(checkAddressSeal(after)).toBe("valid");
+    expect(checkAddressSeal(before)).toBe("valid");
+
+    // Without the switch, both keys still configured.
+    vi.stubEnv("APP_CRED_KEY_PRIMARY", "");
+    expect(checkAddressSeal(after)).toBe("valid");
+    // The first key alone does not verify it, the promoted one alone does.
+    vi.stubEnv("APP_CRED_KEY_PREVIOUS", "");
+    expect(checkAddressSeal(after)).toBe("invalid");
+    vi.stubEnv("APP_CRED_KEY", PROMOTED.toString("hex"));
+    expect(checkAddressSeal(after)).toBe("valid");
+  });
+
+  it("seals with APP_CRED_KEY when the switch does not apply", () => {
+    const row = safeRow();
+    vi.stubEnv("APP_CRED_KEY_PRIMARY", "previous");
+    expect(sealMatches(KEY, row, sealSafeAddress(row))).toBe(true);
+    vi.stubEnv("APP_CRED_KEY_PREVIOUS", PROMOTED.toString("hex"));
+    vi.stubEnv("APP_CRED_KEY_PRIMARY", "other");
+    expect(sealMatches(KEY, row, sealSafeAddress(row))).toBe(true);
+  });
+});

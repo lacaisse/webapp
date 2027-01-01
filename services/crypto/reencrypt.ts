@@ -7,7 +7,10 @@ import {
   applyRotation,
   RotationConflictError,
   scanRotation,
+  type RotationKeys,
 } from "@/scripts/lib/app-cred-rotation-db";
+
+import { appCredKeyRoles, type AppCredKeyName, type KeyRolesProblem } from "./key-roles";
 
 // One step of the APP_CRED_KEY re-encryption, for the maintenance route the
 // self-hosted platform's rotation recipe calls until `done`
@@ -28,6 +31,11 @@ import {
 // that APP_CRED_KEY does not open cannot be migrated: it counts as failed.
 // A Safe address seal that matches neither key is left untouched and counted
 // in `skippedSeals` (logged by row id); it does not stop the run.
+//
+// The direction follows the key roles (./key-roles.ts): cells move to the
+// primary key. With `APP_CRED_KEY_PRIMARY=previous` that is
+// APP_CRED_KEY_PREVIOUS, and "current" / "previous" above swap. A roles
+// problem counts as misconfigured: nothing is read or written.
 
 export const REENCRYPT_BATCH_SIZE = 50;
 
@@ -37,25 +45,75 @@ export type ReencryptStep =
   | { kind: "failed"; remaining: number; failed: number }
   // A cell changed between the read and the write: the batch rolled back.
   | { kind: "conflict"; remaining: number }
-  // APP_CRED_KEY / APP_CRED_KEY_PREVIOUS is missing or malformed.
+  // A key is missing or malformed, or APP_CRED_KEY_PRIMARY does not apply.
   | { kind: "misconfigured" };
+
+export type ReencryptStatus = {
+  /** The variable whose key cells are moved to. */
+  target: AppCredKeyName;
+  promoted: boolean;
+  /** When set, nothing was read and the counts are all 0. */
+  problem: KeyRolesProblem | "keys";
+  /** Cells and seals that open with the target key. */
+  onTarget: number;
+  /** Cells and seals that still open only with the other key. */
+  remaining: number;
+  /** Cells neither key opens. */
+  failed: number;
+  /** Safe address seals neither key made. */
+  skippedSeals: number;
+};
+
+/** The two keys in their roles. Throws (naming the variable) on a bad key. */
+function rotationKeys(primary: AppCredKeyName, secondary: AppCredKeyName): RotationKeys {
+  const current = parseHexKey(primary, process.env[primary]);
+  const other = process.env[secondary];
+  return { current, previous: other ? parseHexKey(secondary, other) : current };
+}
+
+/** Counts only: what `reencryptStep` would find. Writes nothing. */
+export async function reencryptStatus(): Promise<ReencryptStatus> {
+  const { primary, secondary, promoted, problem } = appCredKeyRoles();
+  const none = { target: primary, promoted, onTarget: 0, remaining: 0, failed: 0, skippedSeals: 0 };
+  if (problem) return { ...none, problem };
+  let keys: RotationKeys;
+  try {
+    keys = rotationKeys(primary, secondary);
+  } catch {
+    return { ...none, problem: "keys" };
+  }
+
+  const scan = await scanRotation(prisma, keys);
+  let onTarget = 0;
+  for (const c of scan.counts.values()) onTarget += c.current;
+  return {
+    target: primary,
+    promoted,
+    problem: null,
+    onTarget,
+    remaining: scan.planned.length,
+    failed: scan.failures.length,
+    skippedSeals: scan.skippedSeals.length,
+  };
+}
 
 export async function reencryptStep(
   batchSize = REENCRYPT_BATCH_SIZE,
 ): Promise<ReencryptStep> {
-  let current: Buffer;
-  let previous: Buffer;
+  const { primary, secondary, problem } = appCredKeyRoles();
+  if (problem) {
+    console.error(`[reencrypt] APP_CRED_KEY_PRIMARY does not apply: ${problem}`);
+    return { kind: "misconfigured" };
+  }
+  let keys: RotationKeys;
   try {
-    current = parseHexKey("APP_CRED_KEY", process.env.APP_CRED_KEY);
-    previous = process.env.APP_CRED_KEY_PREVIOUS
-      ? parseHexKey("APP_CRED_KEY_PREVIOUS", process.env.APP_CRED_KEY_PREVIOUS)
-      : current;
+    keys = rotationKeys(primary, secondary);
   } catch (e) {
     console.error("[reencrypt]", (e as Error).message);
     return { kind: "misconfigured" };
   }
 
-  const scan = await scanRotation(prisma, { current, previous });
+  const scan = await scanRotation(prisma, keys);
   for (const f of scan.skippedSeals) {
     // Row id only, never the seal.
     console.warn(`[reencrypt] ${f.table}.${f.column} id=${f.id}: matches neither key, left untouched`);
