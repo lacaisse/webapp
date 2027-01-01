@@ -2,6 +2,8 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { appCredKeyRoles } from "@/services/crypto/key-roles";
+
 // Opt-out (deregistration) links embedded in member emails. The link must be
 // usable without a session — the recipient clicks it from their inbox — so we
 // can't rely on auth. Instead the token is a stateless, tamper-proof MAC over
@@ -26,7 +28,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 // current key. Once the previous key is dropped from the env, links signed
 // under it stop verifying — that is the one thing the rotation script cannot
 // re-encrypt, so keep the previous key around for as long as old emails
-// should stay actionable.
+// should stay actionable. `APP_CRED_KEY_PRIMARY=previous` swaps which of the
+// two keys signs (services/crypto/key-roles.ts); both still verify.
 
 function parseKey(name: string, hex: string): Buffer {
   if (!/^[0-9a-fA-F]{64}$/.test(hex)) {
@@ -36,19 +39,21 @@ function parseKey(name: string, hex: string): Buffer {
 }
 
 function loadKey(): Buffer {
-  const hex = process.env.APP_CRED_KEY;
+  const { primary } = appCredKeyRoles();
+  const hex = process.env[primary];
   if (!hex) {
     throw new Error(
-      "[unsubscribe] APP_CRED_KEY is not set — generate with `openssl rand -hex 32`",
+      `[unsubscribe] ${primary} is not set — generate with \`openssl rand -hex 32\``,
     );
   }
-  return parseKey("APP_CRED_KEY", hex);
+  return parseKey(primary, hex);
 }
 
 function loadPreviousKey(): Buffer | null {
-  const hex = process.env.APP_CRED_KEY_PREVIOUS;
+  const { secondary } = appCredKeyRoles();
+  const hex = process.env[secondary];
   if (!hex) return null;
-  return parseKey("APP_CRED_KEY_PREVIOUS", hex);
+  return parseKey(secondary, hex);
 }
 
 function signWith(key: Buffer, memberId: string): string {

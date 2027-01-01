@@ -4927,6 +4927,92 @@
         "expiresRange": "Validity must be a whole number of days between 1 and {maxDays}.",
         "notFound": "This code no longer exists."
       }
+    },
+    "credentials": {
+      "title": "Stored values and keys",
+      "description": "How many stored values are on the primary key, and a run that moves the others to it.",
+      "target": "Values are moved to the key in",
+      "set": "set",
+      "notSet": "not set",
+      "run": "Run",
+      "running": "Running…",
+      "runError": "The run did not finish. Reload the page to see the counts.",
+      "unreadable": "The counts could not be read.",
+      "counts": {
+        "onTarget": "On the target key",
+        "remaining": "Remaining",
+        "failed": "Failed",
+        "skippedSeals": "Skipped seals"
+      },
+      "problem": {
+        "primary_value": "APP_CRED_KEY_PRIMARY has a value that is not recognised. Nothing was read.",
+        "previous_missing": "APP_CRED_KEY_PRIMARY is set to previous, but APP_CRED_KEY_PREVIOUS is not set. Nothing was read.",
+        "previous_malformed": "APP_CRED_KEY_PREVIOUS is not 64 hexadecimal characters. Nothing was read.",
+        "same_key": "APP_CRED_KEY_PREVIOUS is the same as APP_CRED_KEY. Nothing was read.",
+        "keys": "A key variable is missing or not 64 hexadecimal characters. Nothing was read."
+      },
+      "outcome": {
+        "done": "Done: every value that can be moved is on the target key.",
+        "more": "Part of the values were moved. Run again to move the rest.",
+        "failed": "Some values open with neither key. Nothing was moved; the row ids are in the server logs.",
+        "conflict": "A value changed during the run, so the last batch was not written. Run again.",
+        "misconfigured": "The key variables do not allow a run. Nothing was moved."
+      },
+      "sweep": {
+        "title": "Relayer balance",
+        "description": "A one-time transfer of the relayer's balance to the address in SAFE_RELAYER_SWEEP_TO.",
+        "from": "From",
+        "to": "To",
+        "balance": "Balance",
+        "fee": "Fee",
+        "amount": "Amount",
+        "send": "Send",
+        "sending": "Sending…",
+        "unreadable": "The relayer balance section could not be read.",
+        "inFlight": "Sending is off while work is in flight: Safe deployments {deploying}, executions {executing}, conversions {conversions}.",
+        "waiting": "Waiting work, which does not stop a send: activations {activating}, proposed transactions {pendingTx}.",
+        "sent": "Sent {amount}.",
+        "lost": "No answer came back. Check the relayer address in the explorer before sending again.",
+        "confirm": {
+          "title": "Send on {chain}?",
+          "description": "This transfer cannot be undone. Check the address and the amount.",
+          "cancel": "Cancel"
+        },
+        "problem": {
+          "to_malformed": "SAFE_RELAYER_SWEEP_TO is not a checksummed address.",
+          "to_is_relayer": "SAFE_RELAYER_SWEEP_TO is the relayer's own address.",
+          "no_relayer": "No relayer is configured."
+        },
+        "blocked": {
+          "too_little": "Too little is left to send.",
+          "fee_high": "The fee is above the fixed ceiling. Try again later.",
+          "pending_nonce": "A transaction from the relayer is still pending.",
+          "to_has_code": "The destination address has code on this chain.",
+          "unreadable": "This chain could not be read."
+        },
+        "code": {
+          "not_configured": "SAFE_RELAYER_SWEEP_TO is not set.",
+          "to_malformed": "SAFE_RELAYER_SWEEP_TO is not a checksummed address.",
+          "to_is_relayer": "SAFE_RELAYER_SWEEP_TO is the relayer's own address.",
+          "no_relayer": "No relayer is configured.",
+          "unsupported_chain": "This chain is not supported.",
+          "address_changed": "The addresses changed. Reload the page and check them.",
+          "in_flight": "Work is in flight. Wait until it is finished.",
+          "too_little": "Too little is left to send.",
+          "pending_nonce": "A transaction from the relayer is still pending.",
+          "to_has_code": "The destination address has code on this chain.",
+          "fee_high": "The fee is above the fixed ceiling. Try again later.",
+          "unreadable": "The chain or the database could not be read.",
+          "invalid_request": "The request was not valid.",
+          "sign_failed": "The transaction could not be signed.",
+          "insufficient_funds": "The balance does not cover the amount and the fee.",
+          "send_refused": "The node refused the transaction.",
+          "no_receipt": "No receipt arrived in time. Check this transaction before sending again.",
+          "reverted": "The transaction failed on chain. Check it before sending again.",
+          "replaced": "Another transaction took its place. Check it before sending again.",
+          "unknown": "The transfer did not complete. Check the relayer address before sending again."
+        }
+      }
     }
   },
   "errors": {

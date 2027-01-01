@@ -46,6 +46,18 @@
 // signer v1→v2 upgrade): a row that changed underneath makes the whole
 // transaction roll back, and a re-run picks the new value up.
 //
+// `--verify` takes APP_CRED_KEY alone (the other key variables are not read)
+// and writes nothing: exit 0 only when every cell and every Safe address seal
+// opens with that key. Use it after moving the database to another host:
+//
+//        DATABASE_URL='<url>' APP_CRED_KEY=<key> \
+//          npx tsx scripts/rotate-app-cred-key.ts --verify
+//
+// This script always writes under APP_CRED_KEY. With
+// APP_CRED_KEY_PRIMARY=previous the app and /admin/credentials move rows the
+// other way, towards APP_CRED_KEY_PREVIOUS, so `--apply` is refused then and
+// the dry run says so.
+//
 // Dry run is the default. Nothing here prints a key or a plaintext; the keys
 // come from the env only. Exit code 1 whenever any row failed (dry run
 // included) so a wrapper notices.
@@ -62,9 +74,26 @@ import { PrismaClient } from "../services/db/generated/client";
 import { pgTlsConfig } from "../services/db/tls";
 
 import { parseHexKey } from "./lib/app-cred-rotation";
-import { applyRotation, scanRotation } from "./lib/app-cred-rotation-db";
+import { applyRotation, scanRotation, verifyWithKey } from "./lib/app-cred-rotation-db";
 
 const APPLY = process.argv.includes("--apply");
+const VERIFY = process.argv.includes("--verify");
+if (APPLY && VERIFY) {
+  console.error("Use either --apply or --verify, not both.");
+  process.exit(1);
+}
+
+if (!VERIFY && process.env.APP_CRED_KEY_PRIMARY?.trim() === "previous") {
+  if (APPLY) {
+    console.error(
+      "APP_CRED_KEY_PRIMARY is `previous`: --apply would move rows the other way, to APP_CRED_KEY. Use /admin/credentials.",
+    );
+    process.exit(1);
+  }
+  console.log(
+    "APP_CRED_KEY_PRIMARY is `previous`: this dry run counts towards APP_CRED_KEY, the other way, and --apply is refused.",
+  );
+}
 
 const { DATABASE_URL } = process.env;
 if (!DATABASE_URL) {
@@ -72,29 +101,44 @@ if (!DATABASE_URL) {
   process.exit(1);
 }
 
-let keys: { current: Buffer; previous: Buffer };
-try {
-  keys = {
-    current: parseHexKey("APP_CRED_KEY (the NEW key)", process.env.APP_CRED_KEY),
-    previous: parseHexKey(
+function readKeys(): { current: Buffer; previous: Buffer } {
+  try {
+    const current = parseHexKey("APP_CRED_KEY (the NEW key)", process.env.APP_CRED_KEY);
+    // --verify is about APP_CRED_KEY alone.
+    if (VERIFY) return { current, previous: current };
+    const previous = parseHexKey(
       "APP_CRED_KEY_PREVIOUS (the OLD key)",
       process.env.APP_CRED_KEY_PREVIOUS,
-    ),
-  };
-} catch (e) {
-  console.error((e as Error).message);
-  process.exit(1);
+    );
+    if (current.equals(previous)) {
+      console.error("APP_CRED_KEY and APP_CRED_KEY_PREVIOUS are the same key — nothing to rotate.");
+      process.exit(1);
+    }
+    return { current, previous };
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
 }
-if (keys.current.equals(keys.previous)) {
-  console.error("APP_CRED_KEY and APP_CRED_KEY_PREVIOUS are the same key — nothing to rotate.");
-  process.exit(1);
-}
+
+const keys = readKeys();
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg(pgTlsConfig(DATABASE_URL, process.env.DATABASE_CA_CERT)),
 });
 
+async function verify() {
+  const { opened, failures } = await verifyWithKey(prisma, keys.current);
+  console.log("VERIFY — every cell and seal against APP_CRED_KEY (writes nothing)");
+  console.log(`${opened} open, ${failures.length} failed`);
+  for (const f of failures) {
+    console.log(`  ${f.table}.${f.column}  id=${f.id}`);
+  }
+  if (failures.length > 0) process.exitCode = 1;
+}
+
 async function main() {
+  if (VERIFY) return verify();
   const { counts, planned, failures, skippedSeals } = await scanRotation(prisma, keys);
 
   console.log(`${APPLY ? "APPLY" : "DRY RUN"} — APP_CRED_KEY rotation`);

@@ -357,7 +357,9 @@ From [`.env.example`](../.env.example):
 | `DIRECT_URL` | Direct Postgres (:5432) — Prisma CLI migrations/studio. |
 | `BETTER_AUTH_SECRET` | Better Auth session signing key. |
 | `APP_CRED_KEY` | AES-256-GCM key for `*Enc` secret columns (32 bytes / 64 hex). |
-| `APP_CRED_KEY_PREVIOUS` | Retiring key during a rotation (decrypt fallback only); see `.env.example` and `scripts/rotate-app-cred-key.ts`. |
+| `APP_CRED_KEY_PREVIOUS` | The second key during a rotation (read fallback; writes only with `APP_CRED_KEY_PRIMARY=previous`); see `.env.example` and `scripts/rotate-app-cred-key.ts`. |
+| `APP_CRED_KEY_PRIMARY` | Not secret. `previous` = `APP_CRED_KEY_PREVIOUS` writes; unset on a runner (`docs/container.md`, "Keys when moving hosts"). |
+| `SAFE_RELAYER_SWEEP_TO` | Not secret. Address the relayer's balance can be sent to when moving hosts; unset on a runner. |
 | `CRON_SECRET` | Authorizes cron requests; required on every deployed instance. |
 | `CSP_REPORT_ONLY` | `1` = the script policy is only reported, not enforced (`lib/csp.ts`). |
 | `LOCAL_CHAIN_RPC_URL` / `LOCAL_CHAIN_ID` | Local node for tests only; never on a deployment. `LOCAL_CHAIN_ID` must be set when the node forks one chain (otherwise every chain goes to it). |

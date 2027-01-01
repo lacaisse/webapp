@@ -114,7 +114,7 @@ Both exist only in the image (empty 404 without `DEPLOY_TARGET=container`). Both
 
 **The token form** is an option for a proxy that cannot send a header. The Org Machine runner sends the bearer and does not use it: `HOSTNAME_ASK_TOKEN` stays unset there. When it is set (at least 32 characters, URL-safe, e.g. `openssl rand -hex 32`; shorter counts as unset), `GET /api/internal/hostname-allowed?token=<value>&domain=<name>` without an `Authorization` header is accepted too. A request with an `Authorization` header is judged by the bearer alone. `domain` is another name for `hostname`, read only while the token is set; 400 when the two differ. The token is a secret: keep the URL that holds it out of logs (Caddy includes the configured ask URL in the error it writes when a name is refused). It is therefore a value of its own, separate from `CRON_SECRET`, that answers only whether a name is served.
 
-**`POST /api/maintenance/reencrypt-app-cred`** (APP_CRED_KEY rotation, built on `scripts/lib/app-cred-rotation*.ts`, the same code as `scripts/rotate-app-cred-key.ts`). With `APP_CRED_KEY=<new>` and `APP_CRED_KEY_PREVIOUS=<old>` in the environment, each call re-encrypts at most 50 cells sealed under the previous key, in one transaction, and answers 200 `{"done": <bool>, "reencrypted": <int>, "remaining": <int>, "skippedSeals": <int>}`. Call it until `done` is true; a call after that is a no-op (`{"done":true,"reencrypted":0,"remaining":0,"skippedSeals":0}`). Other answers mean "not done, read the app's log": 409 when a cell opens with neither key (nothing is written) or changed during the write (rolled back, call again), 500 when a key is malformed. The Safe address seals (`FundSafe.addressSeal`) count as cells: each is re-sealed under the new key. A seal that matches neither key does not stop the run: it is left as it is, counted in `skippedSeals` and logged with its row id (the CLI lists the ids too), and the app keeps showing that Safe's address as differing.
+**`POST /api/maintenance/reencrypt-app-cred`** (APP_CRED_KEY rotation, built on `scripts/lib/app-cred-rotation*.ts`, the same code as `scripts/rotate-app-cred-key.ts`). With `APP_CRED_KEY=<new>` and `APP_CRED_KEY_PREVIOUS=<old>` in the environment, each call re-encrypts at most 50 cells sealed under the previous key (with `APP_CRED_KEY_PRIMARY=previous` the direction is the other way: towards `APP_CRED_KEY_PREVIOUS`, see "Keys when moving hosts"), in one transaction, and answers 200 `{"done": <bool>, "reencrypted": <int>, "remaining": <int>, "skippedSeals": <int>}`. Call it until `done` is true; a call after that is a no-op (`{"done":true,"reencrypted":0,"remaining":0,"skippedSeals":0}`). Other answers mean "not done, read the app's log": 409 when a cell opens with neither key (nothing is written) or changed during the write (rolled back, call again), 500 when a key is malformed or `APP_CRED_KEY_PRIMARY` does not apply. The Safe address seals (`FundSafe.addressSeal`) count as cells: each is re-sealed under the new key. A seal that matches neither key does not stop the run: it is left as it is, counted in `skippedSeals` and logged with its row id (the CLI lists the ids too), and the app keeps showing that Safe's address as differing.
 
 **A seal neither key made.** For each row id: (1) compare the Safe's address independently of La Caisse, with the address noted when the Safe was created or the one an owner reads out from their own Safe{Wallet}, opened directly; if it differs, stop and treat it as an incident. (2) If it is the same, clear the seal: `UPDATE "FundSafe" SET "addressSeal" = NULL WHERE id = '<row id>';`. The Safe turns amber. (3) An owner of the Safe or a fund OWNER presses "I compared this address" on the Safe's page, which reads the chain and writes a new seal.
 
@@ -142,12 +142,116 @@ The runner's **Import** does it. It copies schema `public` only, without owners 
 2. Stop everything that writes to the source, and **Stop** the app here.
 3. **Empty…** (Containers tab), because the database already has tables.
 4. **Import…** with the source URL, which is not stored. The source must be reachable from the runner (not in a private network), of PostgreSQL 17 or older, and at the migration state of the released commit. Use the session pooler's address, or a direct connection (which the runner may not reach when its address is IPv6 only), never the transaction pooler, and none of Prisma's parameters. End the URL in `?sslmode=require`. The import takes no certificate file (`sslrootcert`), so it cannot check the server's certificate (the comparison in step 5 does, with `verify-full` and the CA file), and `verify-full` or `verify-ca` fail here. Without `sslmode` the connection can fall back to an unencrypted one.
-5. Compare, while the app is still stopped, with **Run a command** (Releases tab): `node release/db-verify.mjs --source env:SOURCE_URL --target env:DATABASE_URL`, with `SOURCE_URL` as the extra secret and the provider's CA file as the extra file, e.g. `ca.crt`; the source URL then ends in `?sslmode=verify-full&sslrootcert=/run/am-extra/ca.crt`. The warning that the target connection is not encrypted is expected. Then run `node release/check-db-lockdown.mjs` the same way.
+5. Compare, while the app is still stopped, with **Run a command** (Releases tab): `node release/db-verify.mjs --source env:SOURCE_URL --target env:DATABASE_URL`, with `SOURCE_URL` as the extra secret and the provider's CA file as the extra file, e.g. `ca.crt`; the source URL then ends in `?sslmode=verify-full&sslrootcert=/run/am-extra/ca.crt`. The warning that the target connection is not encrypted is expected. Then run `node release/check-db-lockdown.mjs` the same way. When the data comes from a host with other keys, the key check and the token key renewal of "Keys when moving hosts" follow here, before the start.
 6. **Start** the app. The import paused its crons. Press **Resume** only after the comparison of step 5 has passed and the scheduled calls of the old side are switched off for good: never while both sides could run them.
 
 Between the production app's first release and the DNS switch no certificate can be issued for its first domain. Org Machine's uptime check asks `https://<first domain>/api/health/ready` and needs a valid certificate, so it reports the app as down: switch the app's alerts off until the cut-over, and on again then.
 
 `scripts/db-move/move.sh` stays for rehearsal and as the fallback ([scripts/db-move/README.md](../scripts/db-move/README.md)). It needs a target it can connect to; the runner's database has no published port, so it cannot write to that one from outside.
+
+## Keys when moving hosts
+
+For moving the production data from Vercel to a runner when the old host's secret values cannot be read back. The runner gets its own values; what depends on an old value is moved over first, or renewed after the import.
+
+### Variables
+
+| Variable | On the runner |
+|---|---|
+| `APP_CRED_KEY` | a new key, which the stored values are moved to on Vercel before the move (below). No `APP_CRED_KEY_PREVIOUS`, no `APP_CRED_KEY_PRIMARY` |
+| `BETTER_AUTH_SECRET` | a new value; renew the token signing keys after the import (below) |
+| `CRON_SECRET` | a new value |
+| `SAFE_RELAYER_PRIVATE_KEY` | a new key; the old relayer's balance is sent to its address (below) |
+| `WALLET_OAUTH_CLIENT_SECRET` | unset (below) |
+| `RESEND_API_KEY` | a new key from Resend; revoke the old one after the move |
+| `ALCHEMY_API_KEY` | copied from Alchemy, or a new app; check its allowlist and that Celo Mainnet is on |
+| `SAFE_API_KEY` | copied from Safe, or a new key |
+| `APP_DOMAIN`, `SIGNING_HOST` | the same values as on Vercel: passkeys, the token issuer and links depend on them |
+| `CITIZENPAY_*`, `EMAIL_FROM` and the other values that are not secret | the same as on Vercel. `CITIZENPAY_API_BASE_URL` unset means mock mode; `CITIZENPAY_API_AUDIENCE` is the value of the `OauthResource` row |
+| `DATABASE_URL` | made by the runner. `DIRECT_URL`, `DATABASE_CA_CERT`, `HOSTNAME_ASK_TOKEN` and the `SEED_*` names stay unset |
+
+### `APP_CRED_KEY`: move the stored values to the new key
+
+`APP_CRED_KEY_PRIMARY` (not a secret) names the key that encrypts, seals and signs unsubscribe links: unset, empty or `current` for `APP_CRED_KEY`, `previous` for `APP_CRED_KEY_PREVIOUS`. Reading tries that key first, then the other one. `previous` takes effect only when `APP_CRED_KEY_PREVIOUS` is 64 hex characters and differs from `APP_CRED_KEY`; otherwise the default roles stay and the admin page names the problem instead of the counts.
+
+The admin page is `/admin/credentials` on the apex, for a platform admin. It shows the name of the variable the values are moved to and how many cells and Safe address seals are on that key, remain, or fail. Running the re-encryption needs a recent re-authentication.
+
+Make the new key with `openssl rand -hex 32` and store it in a password manager. The steps, on Vercel's Production variables:
+
+| Step | Variables | What happens | Going back |
+|---|---|---|---|
+| S0 | `APP_CRED_KEY=<old>` | the starting point | |
+| S1 | the same; deploy the version that has the admin page | no change in behaviour. The page targets `APP_CRED_KEY`, with nothing remaining or failed; note the counts | any |
+| S2 | add `APP_CRED_KEY_PREVIOUS=<new>`, redeploy | the new key is accepted for reading only. Check that the unsubscribe link of a recent email still opens | any |
+| S3 | add `APP_CRED_KEY_PRIMARY=previous`, redeploy | new cells, seals and links use the new key. The page targets `APP_CRED_KEY_PREVIOUS`, with the existing values remaining | remove `APP_CRED_KEY_PRIMARY`, redeploy (values under the new key stay readable) |
+| S4 | the same | run the re-encryption until nothing remains or fails. It can be repeated, and a half-done mix is readable | remove `APP_CRED_KEY_PRIMARY`, redeploy, run again: the values move back |
+| Move | the same | nothing remains on the page; import; on the runner, with `APP_CRED_KEY=<new>` only, `--verify` exits 0 | Vercel still reads everything |
+
+Rules:
+
+1. A deployment made before S2 cannot read values written with the new key. After S3, no Instant Rollback to a deployment older than S2; redeploying an older commit is fine.
+2. After S3, never change `APP_CRED_KEY_PREVIOUS`. To replace a wrong new key, undo as in the S4 row, then start again at S2.
+3. If `APP_CRED_KEY_PREVIOUS` is already set before S2, the page must show nothing remaining and nothing failed before it is replaced.
+4. Run no hand script against the production database between S3 and the move: the scripts read `APP_CRED_KEY`.
+5. Only `--verify` after a rehearsal import shows that the runner has the same new key as Vercel.
+
+Unsubscribe links in emails sent before S3 are signed with the old key and no longer open after the move.
+
+The key check on the runner, with **Run a command**:
+
+```sh
+node release/scripts/rotate-app-cred-key.mjs --verify
+```
+
+It needs `DATABASE_URL` and `APP_CRED_KEY` only, writes nothing, and exits 0 only when every cell and every Safe address seal opens with that key; otherwise it lists the row ids. The printed "open" count must equal the "On the target key" count noted on the admin page after S4: an empty database also exits 0.
+
+### `BETTER_AUTH_SECRET`: a new value
+
+The database holds the token signing keys (`Jwks`) encrypted under this secret. After the import, and before the app receives its first request, run:
+
+```sh
+node release/scripts/renew-token-keys.mjs --apply
+```
+
+Without `--apply` it only prints counts: the live `Jwks` rows and the `OauthResource` rows with a `signingKeyId`. With it, the live keys expire and a new one is made at the next signing; the old public keys stay published for 30 days. The count of `OauthResource` rows with a `signingKeyId` must be 0: a resource with a key of its own is not renewed by this command. The source database is not touched.
+
+Every browser session signs in again (passkeys and passwords are unchanged), a login or passkey prompt in progress starts over, and an email verification link from the last 24 hours has to be requested again. Refresh tokens, client secrets and consents stay valid when the keys are renewed before the first request.
+
+### The relayer: send its balance to the new one
+
+The runner's relayer is a new key. Its address, printed with **Run a command** once the app is published there:
+
+```sh
+node release/scripts/relayer-address.mjs
+```
+
+On Vercel, set `SAFE_RELAYER_SWEEP_TO` to that address, in its checksummed (mixed-case) form, and redeploy. While the variable is set, the admin page also shows, for Gnosis and Celo, the sending and receiving addresses, the balance, the fee and the amount. The amount is the balance less the fee, and on Celo less 0.01 CELO kept back. Sending needs a recent re-authentication, asks for confirmation and handles one chain at a time.
+
+The page refuses to send when:
+
+- the variable is not a checksummed address, is the zero address or the current relayer, or has code on that chain, or no relayer is configured;
+- a Safe deployment (`DEPLOYING`), a Safe transaction (`EXECUTING`) or a conversion (`PROPOSED`, `READY`, `FILLING`) is in progress;
+- the relayer has a pending transaction on that chain;
+- less than 0.001 would be sent or the fee is above 0.05 (both in xDAI or CELO), the chain cannot be read, or the addresses differ from the ones shown.
+
+Safes waiting for activation and pending Safe transactions are shown as a notice only: they continue on the runner.
+
+When a transaction was sent but its receipt did not arrive, or it did not succeed, the answer carries the transaction hash: look it up on the explorer before sending again.
+
+Send during the move: after the import is verified on the runner and before DNS changes, with the scheduled calls stopped (the page needs the Vercel deployment and the production host name). Until DNS changes, Vercel still serves pages, logins, payments and mints; Safe deployment, signer deployment, execution and Celo activation fail there. To go back, send gas from the new relayer to the old address, above the warning levels (0.05 xDAI, 1 CELO).
+
+### The wallet's client secret
+
+Leave `WALLET_OAUTH_CLIENT_SECRET` unset on the runner while member login is not in use: the stored hash moves with the database, and a value set here replaces it. `CITIZENPAY_API_AUDIENCE` applies without it. When member login starts, set the same secret here and in the wallet.
+
+### Order of the move
+
+1. Before: S1 to S4 on Vercel. Enter the variables on the runner, publish, note the new relayer's address, and rehearse an import (`--verify` exits 0), then empty the database again. Set `SAFE_RELAYER_SWEEP_TO` on Vercel and redeploy.
+2. Nothing remains on the admin page. Stop the writes and scheduled calls on Vercel, and wait until the page shows no work in progress.
+3. Import, then compare the databases ("Moving an existing database here"). Compare before the next step, which changes rows.
+4. On the runner: `--verify`, then `renew-token-keys.mjs --apply`. Only then send traffic to the app.
+5. Send the relayer's balance on Vercel, Gnosis then Celo, and check both transactions.
+6. Point DNS at the runner. Sign in, check on the Accounts page the relayer's balance on both chains (add gas if it is under the warning levels), send one test email, then resume the crons.
+7. Once there is no way back: remove Vercel's variables and project, and revoke the old Resend key.
 
 ## Releases and migrations
 
@@ -211,7 +315,9 @@ The image holds the recurring hand-run scripts as single files. An admin runs on
 
 | Command | What (usage and flags: the head of `scripts/<name>.ts`) |
 |---|---|
-| `node release/scripts/rotate-app-cred-key.mjs [--apply]` | re-encrypts rows under a new `APP_CRED_KEY`; dry run without `--apply` |
+| `node release/scripts/rotate-app-cred-key.mjs [--apply \| --verify]` | re-encrypts rows under a new `APP_CRED_KEY`; dry run without `--apply`. `--verify` checks every row against `APP_CRED_KEY` alone and writes nothing |
+| `node release/scripts/renew-token-keys.mjs [--apply]` | expires the token signing keys after a new `BETTER_AUTH_SECRET`; dry run without `--apply` |
+| `node release/scripts/relayer-address.mjs` | prints the address of `SAFE_RELAYER_PRIVATE_KEY` |
 | `node release/scripts/waive-subscription.mjs [<domain\|id> \| --all] [--reason "…"] [--apply] [--confirm]` | lists or waives the hosting subscription of funds; `--all --apply` also needs `--confirm` |
 | `node release/scripts/register-wallet-client.mjs [--dry]` | registers the wallet's OAuth client from the environment |
 | `node release/scripts/sync-card-holders.mjs [--apply]` | replays the card holder sync to Citizen Pay; dry run without `--apply` |
@@ -298,6 +404,7 @@ Set by the image (do not set them on the runner): `NODE_ENV=production`, `HOSTNA
 | `BETTER_AUTH_SECRET` | yes | yes | signs sessions and encrypts the OAuth signing keys |
 | `APP_CRED_KEY` | yes | yes | 64 hex chars; encrypts secrets stored in rows, signs unsubscribe links |
 | `APP_CRED_KEY_PREVIOUS` | no | yes | only during a key rotation |
+| `APP_CRED_KEY_PRIMARY` | no | no | `previous` = `APP_CRED_KEY_PREVIOUS` writes ("Keys when moving hosts"); leave it unset on the runner |
 | `CRON_SECRET` | yes | yes | bearer of the crons, of the two platform endpoints and of the runner's hostname question |
 | `HOSTNAME_ASK_TOKEN` | no | yes | only for a proxy that cannot send a header; not used by the Org Machine runner, leave it unset there; at least 32 URL-safe characters |
 | `CITIZENPAY_API_BASE_URL` | no | no | unset = in-process Citizen Pay mock |
@@ -306,7 +413,7 @@ Set by the image (do not set them on the runner): `NODE_ENV=production`, `HOSTNA
 | `CITIZENPAY_MERCHANT_ONBOARDING_URL` | no | no | link in the merchant approval email |
 | `CITIZENPAY_REGISTER_CHAIN` | no | no | chain prefix for treasury registration, default `100` |
 | `CITIZENPAY_TAP_BASE_URL` | no | no | wallet links in emails, default `https://tap.citizenpay.xyz` |
-| `CITIZENPAY_API_AUDIENCE` | no | no | member login: the api's URL as token audience |
+| `CITIZENPAY_API_AUDIENCE` | no | no | member login: the api's URL as token audience (applies with or without the wallet's secret) |
 | `WALLET_OAUTH_CLIENT_SECRET` | no | yes | member login: the wallet's OAuth client secret |
 | `WALLET_OAUTH_REDIRECT_URIS` | no | no | member login: replaces the default redirect URIs |
 | `RESEND_API_KEY` | no | yes | unset = no email leaves (every send fails with a logged error) |
@@ -314,6 +421,7 @@ Set by the image (do not set them on the runner): `NODE_ENV=production`, `HOSTNA
 | `PLATFORM_BILLING_EMAIL` | no | no | where subscription notices go; unset = logged only |
 | `ALCHEMY_API_KEY` | no | yes | Gnosis and Celo RPC and token reads (Celo Mainnet enabled for the app) |
 | `SAFE_RELAYER_PRIVATE_KEY` | no | yes | Safe relayer; unset = Safe actions report "relayer not configured" |
+| `SAFE_RELAYER_SWEEP_TO` | no | no | address the relayer's balance can be sent to when moving hosts; leave it unset on the runner |
 | `SAFE_API_KEY` | no | yes | Safe Queue Service (and Transaction Service for Safe info) |
 | `SAFE_QUEUE_SERVICE_URL` | no | no | override of the Safe Queue Service base (default `https://api.safe.global/queue`, both chains) |
 | `SAFE_TX_SERVICE_URL` | no | no | override of the Transaction Service base (Gnosis only); now only for Safe info |

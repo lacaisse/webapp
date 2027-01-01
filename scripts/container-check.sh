@@ -214,6 +214,24 @@ esac
 
 step "scripts/rotate-app-cred-key (dry run)" "" \
   -e APP_CRED_KEY_PREVIOUS="$(openssl rand -hex 32)" -- node release/scripts/rotate-app-cred-key.mjs
+step "scripts/rotate-app-cred-key --verify" "" -- node release/scripts/rotate-app-cred-key.mjs --verify
+# The seed wrote encrypted cells, so another key must be refused, with row ids.
+oneoff -e APP_CRED_KEY="$(openssl rand -hex 32)" -- node release/scripts/rotate-app-cred-key.mjs --verify
+BAD_ROWS=$(grep -c ' id=' <<<"$OUT") || true
+expect "--verify with another key" "exit 1, rows listed" \
+  "exit $STATUS, $([ "$BAD_ROWS" -gt 0 ] && echo rows listed || echo no rows)"
+step "scripts/renew-token-keys (dry run)" "" -- node release/scripts/renew-token-keys.mjs
+step "scripts/renew-token-keys --apply" "" -- node release/scripts/renew-token-keys.mjs --apply
+RELAYER_KEY=$(openssl rand -hex 32)
+step "scripts/relayer-address" "" -e SAFE_RELAYER_PRIVATE_KEY="$RELAYER_KEY" \
+  -- node release/scripts/relayer-address.mjs
+if grep -Eqx '0x[0-9a-fA-F]{40}' <<<"$OUT"; then
+  row pass "relayer-address output" "one address"
+else
+  row FAIL "relayer-address output" "not a single address"
+fi
+oneoff -- node release/scripts/relayer-address.mjs
+expect "relayer-address without a key" 1 "$STATUS"
 step "scripts/waive-subscription (list)" "" -- node release/scripts/waive-subscription.mjs
 step "scripts/register-wallet-client" "" \
   -e WALLET_OAUTH_CLIENT_SECRET="$(openssl rand -hex 32)" -e CITIZENPAY_API_AUDIENCE=https://api.example.test \

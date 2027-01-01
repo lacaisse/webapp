@@ -176,6 +176,21 @@ export async function scanRotation(
 }
 
 /**
+ * Check that every cell and every seal opens with `key` and no other. Reads
+ * only. A seal the key did not make counts as failed here, and what is
+ * returned carries counts and row ids, never a cell or a seal.
+ */
+export async function verifyWithKey(
+  db: RotationDb,
+  key: Buffer,
+): Promise<{ opened: number; failures: RotationFailure[] }> {
+  const { counts, failures, skippedSeals } = await scanRotation(db, { current: key, previous: key });
+  let opened = 0;
+  for (const c of counts.values()) opened += c.current;
+  return { opened, failures: [...failures, ...skippedSeals] };
+}
+
+/**
  * Write `planned` in ONE interactive transaction. Each update is conditioned
  * on the cell still holding the envelope that was read (the app may re-seal
  * a row concurrently, e.g. a CP key re-issue or the signer v1→v2 upgrade); a
