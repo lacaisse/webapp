@@ -147,6 +147,20 @@ wait_healthy() { # <colour> <base url>
   return 1
 }
 
+# A server's output must not hold a failed write to Next's image cache or an
+# unhandled rejection.
+log_clean() { # <colour> <container>
+  local log bad
+  log=$(docker logs "$2" 2>&1)
+  bad=$(grep -E 'ENOENT|EROFS|EACCES|ENOSPC|unhandledRejection|Failed to write image' <<<"$log") || true
+  if [ -z "$bad" ]; then
+    row pass "$1: no cache error in the output" "none"
+  else
+    head -n 5 <<<"$bad" >&2
+    row FAIL "$1: no cache error in the output" "$(wc -l <<<"$bad" | tr -d ' ') lines"
+  fi
+}
+
 # --- image -------------------------------------------------------------------
 
 if [ -z "${IMAGE:-}" ]; then
@@ -273,6 +287,27 @@ case "$CRON_STATUS" in
 esac
 expect "cron without the bearer" 401 "$(status_of -H "Host: $APEX" "$CRON_URL")"
 
+# --- optimized images ------------------------------------------------------------
+
+# Status, type and cache state of the logo as the pages request it. The first
+# answer is made on request, the second must come from the file under /tmp (the
+# root file system is read-only).
+optimized_image() {
+  curl -s -o /dev/null -m 20 -H 'Accept: image/webp' \
+    -w '%{http_code} %{content_type} %header{x-nextjs-cache}' \
+    "$BLUE_URL/_next/image?url=%2Flogo.png&w=96&q=75" || true
+}
+expect "optimized image, first request" "200 image/webp MISS" "$(optimized_image)"
+# The file is written after the answer is sent.
+CACHED=0
+for _ in $(seq 1 20); do
+  CACHED=$(docker exec "$BLUE" sh -c 'find /tmp/images -type f -name "*.webp" 2>/dev/null | wc -l' | tr -d ' ') || CACHED=0
+  if [ "$CACHED" != 0 ]; then break; fi
+  sleep 0.5
+done
+expect "optimized image: files under /tmp/images" 1 "$CACHED"
+expect "optimized image, second request" "200 image/webp HIT" "$(optimized_image)"
+
 # --- two colours, idle memory, stop ---------------------------------------------
 
 start_server "$GREEN"
@@ -297,5 +332,7 @@ esac
 expect "green still ready after blue stopped" 200 "$(status_of "$GREEN_URL/api/health/ready")"
 expect "no restarts (blue, green)" "0 0" \
   "$(docker inspect --format '{{.RestartCount}}' "$BLUE") $(docker inspect --format '{{.RestartCount}}' "$GREEN")"
+log_clean blue "$BLUE"
+log_clean green "$GREEN"
 
 FINISHED=1

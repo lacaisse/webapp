@@ -1,6 +1,8 @@
 # Running La Caisse on an Org Machine runner
 
-Production runs on Vercel with a Supabase database, and nothing in this document changes that. This is how the same code runs as a container on a dedicated Org Machine runner with plain PostgreSQL 17 in a second container beside it. Staging runs there as the app `lacaisse-staging` (`APP_DOMAIN=staging.lacaisse.eu`), with `staging.lacaisse.eu` as its only fixed domain and the wildcard `*.staging.lacaisse.eu` with certificates on demand, so the auth host and the fund hosts come through the wildcard, the same layout production will have. Production moves in a later cut-over.
+Production and staging run as containers on a dedicated Org Machine runner, each with plain PostgreSQL 17 in a second container beside it. Production is the app `lacaisse` (`APP_DOMAIN=lacaisse.eu`), with the fixed domains `lacaisse.eu` and `sign.lacaisse.eu` and the wildcard `*.lacaisse.eu` with certificates on demand. Staging is the app `lacaisse-staging` (`APP_DOMAIN=staging.lacaisse.eu`), with `staging.lacaisse.eu` as its only fixed domain and the wildcard `*.staging.lacaisse.eu` with certificates on demand. In both, the auth host and the fund hosts come through the wildcard.
+
+Vercel is no longer the production host. The code still builds there (`vercel.json`, the Vercel branch of `services/cron/guard.ts`, the `VERCEL_*` variables): this is kept for the way back and for preview-style deployments. After the production move in January 2027 the Vercel project is paused and the Supabase database kept untouched for about a week as the way back; after that both are retired.
 
 Two apps of this repository on one runner:
 
@@ -17,7 +19,7 @@ Besides the repository, each app has a record on the runner, proposed by an Org 
 
 | Field | `lacaisse-staging` | `lacaisse` |
 |---|---|---|
-| `domains` (1 to 10; the first is what health checks, scheduled calls and links use) | `staging.lacaisse.eu` first | `lacaisse.eu` first |
+| `domains` (1 to 10; the first is what health checks, scheduled calls and links use) | `staging.lacaisse.eu` first | `lacaisse.eu` first, then `sign.lacaisse.eu` |
 | `wildcard` | `*.staging.lacaisse.eu` | `*.lacaisse.eu` |
 | `port`, `health_path` | 3000, `/api/health/ready` | the same |
 | `release_command` | `node release/release.mjs --check --seed` | `node release/release.mjs --check` |
@@ -25,7 +27,7 @@ Besides the repository, each app has a record on the runner, proposed by an Org 
 | `memory_mb` (256 to 8192, default 1024) | 2048 | 2048 |
 | `services` | `db`, as in `.org-machine/app.yml` | the same |
 | `crons` | the table under "Crons" | the same |
-| `no_am_paths` | the signing host, if set | the signing host, if set |
+| `no_am_paths` | the signing host, if set | the signing host (`SIGNING_HOST=sign.lacaisse.eu` is set) |
 
 `.org-machine/app.yml` serves the whole repository, so both apps declare the same services; each app runs its own container and volume of each. A release compares the file at the released commit with the confirmed record and ends before the build when they differ: after a change to the file, propose the record again and have it confirmed. A commit alone starts no new image.
 
@@ -53,7 +55,7 @@ docker build -t lacaisse-webapp .
 - `NEXT_OUTPUT=standalone` is set by the Dockerfile only. Without it `next.config.ts` produces exactly the configuration Vercel builds (`next.config.test.ts`).
 - Base image: `node:22-bookworm-slim`, pinned by the digest of its multi-arch index (linux/amd64 and linux/arm64). To refresh, run `docker buildx imagetools inspect node:22-bookworm-slim`, check both platforms are listed, and copy the top `Digest:` into the `NODE_IMAGE` default of the Dockerfile.
 - Build egress: the npm registry, Debian's package mirror (`openssl`, `ca-certificates`) and `binaries.prisma.sh` (the `npm ci` postinstall of `@prisma/engines` downloads the migration engine for the build platform).
-- The image runs as `node` (uid 1000). Application files belong to root and are read-only for the app; only `.next/cache` is writable. No `.env` file is copied into any stage (`.dockerignore` excludes them).
+- The image runs as `node` (uid 1000). Application files belong to root and are read-only for the app; the only writable place is `/tmp`. `.next/cache` is a link to `/tmp`, so Next keeps optimized images in `/tmp/images`: the cache is lost when the container is replaced or restarted, and images are then made again on request. Next limits it to half of the space free when it starts (about 128 MB of the 256 MB tmpfs) and removes the least recently used images; what it holds counts towards the container's memory limit. No `.env` file is copied into any stage (`.dockerignore` excludes them).
 
 ## Run
 
@@ -92,7 +94,7 @@ Host handling does not depend on the scheme the request arrived with. `proxy.ts`
 
 ### Domains and certificates
 
-Production serves `lacaisse.eu`, `auth.lacaisse.eu`, the signing host, one subdomain per fund (created in the app at run time) and any custom domain a fund brings. The record holds 1 to 10 fixed domains and at most one wildcard domain; the apex is the first fixed domain, and `*.<APP_DOMAIN>` is the wildcard, which serves the auth host and every fund subdomain. The signing host is listed as a fixed domain too, so that `no_am_paths` can name it. Point the apex, `*.<APP_DOMAIN>` and every other listed name at the runner in DNS; a custom domain needs its owner to change theirs.
+Production serves `lacaisse.eu`, `auth.lacaisse.eu`, the signing host, one subdomain per fund (created in the app at run time) and any custom domain a fund brings. The record holds 1 to 10 fixed domains and at most one wildcard domain; the apex is the first fixed domain, and `*.<APP_DOMAIN>` is the wildcard, which serves the auth host and every fund subdomain. The signing host is listed as a fixed domain too, so that `no_am_paths` can name it. Point the apex, `*.<APP_DOMAIN>` and every other listed name at the runner in DNS; a custom domain needs its owner to change theirs. The DNS of `lacaisse.eu` is hosted at Route 53: `lacaisse.eu` is an A record to the runner and `*.lacaisse.eu` a CNAME to `lacaisse.eu`.
 
 The record's `wildcard_cert` chooses how the wildcard gets its certificates. The production app `lacaisse` is recorded with certificates on demand, like `lacaisse-staging`.
 
@@ -134,7 +136,11 @@ The login owns its database, is not a superuser, cannot create databases or logi
 
 The app may start before its database answers after a reboot: readiness then says 503 until it does.
 
+**Backups.** The hoster backs up the whole machine daily (up to a day of loss is accepted), the runner dumps the database before each release, and the runner's **Restore** brings a dump back ("[Backups and restore](#backups-and-restore)"). After restoring an older copy, keep the crons paused and reconcile first (same section).
+
 ### Moving an existing database here
+
+This was used for the production move in January 2027 and stays as the way to do another move.
 
 The runner's **Import** does it. It copies schema `public` only, without owners or grants, in one transaction, into an empty database.
 
@@ -150,6 +156,8 @@ Between the production app's first release and the DNS switch no certificate can
 `scripts/db-move/move.sh` stays for rehearsal and as the fallback ([scripts/db-move/README.md](../scripts/db-move/README.md)). It needs a target it can connect to; the runner's database has no published port, so it cannot write to that one from outside.
 
 ## Keys when moving hosts
+
+This section was used for the production move from Vercel to the runner in January 2027 and stays as the record of how a move is done. On the runner, `APP_CRED_KEY_PREVIOUS`, `APP_CRED_KEY_PRIMARY` and `SAFE_RELAYER_SWEEP_TO` stay unset, so the code behind them is inert.
 
 For moving the production data from Vercel to a runner when the old host's secret values cannot be read back. The runner gets its own values; what depends on an old value is moved over first, or renewed after the import.
 
@@ -202,7 +210,7 @@ The key check on the runner, with **Run a command**:
 node release/scripts/rotate-app-cred-key.mjs --verify
 ```
 
-It needs `DATABASE_URL` and `APP_CRED_KEY` only, writes nothing, and exits 0 only when every cell and every Safe address seal opens with that key; otherwise it lists the row ids. The printed "open" count must equal the "On the target key" count noted on the admin page after S4: an empty database also exits 0.
+It needs `DATABASE_URL` and `APP_CRED_KEY` only, writes nothing, and exits 0 only when every cell and every Safe address seal opens with that key; otherwise it lists the row ids. The printed "open" count must equal the "On the target key" count read on the admin page just before the old host is stopped: an empty database also exits 0.
 
 ### `BETTER_AUTH_SECRET`: a new value
 
@@ -246,17 +254,21 @@ Leave `WALLET_OAUTH_CLIENT_SECRET` unset on the runner while member login is not
 ### Order of the move
 
 1. Before: S1 to S4 on Vercel. Enter the variables on the runner, publish, note the new relayer's address, and rehearse an import (`--verify` exits 0), then empty the database again. Set `SAFE_RELAYER_SWEEP_TO` on Vercel and redeploy.
-2. Nothing remains on the admin page. Switch off the scheduled calls on Vercel and wait until the page shows no work in progress.
+2. Nothing remains on the admin page. Switch off the scheduled calls on Vercel and wait until the page shows no work in progress. If work stays in progress, switch the calls on again until it clears (the calls finish that work), then off.
 3. Send the relayer's balance on Vercel, Gnosis then Celo, and check both transactions.
-4. Stop the old host (pause the Vercel project), so that nothing writes to the old database any more.
+4. Read the "On the target key" count on the admin page (`--verify` must equal it). Then stop the old host (pause the Vercel project), so that nothing writes to the old database any more.
 5. Import, then compare the databases ("Moving an existing database here"). Compare before the next step, which changes rows.
 6. On the runner: `--verify`, then `renew-token-keys.mjs --apply`. Then start the app.
 7. Point DNS at the runner. Sign in, check on the Accounts page the relayer's balance on both chains (add gas if it is under the warning levels), send one test email, then resume the crons.
 8. Once there is no way back: remove Vercel's variables and project, and revoke the old Resend key.
 
+**Going back** also means starting the old host again and switching its scheduled calls on, with the runner's crons paused first.
+
+**DNS.** Before a DNS cut-over, check which name servers the registry delegates the domain to (`dig NS <domain> @<a server of the TLD>`): records changed in a zone that is not the delegated one have no effect. Fixed domains whose certificate attempts failed before DNS pointed at the runner get their certificate only at a later retry (about half an hour in our case); wildcard hosts get theirs at the first visit.
+
 ## Releases and migrations
 
-A release on the runner, in this order: check `.org-machine/app.yml` against the confirmed record; build the image from the merged commit; make the missing services and start the stopped ones; dump the database (kind `pre`, with or without a release command); change the services that need it; run the release command; start the new container, wait for the health path, switch traffic, stop the old container. A step that fails ends the release and the old version keeps serving. A changed service stays changed when a later step fails.
+A release goes through Org Machine: the change is merged to `main` on its git machine and published to the runner. A release on the runner, in this order: check `.org-machine/app.yml` against the confirmed record; build the image from the merged commit; make the missing services and start the stopped ones; dump the database (kind `pre`, with or without a release command); change the services that need it; run the release command; start the new container, wait for the health path, switch traffic, stop the old container. A step that fails ends the release and the old version keeps serving. A changed service stays changed when a later step fails.
 
 | | `release_command` in the app record |
 |---|---|
@@ -291,11 +303,11 @@ What the seed creates: three funds (`alpha.lacaisse.eu` and `beta.lacaisse.eu`, 
 
 ## Crons
 
-The runner calls the ten routes of `vercel.json`, with the same schedules (UTC), from the `crons` list of the app record: `{"path": "/api/cron/topups", "schedule": "* * * * *", "timeout_s": 300}` (at most 20 paths; `timeout_s` 1 to 900, default 300). The runner does not read `vercel.json`: a change there goes into the record too, and the calls follow the record of the last release that went live. Each call is a `GET` sent on the runner straight to the live container, with `Host` = the app's first domain (so the first domain is `APP_DOMAIN`), `Authorization: Bearer <CRON_SECRET>`, plain HTTP and no `X-Forwarded-*` headers. Only a 2xx answer is a success; a redirect is a failure. In the image (`DEPLOY_TARGET=container`) the routes run for real and require the bearer; on Vercel nothing changed.
+The runner calls the ten routes of `vercel.json`, with the same schedules (UTC), from the `crons` list of the app record: `{"path": "/api/cron/topups", "schedule": "* * * * *", "timeout_s": 300}` (at most 20 paths; `timeout_s` 1 to 900, default 300). The runner does not read `vercel.json`: a change there goes into the record too, and the calls follow the record of the last release that went live. Each call is a `GET` sent on the runner straight to the live container, with `Host` = the app's first domain (so the first domain is `APP_DOMAIN`), `Authorization: Bearer <CRON_SECRET>`, plain HTTP and no `X-Forwarded-*` headers. Only a 2xx answer is a success; a redirect is a failure. In the image (`DEPLOY_TARGET=container`) the routes run for real and require the bearer; a Vercel deployment behaves as before.
 
 There is one scheduler only, so the app has none of its own (two containers run during a switch). A path never runs twice at once, also not across a switch: a call that is due while the last one still runs is skipped. A call that exceeds its `timeout_s` ends and frees the path while the app may still be working. Missed calls are not made up.
 
-A new app starts **paused**, so that the calls never run against it while Vercel still runs them. After a move, press **Resume** only when the comparison of the two databases has passed and the old side's scheduled calls are switched off for good: never while both sides could run them. The runner also pauses them after a restore, an import or an empty of the database, and for every app when the runner comes back with an older disk. Admins pause and resume on the app's **Crons** tab (**Resume** needs `CRON_SECRET`), which shows each path's last run, answer and duration; failing calls open an incident.
+A new app starts **paused**, so that the calls never run against it while another host still runs them. After a move, press **Resume** only when the comparison of the two databases has passed and the old side's scheduled calls are switched off for good: never while both sides could run them. The runner also pauses them after a restore, an import or an empty of the database, and for every app when the runner comes back with an older disk. Admins pause and resume on the app's **Crons** tab (**Resume** needs `CRON_SECRET`), which shows each path's last run, answer and duration; failing calls open an incident.
 
 | Path (`/api/cron/…`) | Schedule | Timeout |
 |---|---|---|
@@ -326,10 +338,10 @@ The image holds the recurring hand-run scripts as single files. An admin runs on
 
 ## Backups and restore
 
-- **Machine backup.** The daily Hetzner backup of the whole runner, database included. It must be switched on for the server, and it is up to a day old. It is the only copy off the runner.
+- **Machine backup.** The daily Hetzner backup of the whole runner, database included. It is switched on for the server, and it is up to a day old (that much loss is accepted). It is the only copy off the runner.
 - **Dumps.** The runner dumps each app's database before every release and every night after 02:30 UTC, keeping 7 pre-release and 14 nightly ones; **Dump now** keeps 5 more, and a restore or an empty makes a `safety` dump first (3 kept). A failed pre-release dump stops the release. They are on the runner's disk only.
 - **Restore** (Containers tab, admins): **Stop** the app, pick a dump and type the database's name. It is all or nothing, and the app stays stopped until **Start**.
-- **Moving the data from Supabase** is a one-time step: see "Moving an existing database here".
+- **Moving the data from Supabase** was a one-time step: see "Moving an existing database here".
 
 **After restoring an older copy, keep the crons paused and reconcile first.** The runner pauses them; do not press **Resume** yet. The database is then behind the chain and behind Citizen Pay, and what was done since the copy looks undone: unsent mints would be sent again, card top-ups minted again, deposits ingested again and period closes run again. Compare token operations, top-ups, deposits and allocation periods with the chain and Citizen Pay, correct the rows, and only then resume the crons.
 
@@ -397,7 +409,7 @@ Set by the image (do not set them on the runner): `NODE_ENV=production`, `HOSTNA
 | Variable | Required | Secret | What |
 |---|---|---|---|
 | `DATABASE_URL` | yes | yes | Postgres URL for the app (and the release command when `DIRECT_URL` is unset); made by the runner, do not set it there |
-| `DIRECT_URL` | no | yes | Postgres URL for migrations only (Supabase's session pooler on Vercel); leave unset with a direct database |
+| `DIRECT_URL` | no | yes | Postgres URL for migrations only, for a database behind a pooler; unset on the runner and with any direct database |
 | `DATABASE_POOL_MAX` | no | no | connections per container, 1 to 50; unset = `pg`'s default (10) |
 | `DATABASE_CONNECT_TIMEOUT_MS` | no | no | wait for a connection, 1000 to 60000; unset = no timeout |
 | `DATABASE_CA_CERT` | no | no | PEM of the database's CA; turns on verified TLS (above) |
@@ -428,7 +440,7 @@ Set by the image (do not set them on the runner): `NODE_ENV=production`, `HOSTNA
 | `SAFE_TX_SERVICE_URL` | no | no | override of the Transaction Service base (Gnosis only); now only for Safe info |
 | `SAFE_TX_SERVICE_URL_CELO` | no | no | same for Celo (default: the public `celo` service) |
 | `COW_API_URL` | no | no | override of the CoW orderbook base |
-| `SIGNING_HOST` | no | no | the signing host, e.g. `sign.staging.lacaisse.eu`; unset = off (see "Signing host" below) |
+| `SIGNING_HOST` | no | no | the signing host, e.g. `sign.staging.lacaisse.eu`; unset = off (see "Signing host" below); production has `sign.lacaisse.eu` |
 | `CSP_REPORT_ONLY` | no | no | `1` = the script policy is only reported, not enforced (a restart applies it; framing stays enforced) |
 | `GIT_COMMIT_SHA` | no | no | commit shown by the source link; the runner sets it to the released commit (a variable of that name wins); Vercel uses `VERCEL_GIT_COMMIT_SHA` |
 | `SEED_SYNTHETIC_OK` | seed only | no | must be `1` for `--seed` |
@@ -452,7 +464,7 @@ Off until `SIGNING_HOST` is set. With it, Safe signing passkeys are registered a
 
 ## Local run
 
-`bash scripts/container-check.sh` does all of this by itself against a throwaway Postgres, with the runner's container settings, and removes what it started (`IMAGE=<tag>` checks an image already built). By hand:
+`bash scripts/container-check.sh` does all of this by itself against a throwaway Postgres, with the runner's container settings, requests an optimized image twice (a miss, then a hit), and removes what it started (`IMAGE=<tag>` checks an image already built). By hand:
 
 ```sh
 docker build -t lacaisse-webapp .
