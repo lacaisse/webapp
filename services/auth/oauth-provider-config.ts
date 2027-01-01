@@ -66,6 +66,16 @@ export type WalletClientConfig = {
 };
 
 /**
+ * The Citizen Pay api audience from CITIZENPAY_API_AUDIENCE alone, or null
+ * when unset. It does not need the wallet client to be configured.
+ */
+export function apiAudienceFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  return env.CITIZENPAY_API_AUDIENCE?.trim().replace(/\/+$/, "") || null;
+}
+
+/**
  * The wallet client from the environment, or null when it is not configured
  * (then the client is simply not registered and the wallet cannot log anyone
  * in — MCP is unaffected).
