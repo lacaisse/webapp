@@ -67,12 +67,19 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     PORT=3000 \
     DEPLOY_TARGET=container
-# Owned by root, read-only for the app user; only Next's cache is writable.
+# Owned by root, read-only for the app user.
 COPY --from=build /src/.next/standalone ./
 COPY --from=build /src/.next/static ./.next/static
 COPY --from=build /src/public ./public
 COPY --from=build /release ./release
-RUN mkdir -p .next/cache && chown node:node .next/cache
+# Next keeps optimized images in <distDir>/cache/images and has no option for
+# another path. The platform mounts the root file system read-only and a tmpfs
+# on /tmp, so the cache directory is a link to /tmp: images land in
+# /tmp/images. The link points at /tmp itself because that always exists; Next
+# creates `images` in it, but cannot create the target of a dangling link.
+# Size: unless images.maximumDiskCacheSize is set, Next allows itself half of
+# the space free at start and evicts the least recently used images.
+RUN rm -rf .next/cache && ln -s /tmp .next/cache
 USER node
 EXPOSE 3000
 # Next's server handles SIGTERM: it stops accepting, finishes in-flight
