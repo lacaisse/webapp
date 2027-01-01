@@ -55,6 +55,7 @@ RUN mkdir -p /release/scripts \
  && bundle scripts/seed-staging.ts --outfile=/release/seed-staging.mjs \
  && bundle scripts/rotate-app-cred-key.ts scripts/waive-subscription.ts \
       scripts/register-wallet-client.ts scripts/sync-card-holders.ts \
+      scripts/renew-token-keys.ts scripts/relayer-address.ts \
       --outdir=/release/scripts --out-extension:.js=.mjs \
  && node docker/collect-deps.mjs /src /release/node_modules prisma dotenv pg
 

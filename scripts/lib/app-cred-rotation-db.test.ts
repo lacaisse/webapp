@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 
 import { sealMatches, sealWith } from "../../services/safe/address-seal-core";
 import { decryptWith, encryptWith } from "./app-cred-rotation";
-import { applyRotation, scanRotation } from "./app-cred-rotation-db";
+import { applyRotation, scanRotation, verifyWithKey } from "./app-cred-rotation-db";
 
 // The library the CLI (scripts/rotate-app-cred-key.ts) runs, on an in-memory
 // stand-in for the three tables.
@@ -106,5 +106,33 @@ describe("scanRotation / applyRotation", () => {
     const scan = await scanRotation(fakeDb(state), KEYS);
     expect(scan.failures.map((f) => `${f.table}.${f.column} ${f.id}`)).toEqual(["Fund.tokenMinterPrivateKeyEnc f1"]);
     expect(scan.skippedSeals).toEqual([]);
+  });
+});
+
+describe("verifyWithKey", () => {
+  const state = (key: Buffer) => ({
+    funds: [{ id: "f1", tokenMinterPrivateKeyEnc: encryptWith(key, "minter", "v1"), citizenPayApiKeyEnc: null, citizenPayEventsSecretEnc: null }],
+    signers: [{ id: "s1", fundId: "f1", userId: "u1", privateKeyEnc: encryptWith(key, "key", "v2", "signer:f1:u1") }],
+    safes: [{ ...SAFE, id: "safe1", addressSeal: sealWith(key, { ...SAFE, id: "safe1" }) }],
+  });
+
+  it("counts every cell and seal the key opens, and writes nothing", async () => {
+    const rows = state(NEW);
+    const before = structuredClone(rows);
+    expect(await verifyWithKey(fakeDb(rows), NEW)).toEqual({ opened: 3, failures: [] });
+    expect(rows).toEqual(before);
+  });
+
+  it("reports cells and seals of another key as failed, by row id", async () => {
+    const rows = state(OLD);
+    const before = structuredClone(rows);
+    const result = await verifyWithKey(fakeDb(rows), NEW);
+    expect(result.opened).toBe(0);
+    expect(result.failures.map((f) => `${f.table}.${f.column} ${f.id}`)).toEqual([
+      "Fund.tokenMinterPrivateKeyEnc f1",
+      "FundSigner.privateKeyEnc s1",
+      "FundSafe.addressSeal safe1",
+    ]);
+    expect(rows).toEqual(before);
   });
 });
