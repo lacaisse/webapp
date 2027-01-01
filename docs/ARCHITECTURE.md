@@ -266,6 +266,8 @@ runner makes the calls, from the list in its app record, which repeats that file
 | `annotation-resolve` | every 2 min | Resolve queued transaction annotations against the chain. |
 | `payment-reminders` | monthly | Remind members with unpaid contributions. |
 | `topups` | every minute | Top-ups by payment: claim each `pending` order on `GET /v2/treasury/topups`, mint it to the holder (`cardAddress`: a card's account, or the Citizen Pay app's own account) with the fund's minter Safe, report `credit {claimId, txHash}`; burn + `reverse` the `reversal_pending` ones. |
+| `safe-sync` | every 2 min | Mirror Safes with open transactions (or not synced for an hour) from the chain and Safe's queue service, execute what meets its threshold, and settle stuck Celo activations. |
+| `conversions` | every 2 min | Record the fill or expiry of conversions waiting on a CoW order, and repair those whose Safe proposal executed or disappeared. |
 
 ### Top-ups by payment (issuer mints)
 

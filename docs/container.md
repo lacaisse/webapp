@@ -27,7 +27,7 @@ Besides the repository, each app has a record on the runner, proposed by an Org 
 | `memory_mb` (256 to 8192, default 1024) | 2048 | 2048 |
 | `services` | `db`, as in `.org-machine/app.yml` | the same |
 | `crons` | the table under "Crons" | the same |
-| `no_am_paths` | the signing host, if set | the signing host, if set |
+| `no_am_paths` | the signing host, if set | the signing host (`SIGNING_HOST=sign.lacaisse.eu` is set) |
 
 `.org-machine/app.yml` serves the whole repository, so both apps declare the same services; each app runs its own container and volume of each. A release compares the file at the released commit with the confirmed record and ends before the build when they differ: after a change to the file, propose the record again and have it confirmed. A commit alone starts no new image.
 
@@ -55,7 +55,7 @@ docker build -t lacaisse-webapp .
 - `NEXT_OUTPUT=standalone` is set by the Dockerfile only. Without it `next.config.ts` produces exactly the configuration Vercel builds (`next.config.test.ts`).
 - Base image: `node:22-bookworm-slim`, pinned by the digest of its multi-arch index (linux/amd64 and linux/arm64). To refresh, run `docker buildx imagetools inspect node:22-bookworm-slim`, check both platforms are listed, and copy the top `Digest:` into the `NODE_IMAGE` default of the Dockerfile.
 - Build egress: the npm registry, Debian's package mirror (`openssl`, `ca-certificates`) and `binaries.prisma.sh` (the `npm ci` postinstall of `@prisma/engines` downloads the migration engine for the build platform).
-- The image runs as `node` (uid 1000). Application files belong to root and are read-only for the app; only `.next/cache` is writable. No `.env` file is copied into any stage (`.dockerignore` excludes them).
+- The image runs as `node` (uid 1000). Application files belong to root and are read-only for the app; the only writable place is `/tmp`. `.next/cache` is a link to `/tmp`, so Next keeps optimized images in `/tmp/images`: the cache is lost when the container is replaced or restarted, and images are then made again on request. Next limits it to half of the space free when it starts (about 128 MB of the 256 MB tmpfs) and removes the least recently used images; what it holds counts towards the container's memory limit. No `.env` file is copied into any stage (`.dockerignore` excludes them).
 
 ## Run
 
@@ -338,7 +338,7 @@ The image holds the recurring hand-run scripts as single files. An admin runs on
 
 ## Backups and restore
 
-- **Machine backup.** The daily Hetzner backup of the whole runner, database included. It must be switched on for the server, and it is up to a day old (that much loss is accepted). It is the only copy off the runner.
+- **Machine backup.** The daily Hetzner backup of the whole runner, database included. It is switched on for the server, and it is up to a day old (that much loss is accepted). It is the only copy off the runner.
 - **Dumps.** The runner dumps each app's database before every release and every night after 02:30 UTC, keeping 7 pre-release and 14 nightly ones; **Dump now** keeps 5 more, and a restore or an empty makes a `safety` dump first (3 kept). A failed pre-release dump stops the release. They are on the runner's disk only.
 - **Restore** (Containers tab, admins): **Stop** the app, pick a dump and type the database's name. It is all or nothing, and the app stays stopped until **Start**.
 - **Moving the data from Supabase** was a one-time step: see "Moving an existing database here".
@@ -440,7 +440,7 @@ Set by the image (do not set them on the runner): `NODE_ENV=production`, `HOSTNA
 | `SAFE_TX_SERVICE_URL` | no | no | override of the Transaction Service base (Gnosis only); now only for Safe info |
 | `SAFE_TX_SERVICE_URL_CELO` | no | no | same for Celo (default: the public `celo` service) |
 | `COW_API_URL` | no | no | override of the CoW orderbook base |
-| `SIGNING_HOST` | no | no | the signing host, e.g. `sign.staging.lacaisse.eu`; unset = off (see "Signing host" below) |
+| `SIGNING_HOST` | no | no | the signing host, e.g. `sign.staging.lacaisse.eu`; unset = off (see "Signing host" below); production has `sign.lacaisse.eu` |
 | `CSP_REPORT_ONLY` | no | no | `1` = the script policy is only reported, not enforced (a restart applies it; framing stays enforced) |
 | `GIT_COMMIT_SHA` | no | no | commit shown by the source link; the runner sets it to the released commit (a variable of that name wins); Vercel uses `VERCEL_GIT_COMMIT_SHA` |
 | `SEED_SYNTHETIC_OK` | seed only | no | must be `1` for `--seed` |
@@ -464,7 +464,7 @@ Off until `SIGNING_HOST` is set. With it, Safe signing passkeys are registered a
 
 ## Local run
 
-`bash scripts/container-check.sh` does all of this by itself against a throwaway Postgres, with the runner's container settings, and removes what it started (`IMAGE=<tag>` checks an image already built). By hand:
+`bash scripts/container-check.sh` does all of this by itself against a throwaway Postgres, with the runner's container settings, requests an optimized image twice (a miss, then a hit), and removes what it started (`IMAGE=<tag>` checks an image already built). By hand:
 
 ```sh
 docker build -t lacaisse-webapp .
