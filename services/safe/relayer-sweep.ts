@@ -249,7 +249,7 @@ export async function sweepChain(a: {
   } catch (e) {
     const answer = e instanceof BaseError ? e.walk((x) => x instanceof RpcRequestError) : null;
     // "already known": the node has this transaction from an earlier attempt.
-    if (answer instanceof RpcRequestError && !/already known|known transaction/i.test(answer.details)) {
+    if (answer instanceof RpcRequestError && !/already known|\bknown transaction/i.test(answer.details)) {
       const code = /insufficient funds/i.test(answer.details) ? "insufficient_funds" : "send_refused";
       console.warn(`[relayer-sweep] ${code} ${line}`);
       return { ok: false, code };

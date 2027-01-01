@@ -335,6 +335,7 @@ describe("after signing", () => {
   it.each([
     ["insufficient funds for gas * price + value", "insufficient_funds"],
     ["nonce too low", "send_refused"],
+    ["unknown transaction type", "send_refused"],
   ])("the node answers %j", async (message, code) => {
     node.sendError = rpcError(message);
     expect(await run()).toEqual({ ok: false, code });
