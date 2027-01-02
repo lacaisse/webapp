@@ -1159,9 +1159,9 @@ async function main() {
         status: e.status,
         sentAt,
         failedAt,
-        resendMessageId: e.status === "SENT" ? `re-${randomBytes(8).toString("hex")}` : null,
+        providerMessageId: e.status === "SENT" ? `msg-${randomBytes(8).toString("hex")}` : null,
         errorMessage:
-          e.status === "FAILED" ? "Resend: recipient mailbox does not exist" : null,
+          e.status === "FAILED" ? "Lettermint error: recipient mailbox does not exist" : null,
       },
     });
     emailCount++;

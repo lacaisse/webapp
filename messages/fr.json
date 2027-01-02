@@ -2818,7 +2818,7 @@
         "queuedAt": "Mis en file",
         "sentAt": "Envoyé",
         "failedAt": "Échec",
-        "resendId": "ID Resend",
+        "messageId": "ID du message",
         "viewText": "Texte",
         "viewHtml": "HTML",
         "noBody": "Le corps a été effacé ou n'a jamais été enregistré."
@@ -5424,7 +5424,8 @@
       "intro": "Nous nous appuyons sur les sous-traitants suivants pour exploiter le service :",
       "items": [
         "Hetzner Online GmbH (Gunzenhausen, Allemagne) — hébergement applicatif, base de données et sauvegardes, dans le centre de données de Hetzner à Nuremberg, Allemagne (UE).",
-        "Plus Five Five, Inc., opérant sous le nom de Resend (San Francisco, États-Unis) — e-mails transactionnels et de notification. Le contenu des e-mails et les journaux d’envoi sont stockés aux États-Unis ; les transferts reposent sur les Clauses Contractuelles Types.",
+        "Lettermint B.V. (Zwolle, Pays-Bas) — e-mails transactionnels et de notification ; ce service prend le relais de Resend pour l’envoi de nos e-mails. Le contenu des e-mails et les journaux d’envoi sont hébergés et traités dans l’Union européenne (serveurs aux Pays-Bas, sauvegardes en Allemagne).",
+        "Plus Five Five, Inc., opérant sous le nom de Resend (San Francisco, États-Unis) — e-mails transactionnels et de notification, utilisé uniquement jusqu’à la fin du passage à Lettermint. Le contenu des e-mails et les journaux d’envoi sont stockés aux États-Unis ; les transferts reposent sur les Clauses Contractuelles Types.",
         "Alchemy Insights, Inc. (États-Unis) — accès aux blockchains Gnosis et Celo : adresses de portefeuille et données de transaction, qui sont publiques sur ces réseaux ; les transferts reposent sur les Clauses Contractuelles Types.",
         "Amazon Web Services EMEA SARL (Luxembourg) — DNS de lacaisse.eu (Amazon Route 53). Il répond aux requêtes de noms de domaine depuis des sites répartis dans le monde entier et ne détient aucune donnée de compte ou de caisse.",
         "Plateforme Citizen Pay — open banking et règlement de jetons, exploitée par Citizen Pay BV elle-même. Son infrastructure fonctionne chez Railway Corporation et Vercel Inc. (toutes deux aux États-Unis)."

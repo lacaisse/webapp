@@ -170,7 +170,8 @@ For moving the production data from Vercel to a runner when the old host's secre
 | `CRON_SECRET` | a new value |
 | `SAFE_RELAYER_PRIVATE_KEY` | a new key; the old relayer's balance is sent to its address (below) |
 | `WALLET_OAUTH_CLIENT_SECRET` | unset (below) |
-| `RESEND_API_KEY` | a new key from Resend; revoke the old one after the move |
+| `LETTERMINT_API_TOKEN` | a project API token from Lettermint (see "Switching email to Lettermint") |
+| `RESEND_API_KEY` | until that switch: a new key from Resend; revoke the old one after the move |
 | `ALCHEMY_API_KEY` | copied from Alchemy, or a new app; check its allowlist and that Celo Mainnet is on |
 | `SAFE_API_KEY` | copied from Safe, or a new key |
 | `APP_DOMAIN`, `SIGNING_HOST` | the same values as on Vercel: passkeys, the token issuer and links depend on them |
@@ -429,8 +430,10 @@ Set by the image (do not set them on the runner): `NODE_ENV=production`, `HOSTNA
 | `CITIZENPAY_API_AUDIENCE` | no | no | member login: the api's URL as token audience (applies with or without the wallet's secret) |
 | `WALLET_OAUTH_CLIENT_SECRET` | no | yes | member login: the wallet's OAuth client secret |
 | `WALLET_OAUTH_REDIRECT_URIS` | no | no | member login: replaces the default redirect URIs |
-| `RESEND_API_KEY` | no | yes | unset = no email leaves (every send fails with a logged error) |
-| `EMAIL_FROM` | no | no | sender address, needed with `RESEND_API_KEY` |
+| `LETTERMINT_API_TOKEN` | no | yes | email: a Lettermint **project** API token (starts with `lm_`), set only in the runner's variables; unset = `RESEND_API_KEY` is used |
+| `LETTERMINT_BASE_URL` | no | no | override of the Lettermint API base, for tests (default `https://api.lettermint.co/v1`) |
+| `RESEND_API_KEY` | no | yes | temporary, removed after the switch to Lettermint; only used while `LETTERMINT_API_TOKEN` is unset. Both unset = no email leaves (every send fails with a logged error) |
+| `EMAIL_FROM` | no | no | sender address, needed to send email |
 | `PLATFORM_BILLING_EMAIL` | no | no | where subscription notices go; unset = logged only |
 | `ALCHEMY_API_KEY` | no | yes | Gnosis and Celo RPC and token reads (Celo Mainnet enabled for the app) |
 | `SAFE_RELAYER_PRIVATE_KEY` | no | yes | Safe relayer; unset = Safe actions report "relayer not configured" |
@@ -448,7 +451,36 @@ Set by the image (do not set them on the runner): `NODE_ENV=production`, `HOSTNA
 | `SEED_ADMIN_PASSWORD` | no | yes | password of the seeded platform admin; unset = it has none |
 | `CRON_ALLOW_NONPROD` | no | no | not needed in the image |
 
-**Staging leaves unset:** `CITIZENPAY_API_BASE_URL` (Citizen Pay mock mode), `RESEND_API_KEY` and `EMAIL_FROM` (email disabled), `CITIZENPAY_BUNDLER_URL`, `ALCHEMY_API_KEY`, `SAFE_RELAYER_PRIVATE_KEY`, `SAFE_API_KEY`, `WALLET_OAUTH_CLIENT_SECRET`, `CITIZENPAY_API_AUDIENCE`, `PLATFORM_BILLING_EMAIL`, `DIRECT_URL`. It sets `SEED_SYNTHETIC_OK=1` while its release command has `--seed`. Its secrets are its own, never production's.
+**Staging leaves unset:** `CITIZENPAY_API_BASE_URL` (Citizen Pay mock mode), `LETTERMINT_API_TOKEN`, `RESEND_API_KEY` and `EMAIL_FROM` (email disabled, until "Switching email to Lettermint"), `CITIZENPAY_BUNDLER_URL`, `ALCHEMY_API_KEY`, `SAFE_RELAYER_PRIVATE_KEY`, `SAFE_API_KEY`, `WALLET_OAUTH_CLIENT_SECRET`, `CITIZENPAY_API_AUDIENCE`, `PLATFORM_BILLING_EMAIL`, `DIRECT_URL`. It sets `SEED_SYNTHETIC_OK=1` while its release command has `--seed`. Its secrets are its own, never production's.
+
+## Switching email to Lettermint
+
+The app sends through Lettermint when `LETTERMINT_API_TOKEN` is set and through Resend while it is not, so a release can go out before the account exists. The steps, in order (Lettermint's dashboard unless said otherwise):
+
+1. **Account.** Create the team and one project per environment (production, staging). More than one project or domain, and Sandbox, need a paid plan.
+2. **Domains.** Add the domain of `EMAIL_FROM` and the domain of every fund's own sender address. An email from a domain that is not verified fails. To list the funds' domains:
+
+   ```sql
+   SELECT DISTINCT lower(split_part("senderEmail", '@', 2)) AS domain
+   FROM "Fund" WHERE "senderEmail" IS NOT NULL ORDER BY 1;
+   ```
+
+   Add each domain's DNS records in its zone (Route 53 for ours; a fund that manages its own domain adds them there):
+   - DKIM: two CNAMEs, `<prefix>1._domainkey` and `<prefix>2._domainkey`, with the targets the dashboard shows;
+   - Return-Path: CNAME `lm-bounces.<domain>` to `bounces.lmta.net`;
+   - DMARC: a policy must exist (`p=none` is enough) and must not have `aspf=s` at the first verification.
+
+   Leave `resend._domainkey` and Resend's other records in place until Resend is retired.
+3. **Approval.** Fill in the compliance form, which appears after the first domain verifies. Until it is approved only team members and the `lettermint.dev` test addresses can be mailed; other recipients are refused (422).
+4. **Data processing agreement.** Sign it on the Compliance page.
+5. **Suppressions.** Export Resend's suppression list and import the CSV in Lettermint at team scope, or add the addresses with `POST /v1/suppressions` and a team token. Do this before production sends, so that addresses that bounced or complained are not mailed again.
+6. **Staging.** Create a project API token (`lm_…`) for the staging project and set `LETTERMINT_API_TOKEN` and `EMAIL_FROM` in the staging app's variables. Send to `ok@lettermint.dev`, `hardbounce@lettermint.dev` and one real address of your own, and check each in Lettermint and on the fund's Emails page.
+7. **Production.** The same with the production project's token, then send one test email from a fund with its own sender address and one without.
+8. **Retire Resend** once production is confirmed on Lettermint: remove `RESEND_API_KEY` from the variables, revoke the key, remove Resend's DNS records and the Resend line of the privacy notice. A follow-up change removes the fallback code.
+
+To switch back before step 8, unset `LETTERMINT_API_TOKEN`.
+
+Webhooks: the app has none and needs none. Lettermint itself stops sending to addresses that hard-bounced or complained.
 
 ## Signing host
 

@@ -14,9 +14,10 @@ import {
   resolveCardAssignedTemplate,
   resolveEmailTemplate,
 } from "./templates";
-import { sendEmail } from "./resend";
+import { sendEmail } from "./send";
+import { formatSender } from "./sender";
 
-// One function per EmailType that renders the body, calls Resend, and updates
+// One function per EmailType that renders the body, calls the provider, and updates
 // the queued Email row's status. Callers don't need to handle email failures
 // — these functions swallow them (with a console.error) so a missed send
 // never blocks the triggering business action (signup, approval, etc.).
@@ -799,7 +800,7 @@ async function dispatchTemplate(args: {
       // Per-fund sender (member emails only); falls back to EMAIL_FROM when
       // the fund hasn't configured one.
       from: args.fund.senderEmail
-        ? `${args.fund.name} <${args.fund.senderEmail}>`
+        ? formatSender(args.fund.name, args.fund.senderEmail)
         : undefined,
     });
     await prisma.email.update({
@@ -807,7 +808,7 @@ async function dispatchTemplate(args: {
       data: {
         status: "SENT",
         sentAt: new Date(),
-        resendMessageId: id,
+        providerMessageId: id,
         subject: rendered.subject,
         bodyText: rendered.text,
         bodyHtml: html,

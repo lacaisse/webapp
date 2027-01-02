@@ -10,7 +10,7 @@ vi.mock("next-intl/server", () => ({
 }));
 
 const email = vi.hoisted(() => ({ sendEmail: vi.fn() }));
-vi.mock("@/services/email/resend", () => email);
+vi.mock("@/services/email/send", () => email);
 
 const publish = vi.hoisted(() => ({ scheduleCardHolderNamePublish: vi.fn() }));
 vi.mock("@/services/card/publish-holder-name", () => publish);
@@ -236,7 +236,7 @@ describe("requestCardEnrollment", () => {
     prisma.cardEnrollmentRequest.findUnique.mockResolvedValue(null);
     prisma.cardEnrollmentRequest.create.mockResolvedValue({ id: "r1", status: "PENDING" });
     prisma.fundMember.findMany.mockResolvedValue([{ user: { email: "a@b.org" } }]);
-    email.sendEmail.mockRejectedValue(new Error("resend down"));
+    email.sendEmail.mockRejectedValue(new Error("provider down"));
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(requestCardEnrollment(input)).resolves.toEqual({

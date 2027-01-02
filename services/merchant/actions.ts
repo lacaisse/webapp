@@ -166,7 +166,7 @@ export async function signupMerchantAction(input: {
     throw e;
   }
 
-  // Outside transaction: dispatch the Resend send. Failures don't block —
+  // Outside transaction: dispatch the email send. Failures don't block —
   // the merchant can request a resend later.
   const fundBranding = {
     name: fund.name,

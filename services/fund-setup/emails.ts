@@ -4,7 +4,7 @@ import "server-only";
 import { getTranslations } from "next-intl/server";
 
 import { renderBrandedEmail } from "@/services/email/template";
-import { sendEmail } from "@/services/email/resend";
+import { sendEmail } from "@/services/email/send";
 import { DEFAULT_LOCALE, isSupportedLocale } from "@/services/i18n/config";
 
 import { SUBSCRIPTION_MONTHLY_EUR } from "./config";

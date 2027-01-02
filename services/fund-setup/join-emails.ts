@@ -3,7 +3,7 @@ import "server-only";
 
 import { getTranslations } from "next-intl/server";
 
-import { sendEmail } from "@/services/email/resend";
+import { sendEmail } from "@/services/email/send";
 
 // The apex /join door's one email of its own. (The verification email a new
 // account gets is Better Auth's, services/auth/better-auth.ts.)

@@ -37,7 +37,7 @@ framework gotchas see [AGENTS.md](../AGENTS.md); for visual tokens see
                                             services/  (all I/O)
                           ┌──────────┬──────────┬──────────┬──────────┐
                           ▼          ▼          ▼          ▼          ▼
-                       Prisma     Better      Resend    CitizenPay   Alchemy
+                       Prisma     Better    Lettermint  CitizenPay   Alchemy
                        (Postgres)  Auth       (email)   (banking +   (on-chain
                                                          bundler)     reads)
 ```
@@ -237,7 +237,7 @@ testable.
 | `token/`, `token-operations/` | Mint/burn via the CitizenPay bundler (4337 UserOps); operation audit, retry, recipient search. |
 | `citizenpay/` | `api.ts` (OpenAPI-faithful wrapper) → `live-client.ts` (high-level) via `getCitizenPayClient(fund)`; `connect.ts` (key issuance), `sync.ts` (token info). |
 | `alchemy/` | On-chain **reads** on Gnosis: balances, supply, transfers, formatting. |
-| `email/` | Resend transport + typed transactional sends + verification emails. |
+| `email/` | Lettermint transport (`send.ts`, with a temporary Resend fallback) + typed transactional sends + verification emails. |
 | `crypto/` | The only AES-256-GCM helper for secrets at rest (`*Enc` columns). |
 | `i18n/` | Locale resolution + `setLocale` action (cookie-based, default `fr`). |
 | `onboarding/` | Per-fund custom signup fields. |
@@ -369,7 +369,8 @@ From [`.env.example`](../.env.example):
 | `LOCAL_CHAIN_RPC_URL` / `LOCAL_CHAIN_ID` | Local node for tests only; never on a deployment. `LOCAL_CHAIN_ID` must be set when the node forks one chain (otherwise every chain goes to it). |
 | `SAFE_QUEUE_SERVICE_URL` | Optional Safe Queue Service base (default `https://api.safe.global/queue`, both chains); used for the Safe{Wallet} mirror. |
 | `SAFE_TX_SERVICE_URL` / `SAFE_TX_SERVICE_URL_CELO` | Optional Transaction Service bases (Gnosis / Celo); now only for Safe info. |
-| `RESEND_API_KEY` / `EMAIL_FROM` | Transactional email. |
+| `LETTERMINT_API_TOKEN` / `EMAIL_FROM` | Transactional email. |
+| `RESEND_API_KEY` | Temporary: used while `LETTERMINT_API_TOKEN` is unset. |
 | `CITIZENPAY_API_BASE_URL` | Treasury API root (unset ⇒ mock mode). |
 | `CITIZENPAY_BUNDLER_URL` | 4337 bundler/paymaster for token mint/burn. |
 | `CITIZENPAY_MERCHANT_ONBOARDING_URL` | Redirect target after merchant approval. |

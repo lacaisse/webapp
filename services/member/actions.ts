@@ -216,7 +216,7 @@ export async function signupMemberAction(input: {
       };
     }
 
-    // Outside the transaction: fire the Resend send. The sender catches
+    // Outside the transaction: fire the email send. The sender catches
     // its own errors and updates the email row's status; signup never
     // fails because of an email problem.
     const fundBranding = {

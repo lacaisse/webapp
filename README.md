@@ -44,7 +44,7 @@ La Caisse connects three groups around a single fund:
 - Automatic allocations and bank synchronization (fixed period or _pay-and-go_)
 - Member and card management
 - Reporting — balance per allocation tier, total fund balance, per-merchant payment breakdown
-- Branded transactional emails (pre-allocation reminders, confirmations, missed-payment notices) via Resend
+- Branded transactional emails (pre-allocation reminders, confirmations, missed-payment notices) via Lettermint
 
 **For merchants**
 - Streamlined Citizen Pay account connection
@@ -82,7 +82,7 @@ Funds are isolated from one another, with GDPR-conscious data handling throughou
 - **i18n**: [next-intl](https://next-intl.dev/) — cookie-based locale, no URL prefix
 - **Hosting & cron**: a container on an Org Machine runner, with PostgreSQL in a second container beside it: [docs/container.md](./docs/container.md)
 - **Open Banking & merchant payments**: Citizen Pay (custom integration)
-- **Email**: Resend (transactional)
+- **Email**: Lettermint (transactional; Resend until the switch is completed)
 
 ## Languages
 
@@ -95,7 +95,7 @@ The interface is available in **English**, **Français**, **Nederlands**, and **
 - Node.js 20+
 - npm
 - A PostgreSQL database
-- A Resend account (for transactional email)
+- A Lettermint account (for transactional email)
 - A Citizen Pay account (for merchant payment features)
 
 ### Installation
@@ -202,7 +202,9 @@ DATABASE_URL=""
 # With a direct database, delete this line.
 DIRECT_URL=""
 
-# Email (Resend)
+# Email: a Lettermint project API token (lm_...)
+LETTERMINT_API_TOKEN=""
+# Temporary: used while LETTERMINT_API_TOKEN is empty
 RESEND_API_KEY=""
 EMAIL_FROM="La Caisse <noreply@lacaisse.eu>"
 

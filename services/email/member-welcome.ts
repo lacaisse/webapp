@@ -7,7 +7,7 @@ import { prisma } from "@/services/db/prisma";
 import { sendMemberWelcome } from "@/services/email/transactional";
 
 // The MEMBER_WELCOME email after a member verified their address — queued
-// once per member (idempotency key) and sent through Resend. Shared by the
+// once per member (idempotency key) and sent through the provider. Shared by the
 // /join verification page (GET) and the member-login confirmation action
 // (POST, services/member/auth-actions.ts). Signup-flow email: deliberately
 // ignores the member-email pause — the member just verified. It carries no

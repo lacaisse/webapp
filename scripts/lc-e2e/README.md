@@ -19,7 +19,8 @@ A full `--mode all` takes about 30 minutes (the old code is built once and cache
 Options: `--only a,b` runs only these flows (and whatever they need from earlier flows: pick them in order),
 `--skip-build` reuses this checkout's `.next`, `--old-commit <rev>` (default `e41b53c`), `--headed`,
 `--fork-url <url>` (default `https://rpc.gnosischain.com`, only read by anvil), `--fork-block <n>`,
-`--keep` keeps the run folder.
+`--keep` keeps the run folder, `--mail lettermint|resend` the email provider the app uses (default `lettermint`;
+`--old-commit` code from before Lettermint always uses Resend).
 
 Exit code: 0 = every flow passed or is "not yet possible", 1 = a flow failed, 2 = the harness could not run.
 The report (a table of flows, pass / fail / not yet possible with the reason) is printed and written to
@@ -44,7 +45,7 @@ app logs.
 | relayer | a key generated for the run (`SAFE_RELAYER_PRIVATE_KEY`), funded with `anvil_setBalance` |
 | Safe Queue Service and Transaction Service | one in-memory mock serving both (`SAFE_QUEUE_SERVICE_URL`, `SAFE_TX_SERVICE_URL`) |
 | CoW orderbook | `api.cow.fi` answered locally (`lib/cow.mjs`) for the app (through the egress trap, throwaway CA) and the browser (through the front proxy): quotes follow the fork's Chainlink EUR/USD feed, an order post answers the uid computed from the EIP-712 order |
-| mail | an in-memory sink speaking the Resend API (`RESEND_BASE_URL`, read by the `resend` package) |
+| mail | an in-memory sink speaking the send calls of Lettermint (`LETTERMINT_BASE_URL`) and Resend (`RESEND_BASE_URL`), with dummy tokens |
 | the app's other egress | `NODE_USE_ENV_PROXY=1` + `HTTP(S)_PROXY` to a trap that refuses and records every non-local host. The old code has no `LOCAL_CHAIN_RPC_URL`: its fixed Alchemy URL is answered by the trap from the fork, with a throwaway CA (`NODE_EXTRA_CA_CERTS`) |
 | browser | Chrome with `--proxy-server` to a front proxy: `https://<apex>` and `https://<sub>.<apex>` on the default port are answered with a throwaway certificate (trusted by its SPKI hash, `--ignore-certificate-errors-spki-list`) and forwarded to `next start -H localhost` (the app hands a session only to https origins on the default port); other hosts are refused and recorded. One context and one virtual WebAuthn authenticator per person (and per signing-host tab). The apex is `localhost`, or `lacaisse.test` in `sign-upgrade` |
 

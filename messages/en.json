@@ -2818,7 +2818,7 @@
         "queuedAt": "Queued",
         "sentAt": "Sent",
         "failedAt": "Failed",
-        "resendId": "Resend ID",
+        "messageId": "Message ID",
         "viewText": "Text",
         "viewHtml": "HTML",
         "noBody": "Body was cleared or never populated."
@@ -5424,7 +5424,8 @@
       "intro": "We rely on the sub-processors below to operate the service:",
       "items": [
         "Hetzner Online GmbH (Gunzenhausen, Germany) — application hosting, database and backups, in Hetzner's data centre in Nuremberg, Germany (EU).",
-        "Plus Five Five, Inc., doing business as Resend (San Francisco, United States) — transactional and notification email. Email content and delivery records are stored in the United States; transfers rely on Standard Contractual Clauses.",
+        "Lettermint B.V. (Zwolle, the Netherlands) — transactional and notification email; it is taking over from Resend as the service that sends our emails. Email content and delivery records are hosted and processed in the European Union (servers in the Netherlands, backups in Germany).",
+        "Plus Five Five, Inc., doing business as Resend (San Francisco, United States) — transactional and notification email, used only until the move to Lettermint is complete. Email content and delivery records are stored in the United States; transfers rely on Standard Contractual Clauses.",
         "Alchemy Insights, Inc. (United States) — access to the Gnosis and Celo blockchains: wallet addresses and transaction data, which are public on those networks; transfers rely on Standard Contractual Clauses.",
         "Amazon Web Services EMEA SARL (Luxembourg) — DNS for lacaisse.eu (Amazon Route 53). It answers domain name queries from locations worldwide and holds no account or fund data.",
         "Citizen Pay platform — open banking and token settlement, operated by Citizen Pay BV itself. Its infrastructure runs at Railway Corporation and Vercel Inc. (both United States)."

@@ -286,7 +286,7 @@ export async function forgotPasswordAction(
     });
   } catch (e) {
     // Don't leak whether the email exists — return the same success message
-    // regardless. Log so we can spot SMTP/Resend breakage server-side.
+    // regardless. Log so we can spot email breakage server-side.
     if (isAPIError(e)) {
       if (isRateLimited(e)) return { error: await rateLimitedMessage() };
       console.error("requestPasswordReset error:", e.body);
