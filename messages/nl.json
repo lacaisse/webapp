@@ -5349,8 +5349,8 @@
       "heading": "Andere diensten die gegevens ontvangen",
       "intro": "Sommige functies sturen beperkte gegevens naar diensten die onder hun eigen voorwaarden handelen en niet als onze sub-verwerkers:",
       "items": [
-        "Safe Labs GmbH (Berlijn, Duitsland) — voor accounts met meerdere ondertekenaars waaronder een externe wallet: walletadressen, voorgestelde transacties en handtekeningen worden uitgewisseld met de Safe-diensten, die op Amazon Web Services draaien.",
-        "Orderdienst van CoW Protocol (api.cow.fi) — voor tokenconversies: het walletadres van het fonds en de ordergegevens. De beheerders ervan zijn buiten de EU gevestigd (Britse Maagdeneilanden).",
+        "Safe Labs GmbH (Berlijn, Duitsland) — voor accounts waarvan de ondertekenaars een externe wallet omvatten: walletadressen, voorgestelde transacties en handtekeningen worden uitgewisseld met de Safe-diensten, die op Amazon Web Services draaien.",
+        "Orderdienst van CoW Protocol (api.cow.fi) — voor tokenconversies: het walletadres van het fonds en de ordergegevens, en het IP-adres en de browsergegevens van de beheerder die de order plaatst. De beheerders ervan zijn buiten de EU gevestigd (Britse Maagdeneilanden).",
         "OpenStreetMap Foundation (Cambridge, Verenigd Koninkrijk) — de handelaarskaart laadt haar kaartafbeeldingen rechtstreeks van de servers van OpenStreetMap en hun content delivery network, die uw IP-adres en browsergegevens ontvangen."
       ]
     },

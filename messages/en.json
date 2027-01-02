@@ -5435,8 +5435,8 @@
       "heading": "Other services that receive data",
       "intro": "Some features send limited data to services that act under their own terms rather than as our sub-processors:",
       "items": [
-        "Safe Labs GmbH (Berlin, Germany) — for accounts with several signers that include an external wallet: wallet addresses, proposed transactions and signatures are exchanged with the Safe services, which run on Amazon Web Services.",
-        "CoW Protocol order service (api.cow.fi) — for token conversions: the fund's wallet address and the order details. Its operators are established outside the EU (British Virgin Islands).",
+        "Safe Labs GmbH (Berlin, Germany) — for accounts whose signers include an external wallet: wallet addresses, proposed transactions and signatures are exchanged with the Safe services, which run on Amazon Web Services.",
+        "CoW Protocol order service (api.cow.fi) — for token conversions: the fund's wallet address and the order details, and the IP address and browser details of the administrator who places the order. Its operators are established outside the EU (British Virgin Islands).",
         "OpenStreetMap Foundation (Cambridge, United Kingdom) — the merchant map loads its map images directly from OpenStreetMap's servers and their content delivery network, which receive your IP address and browser details."
       ]
     },

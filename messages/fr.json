@@ -5435,8 +5435,8 @@
       "heading": "Autres services qui reçoivent des données",
       "intro": "Certaines fonctionnalités envoient des données limitées à des services qui agissent selon leurs propres conditions et non en tant que nos sous-traitants :",
       "items": [
-        "Safe Labs GmbH (Berlin, Allemagne) — pour les comptes à plusieurs signataires qui incluent un portefeuille externe : les adresses de portefeuille, les transactions proposées et les signatures sont échangées avec les services Safe, qui fonctionnent sur Amazon Web Services.",
-        "Service d’ordres de CoW Protocol (api.cow.fi) — pour les conversions de jetons : l’adresse de portefeuille de la caisse et les détails de l’ordre. Ses opérateurs sont établis en dehors de l’UE (Îles Vierges britanniques).",
+        "Safe Labs GmbH (Berlin, Allemagne) — pour les comptes dont les signataires incluent un portefeuille externe : les adresses de portefeuille, les transactions proposées et les signatures sont échangées avec les services Safe, qui fonctionnent sur Amazon Web Services.",
+        "Service d’ordres de CoW Protocol (api.cow.fi) — pour les conversions de jetons : l’adresse de portefeuille de la caisse et les détails de l’ordre, ainsi que l’adresse IP et les informations sur le navigateur de l’administrateur qui passe l’ordre. Ses opérateurs sont établis en dehors de l’UE (Îles Vierges britanniques).",
         "OpenStreetMap Foundation (Cambridge, Royaume-Uni) — la carte des commerçants charge ses images cartographiques directement depuis les serveurs d’OpenStreetMap et leur réseau de diffusion de contenu, qui reçoivent votre adresse IP et des informations sur votre navigateur."
       ]
     },

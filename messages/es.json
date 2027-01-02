@@ -5338,8 +5338,8 @@
       "heading": "Otros servicios que reciben datos",
       "intro": "Algunas funciones envían datos limitados a servicios que actúan conforme a sus propias condiciones y no como nuestros subencargados:",
       "items": [
-        "Safe Labs GmbH (Berlín, Alemania) — para las cuentas con varios firmantes que incluyen un monedero externo: las direcciones de monedero, las transacciones propuestas y las firmas se intercambian con los servicios de Safe, que funcionan en Amazon Web Services.",
-        "Servicio de órdenes de CoW Protocol (api.cow.fi) — para las conversiones de tokens: la dirección del monedero del fondo y los detalles de la orden. Sus operadores están establecidos fuera de la UE (Islas Vírgenes Británicas).",
+        "Safe Labs GmbH (Berlín, Alemania) — para las cuentas cuyos firmantes incluyen un monedero externo: las direcciones de monedero, las transacciones propuestas y las firmas se intercambian con los servicios de Safe, que funcionan en Amazon Web Services.",
+        "Servicio de órdenes de CoW Protocol (api.cow.fi) — para las conversiones de tokens: la dirección del monedero del fondo y los detalles de la orden, así como la dirección IP y los datos del navegador del administrador que envía la orden. Sus operadores están establecidos fuera de la UE (Islas Vírgenes Británicas).",
         "OpenStreetMap Foundation (Cambridge, Reino Unido) — el mapa de comercios carga sus imágenes cartográficas directamente desde los servidores de OpenStreetMap y su red de distribución de contenidos, que reciben tu dirección IP y los datos de tu navegador."
       ]
     },
