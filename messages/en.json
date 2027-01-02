@@ -5389,7 +5389,7 @@
   },
   "privacy": {
     "title": "Privacy notice",
-    "lastUpdated": "Last updated: 12 May 2026",
+    "lastUpdated": "Last updated: 2 January 2027",
     "intro": "This notice explains what personal data La caisse collects, why we process it, and what choices you have. It applies to people who visit lacaisse.eu, hold an account, operate a fund hosted by us, or participate as a member, merchant, or guest of a fund we host.",
     "controller": {
       "heading": "Who we are",
@@ -5423,12 +5423,22 @@
       "heading": "Sub-processors",
       "intro": "We rely on the sub-processors below to operate the service:",
       "items": [
-        "Vercel Inc. — application hosting (EU; US transfers under Standard Contractual Clauses).",
-        "Supabase Inc. — database, authentication, storage (EU region).",
-        "Resend Inc. — transactional and notification email (EU; US transfers under SCCs).",
-        "Citizenpay — open banking and token settlement (EU)."
+        "Hetzner Online GmbH (Gunzenhausen, Germany) — application hosting, database and backups, in Hetzner's data centre in Nuremberg, Germany (EU).",
+        "Plus Five Five, Inc., doing business as Resend (San Francisco, United States) — transactional and notification email. Email content and delivery records are stored in the United States; transfers rely on Standard Contractual Clauses.",
+        "Alchemy Insights, Inc. (United States) — access to the Gnosis and Celo blockchains: wallet addresses and transaction data, which are public on those networks; transfers rely on Standard Contractual Clauses.",
+        "Amazon Web Services EMEA SARL (Luxembourg) — DNS for lacaisse.eu (Amazon Route 53). It answers domain name queries from locations worldwide and holds no account or fund data.",
+        "Citizen Pay platform — open banking and token settlement, operated by Citizen Pay BV itself. Its infrastructure runs at Railway Corporation and Vercel Inc. (both United States)."
       ],
       "note": "Transfers to the United States rely on Standard Contractual Clauses and the EU-U.S. Data Privacy Framework where applicable. An up-to-date sub-processor list is available on request."
+    },
+    "recipients": {
+      "heading": "Other services that receive data",
+      "intro": "Some features send limited data to services that act under their own terms rather than as our sub-processors:",
+      "items": [
+        "Safe Labs GmbH (Berlin, Germany) — for accounts whose signers include an external wallet: wallet addresses, proposed transactions and signatures are exchanged with the Safe services, which run on Amazon Web Services.",
+        "CoW Protocol order service (api.cow.fi) — for token conversions: the fund's wallet address and the order details, and the IP address and browser details of the administrator who places the order. Its operators are established outside the EU (British Virgin Islands).",
+        "OpenStreetMap Foundation (Cambridge, United Kingdom) — the merchant map loads its map images directly from OpenStreetMap's servers and their content delivery network, which receive your IP address and browser details."
+      ]
     },
     "retention": {
       "heading": "How long we keep your data",
@@ -5459,7 +5469,7 @@
     },
     "security": {
       "heading": "Security",
-      "body": "We use TLS in transit, encryption at rest, passkey support for phishing-resistant authentication, and isolated per-fund data scopes. Incidents affecting personal data are reported to the Data Protection Authority within 72 hours where required."
+      "body": "We use TLS in transit, encryption of stored credentials and keys, passkey support for phishing-resistant authentication, and isolated per-fund data scopes. Incidents affecting personal data are reported to the Data Protection Authority within 72 hours where required."
     },
     "changes": {
       "heading": "Changes to this notice",

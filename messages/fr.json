@@ -5389,7 +5389,7 @@
   },
   "privacy": {
     "title": "Politique de confidentialité",
-    "lastUpdated": "Dernière mise à jour : 12 mai 2026",
+    "lastUpdated": "Dernière mise à jour : 2 janvier 2027",
     "intro": "Cette politique explique quelles données personnelles La caisse collecte, pourquoi nous les traitons et quels choix vous avez. Elle s’applique aux personnes qui visitent lacaisse.eu, détiennent un compte, opèrent une caisse hébergée par nous, ou participent en tant que membre, commerçant ou invité d’une caisse que nous hébergeons.",
     "controller": {
       "heading": "Qui sommes-nous",
@@ -5423,12 +5423,22 @@
       "heading": "Sous-traitants",
       "intro": "Nous nous appuyons sur les sous-traitants suivants pour exploiter le service :",
       "items": [
-        "Vercel Inc. — hébergement applicatif (UE ; transferts vers les États-Unis sous Clauses Contractuelles Types).",
-        "Supabase Inc. — base de données, authentification, stockage (région UE).",
-        "Resend Inc. — e-mails transactionnels et de notification (UE ; transferts vers les États-Unis sous CCT).",
-        "Citizenpay — open banking et règlement de jetons (UE)."
+        "Hetzner Online GmbH (Gunzenhausen, Allemagne) — hébergement applicatif, base de données et sauvegardes, dans le centre de données de Hetzner à Nuremberg, Allemagne (UE).",
+        "Plus Five Five, Inc., opérant sous le nom de Resend (San Francisco, États-Unis) — e-mails transactionnels et de notification. Le contenu des e-mails et les journaux d’envoi sont stockés aux États-Unis ; les transferts reposent sur les Clauses Contractuelles Types.",
+        "Alchemy Insights, Inc. (États-Unis) — accès aux blockchains Gnosis et Celo : adresses de portefeuille et données de transaction, qui sont publiques sur ces réseaux ; les transferts reposent sur les Clauses Contractuelles Types.",
+        "Amazon Web Services EMEA SARL (Luxembourg) — DNS de lacaisse.eu (Amazon Route 53). Il répond aux requêtes de noms de domaine depuis des sites répartis dans le monde entier et ne détient aucune donnée de compte ou de caisse.",
+        "Plateforme Citizen Pay — open banking et règlement de jetons, exploitée par Citizen Pay BV elle-même. Son infrastructure fonctionne chez Railway Corporation et Vercel Inc. (toutes deux aux États-Unis)."
       ],
       "note": "Les transferts vers les États-Unis reposent sur les Clauses Contractuelles Types et le cadre EU-U.S. Data Privacy Framework lorsque applicable. Une liste à jour des sous-traitants est disponible sur demande."
+    },
+    "recipients": {
+      "heading": "Autres services qui reçoivent des données",
+      "intro": "Certaines fonctionnalités envoient des données limitées à des services qui agissent selon leurs propres conditions et non en tant que nos sous-traitants :",
+      "items": [
+        "Safe Labs GmbH (Berlin, Allemagne) — pour les comptes dont les signataires incluent un portefeuille externe : les adresses de portefeuille, les transactions proposées et les signatures sont échangées avec les services Safe, qui fonctionnent sur Amazon Web Services.",
+        "Service d’ordres de CoW Protocol (api.cow.fi) — pour les conversions de jetons : l’adresse de portefeuille de la caisse et les détails de l’ordre, ainsi que l’adresse IP et les informations sur le navigateur de l’administrateur qui passe l’ordre. Ses opérateurs sont établis en dehors de l’UE (Îles Vierges britanniques).",
+        "OpenStreetMap Foundation (Cambridge, Royaume-Uni) — la carte des commerçants charge ses images cartographiques directement depuis les serveurs d’OpenStreetMap et leur réseau de diffusion de contenu, qui reçoivent votre adresse IP et des informations sur votre navigateur."
+      ]
     },
     "retention": {
       "heading": "Durée de conservation",
@@ -5459,7 +5469,7 @@
     },
     "security": {
       "heading": "Sécurité",
-      "body": "Nous utilisons TLS en transit, le chiffrement au repos, le support des passkeys pour une authentification résistante au hameçonnage, et des périmètres de données isolés par caisse. Les incidents affectant des données personnelles sont signalés à l’Autorité de protection des données dans les 72 heures lorsque requis."
+      "body": "Nous utilisons TLS en transit, le chiffrement des identifiants et des clés enregistrés, le support des passkeys pour une authentification résistante au hameçonnage, et des périmètres de données isolés par caisse. Les incidents affectant des données personnelles sont signalés à l’Autorité de protection des données dans les 72 heures lorsque requis."
     },
     "changes": {
       "heading": "Modifications de cette politique",
