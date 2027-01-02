@@ -34,7 +34,7 @@ export type CardForNotify = {
 };
 
 // Queue (or reuse) the per-(card, member) CARD_ASSIGNED Email row, then dispatch
-// it through Resend. Returns the final row status. Shared by the manual
+// it through the email provider. Returns the final row status. Shared by the manual
 // "notify member" action (card detail page) and the activation flow's
 // "send card email" option, so the idempotency + re-send semantics live in one
 // place.

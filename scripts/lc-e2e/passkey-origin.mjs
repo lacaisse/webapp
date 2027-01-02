@@ -4,7 +4,7 @@
 // against the built app (`next build` + `next start`) and a scratch Postgres.
 // A flow of its own, separate from run.mjs (no chain needed). Usage:
 //
-//   node scripts/lc-e2e/passkey-origin.mjs [--code this|<rev>]... [--headed] [--keep]
+//   node scripts/lc-e2e/passkey-origin.mjs [--code this|<rev>]... [--headed] [--keep] [--mail lettermint|resend]
 //
 // Each `--code` is built and checked in turn (default: this checkout). `this`
 // is this checkout, anything else a git revision exported under the cache
@@ -29,7 +29,7 @@ import { randomBytes } from "node:crypto";
 
 import { assertNoEnvFiles, buildApp, codeAt, migrate, seed, startApp } from "./lib/app.mjs";
 import { launchChrome, newPerson } from "./lib/browser.mjs";
-import { makeCerts, startEgressTrap, startFrontProxy, startMailSink } from "./lib/mocks.mjs";
+import { mailEnv, makeCerts, startEgressTrap, startFrontProxy, startMailSink } from "./lib/mocks.mjs";
 import { TEXTS as T, msg } from "./lib/pages.mjs";
 import { startPostgres } from "./lib/postgres.mjs";
 import { cleanupAll, freePort, log, onCleanup, removeOnCleanup } from "./lib/proc.mjs";
@@ -45,13 +45,14 @@ const OWNER = "owner.alpha@example.org";
 const url = (host, path = "/") => `https://${host}${path}`;
 
 function parseArgs(argv) {
-  const a = { codes: [], expects: [], headed: false, keep: false };
+  const a = { codes: [], expects: [], headed: false, keep: false, mail: "lettermint" };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === "--code") a.codes.push(argv[++i]);
     else if (k === "--expect") a.expects.push(argv[++i]);
     else if (k === "--headed") a.headed = true;
     else if (k === "--keep") a.keep = true;
+    else if (k === "--mail") a.mail = argv[++i];
     else throw new Error(`unknown option ${k}`);
   }
   if (!a.codes.length) a.codes.push("this");
@@ -251,9 +252,7 @@ async function main() {
     APP_CRED_KEY: randomBytes(32).toString("hex"),
     DATABASE_URL: pg.url,
     DIRECT_URL: pg.url,
-    RESEND_API_KEY: "re_lc_e2e_not_a_key",
-    RESEND_BASE_URL: mail.url,
-    EMAIL_FROM: "La Caisse E2E <e2e@example.org>",
+    ...mailEnv(mail.url, args.mail),
     CRON_SECRET: randomBytes(16).toString("hex"),
     NODE_USE_ENV_PROXY: "1",
     HTTPS_PROXY: trap.url,

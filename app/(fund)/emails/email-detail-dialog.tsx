@@ -25,7 +25,7 @@ type EmailRow = {
   subject: string;
   status: "QUEUED" | "SENT" | "FAILED";
   errorMessage: string | null;
-  resendMessageId: string | null;
+  providerMessageId: string | null;
   bodyText: string | null;
   bodyHtml: string | null;
   queuedAt: string;
@@ -76,10 +76,10 @@ export function EmailDetailDialog({ email }: { email: EmailRow }) {
               <dd className="font-mono">{email.failedAt}</dd>
             </>
           )}
-          {email.resendMessageId && (
+          {email.providerMessageId && (
             <>
-              <dt className="text-muted-foreground">{t("resendId")}</dt>
-              <dd className="font-mono">{email.resendMessageId}</dd>
+              <dt className="text-muted-foreground">{t("messageId")}</dt>
+              <dd className="font-mono">{email.providerMessageId}</dd>
             </>
           )}
         </dl>

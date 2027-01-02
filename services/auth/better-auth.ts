@@ -9,7 +9,7 @@ import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/services/db/prisma";
-import { sendEmail } from "@/services/email/resend";
+import { sendEmail } from "@/services/email/send";
 import { mcpResourceForOrigin } from "@/services/mcp/resource";
 import {
   clientIdFromTokenRequest,

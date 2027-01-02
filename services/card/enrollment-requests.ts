@@ -10,7 +10,7 @@ import { normalizeSerial } from "@/services/card/serial";
 import { getCitizenPayClient } from "@/services/citizenpay/client";
 import type { CardEnrollmentRequestStatus } from "@/services/db/generated/enums";
 import { prisma } from "@/services/db/prisma";
-import { sendEmail } from "@/services/email/resend";
+import { sendEmail } from "@/services/email/send";
 import { getFundUrl } from "@/services/fund/host";
 import { staffRecipients } from "@/services/fund-team/staff-recipients";
 

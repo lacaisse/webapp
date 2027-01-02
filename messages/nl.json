@@ -2751,7 +2751,7 @@
         "queuedAt": "In wachtrij sinds",
         "sentAt": "Verzonden",
         "failedAt": "Mislukt",
-        "resendId": "Resend-ID",
+        "messageId": "Bericht-ID",
         "viewText": "Tekst",
         "viewHtml": "HTML",
         "noBody": "De inhoud is gewist of nooit opgeslagen."
@@ -5338,7 +5338,8 @@
       "intro": "We maken gebruik van de volgende sub-verwerkers om de dienst te exploiteren:",
       "items": [
         "Hetzner Online GmbH (Gunzenhausen, Duitsland) — applicatiehosting, database en back-ups, in het datacenter van Hetzner in Neurenberg, Duitsland (EU).",
-        "Plus Five Five, Inc., handelend onder de naam Resend (San Francisco, Verenigde Staten) — transactionele en notificatie-e-mail. De inhoud van e-mails en de bezorgingsgegevens worden in de Verenigde Staten opgeslagen; doorgiften gebeuren op basis van Standaardcontractbepalingen.",
+        "Lettermint B.V. (Zwolle, Nederland) — transactionele en notificatie-e-mail; deze dienst neemt het versturen van onze e-mails over van Resend. De inhoud van e-mails en de bezorgingsgegevens worden in de Europese Unie gehost en verwerkt (servers in Nederland, back-ups in Duitsland).",
+        "Plus Five Five, Inc., handelend onder de naam Resend (San Francisco, Verenigde Staten) — transactionele en notificatie-e-mail, alleen gebruikt totdat de overstap naar Lettermint is voltooid. De inhoud van e-mails en de bezorgingsgegevens worden in de Verenigde Staten opgeslagen; doorgiften gebeuren op basis van Standaardcontractbepalingen.",
         "Alchemy Insights, Inc. (Verenigde Staten) — toegang tot de blockchains Gnosis en Celo: walletadressen en transactiegegevens, die op die netwerken openbaar zijn; doorgiften gebeuren op basis van Standaardcontractbepalingen.",
         "Amazon Web Services EMEA SARL (Luxemburg) — DNS voor lacaisse.eu (Amazon Route 53). Het beantwoordt domeinnaamverzoeken vanaf locaties wereldwijd en bewaart geen account- of fondsgegevens.",
         "Citizen Pay-platform — open banking en token-afwikkeling, geëxploiteerd door Citizen Pay BV zelf. De infrastructuur ervan draait bij Railway Corporation en Vercel Inc. (beide in de Verenigde Staten)."

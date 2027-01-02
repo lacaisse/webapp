@@ -28,7 +28,7 @@ void env;
 
 vi.mock("server-only", () => ({}));
 const mail = vi.hoisted(() => ({ sent: [] as { to: string; subject: string; text: string }[] }));
-vi.mock("@/services/email/resend", () => ({
+vi.mock("@/services/email/send", () => ({
   sendEmail: async (m: { to: string; subject: string; text: string }) => {
     mail.sent.push(m);
   },

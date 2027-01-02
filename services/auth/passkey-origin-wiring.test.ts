@@ -12,7 +12,7 @@ const env = vi.hoisted(() => {
 });
 vi.mock("server-only", () => ({}));
 vi.mock("@/services/db/prisma", () => ({ prisma: {} }));
-vi.mock("@/services/email/resend", () => ({ sendEmail: async () => undefined }));
+vi.mock("@/services/email/send", () => ({ sendEmail: async () => undefined }));
 
 import { auth } from "./better-auth";
 

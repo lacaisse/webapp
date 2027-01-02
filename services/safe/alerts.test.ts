@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The real sender, template and message files; only the database, Resend,
+// The real sender, template and message files; only the database, the email sender,
 // after() and the transaction decoder are replaced.
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -49,9 +49,9 @@ vi.mock("next-intl/server", () => ({
     });
   },
 }));
-vi.mock("@/services/email/resend", () => ({
+vi.mock("@/services/email/send", () => ({
   sendEmail: async (m: (typeof h.sent)[number]) => {
-    if (m.to === h.failFor) throw new Error("resend down");
+    if (m.to === h.failFor) throw new Error("provider down");
     h.sent.push(m);
     return { id: `re_${h.sent.length}` };
   },
@@ -370,7 +370,7 @@ describe("notifySafe", () => {
   it("goes on when one send fails", async () => {
     h.failFor = "boss@example.org";
     expect(await send(EVENTS[0]!)).toEqual(["sam@example.org"]);
-    expect(h.emails[0]).toMatchObject({ status: "FAILED", errorMessage: "resend down" });
+    expect(h.emails[0]).toMatchObject({ status: "FAILED", errorMessage: "provider down" });
   });
 
   it("keeps typed text on one line and unlinked", async () => {
