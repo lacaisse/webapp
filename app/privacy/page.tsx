@@ -56,6 +56,12 @@ export default async function PrivacyPage() {
         />
 
         <PolicySection
+          heading={t("recipients.heading")}
+          intro={t("recipients.intro")}
+          items={t.raw("recipients.items") as string[]}
+        />
+
+        <PolicySection
           heading={t("retention.heading")}
           items={t.raw("retention.items") as string[]}
         />
