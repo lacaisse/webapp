@@ -2746,7 +2746,7 @@
         "queuedAt": "En cola",
         "sentAt": "Enviado",
         "failedAt": "Fallido",
-        "resendId": "ID de Resend",
+        "messageId": "ID del mensaje",
         "viewText": "Texto",
         "viewHtml": "HTML",
         "noBody": "El cuerpo se borró o nunca se completó."
@@ -5327,7 +5327,8 @@
       "intro": "Recurrimos a los subencargados que se indican a continuación para operar el servicio:",
       "items": [
         "Hetzner Online GmbH (Gunzenhausen, Alemania) — alojamiento de la aplicación, base de datos y copias de seguridad, en el centro de datos de Hetzner en Núremberg, Alemania (UE).",
-        "Plus Five Five, Inc., que opera con el nombre de Resend (San Francisco, Estados Unidos) — correo transaccional y de notificaciones. El contenido de los correos y los registros de entrega se almacenan en Estados Unidos; las transferencias se basan en las Cláusulas Contractuales Tipo.",
+        "Lettermint B.V. (Zwolle, Países Bajos) — correo transaccional y de notificaciones; este servicio releva a Resend en el envío de nuestros correos. El contenido de los correos y los registros de entrega se alojan y tratan en la Unión Europea (servidores en los Países Bajos, copias de seguridad en Alemania).",
+        "Plus Five Five, Inc., que opera con el nombre de Resend (San Francisco, Estados Unidos) — correo transaccional y de notificaciones, utilizado únicamente hasta que se complete el paso a Lettermint. El contenido de los correos y los registros de entrega se almacenan en Estados Unidos; las transferencias se basan en las Cláusulas Contractuales Tipo.",
         "Alchemy Insights, Inc. (Estados Unidos) — acceso a las blockchains Gnosis y Celo: direcciones de monedero y datos de transacciones, que son públicos en esas redes; las transferencias se basan en las Cláusulas Contractuales Tipo.",
         "Amazon Web Services EMEA SARL (Luxemburgo) — DNS de lacaisse.eu (Amazon Route 53). Responde a las consultas de nombres de dominio desde ubicaciones de todo el mundo y no conserva datos de cuentas ni de fondos.",
         "Plataforma Citizen Pay — banca abierta y liquidación de tokens, operada por la propia Citizen Pay BV. Su infraestructura funciona en Railway Corporation y Vercel Inc. (ambas en Estados Unidos)."

@@ -106,7 +106,7 @@ export async function updateOnboardingSettingsAction(
 // never emails retroactively. Signup-flow emails (verification, welcome)
 // stay functional regardless — the member is actively signing up and needs
 // them — and password emails are auth-level (Better Auth's sendResetPassword
-// callback → services/email/resend.ts), outside this flag entirely. Merchant
+// callback → services/email/send.ts), outside this flag entirely. Merchant
 // and team emails are unaffected.
 export async function setConfirmationEmailsPausedAction(input: {
   paused: boolean;

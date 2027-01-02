@@ -12,7 +12,8 @@ import { prisma } from "@/services/db/prisma";
 import { resolveRequestedContribution } from "@/services/member/contribution";
 import { buildPaymentPageUrl } from "@/services/payment/pay-link";
 import { SUPPORTED_LOCALES } from "@/services/i18n/config";
-import { sendEmail } from "./resend";
+import { sendEmail } from "./send";
+import { formatSender } from "./sender";
 import { renderBrandedEmail } from "./template";
 import {
   AssignEmailTemplateSchema,
@@ -451,7 +452,7 @@ export async function sendTestEmailAction(input: {
       text,
       html,
       from: fund.senderEmail
-        ? `${fund.name} <${fund.senderEmail}>`
+        ? formatSender(fund.name, fund.senderEmail)
         : undefined,
     });
   } catch (e) {

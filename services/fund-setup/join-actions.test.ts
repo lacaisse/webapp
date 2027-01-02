@@ -360,7 +360,7 @@ describe("joinAction", () => {
 
   it("still answers the same when the existing-account email fails to send", async () => {
     tx.user.create.mockRejectedValue(uniqueViolation(["email"]));
-    sendJoinExistingAccountEmail.mockRejectedValue(new Error("resend down"));
+    sendJoinExistingAccountEmail.mockRejectedValue(new Error("provider down"));
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await joinAction(NO_CODE)).toEqual({ ok: true, sentTo: "alice@example.org" });
     expect(error).toHaveBeenCalled();
@@ -386,7 +386,7 @@ describe("joinAction", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     sendVerificationEmail.mockRejectedValue(new APIError("BAD_REQUEST", { message: "no sender" }));
     expect(await joinAction(NO_CODE)).toEqual({ ok: true, redirectTo: `EXCHANGE(${DASHBOARD})` });
-    sendVerificationEmail.mockRejectedValue(new Error("RESEND_API_KEY is not set"));
+    sendVerificationEmail.mockRejectedValue(new Error("EMAIL_FROM is not set"));
     expect(await joinAction(NO_CODE)).toEqual({ ok: true, redirectTo: `EXCHANGE(${DASHBOARD})` });
     sendVerificationEmail.mockResolvedValue({ status: true });
     signInEmail.mockRejectedValue(new APIError("UNAUTHORIZED", { message: "nope" }));

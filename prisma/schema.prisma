@@ -663,7 +663,7 @@ model Fund {
   // referral bonus). Stored as a bare address; the display name is the fund
   // name at send time ("<fund.name> <senderEmail>"). When null, sends fall
   // back to the platform EMAIL_FROM. Merchant/team emails and Supabase auth
-  // emails are NOT affected. The domain must be verified in Resend or the
+  // emails are NOT affected. The domain must be verified at Lettermint or the
   // send fails.
   senderEmail String?
 
@@ -2597,16 +2597,16 @@ model TokenOperationSource {
 }
 
 // =============================================================================
-// Transactional email (Resend)
+// Transactional email
 // =============================================================================
 // Templates live in code under services/email/templates/*.tsx (React Email).
 // This table is the outbox/log: every send attempt creates a row keyed by
 // `idempotencyKey` so re-runs of a triggering cron don't double-send.
 //
 // Lifecycle: QUEUED → SENT / FAILED. The row is written in QUEUED before
-// calling Resend; after the API response we update with the message ID or
+// calling the provider; after the API response we update with the message ID or
 // the error. Retries pick up rows still in QUEUED (process crashed mid-send)
-// or in FAILED. Resend webhooks for delivery/open tracking aren't modelled
+// or in FAILED. Provider webhooks for delivery/open tracking aren't modelled
 // here — add a sibling table when reporting actually needs them.
 
 model Email {
@@ -2640,9 +2640,10 @@ model Email {
   // "PAYMENT_REMINDER_FIRST:period:<id>:member:<id>").
   idempotencyKey String @unique
 
-  // Resend message ID — populated after successful send. Lets us query
-  // Resend's API for delivery status when investigating.
-  resendMessageId String? @unique
+  // The email provider's message ID — populated after successful send. Lets us
+  // look up the delivery status there when investigating. The column keeps its
+  // first name.
+  providerMessageId String? @unique @map("resendMessageId")
 
   status EmailStatus @default(QUEUED)
 
@@ -2795,8 +2796,8 @@ enum EmailType {
 
 enum EmailStatus {
   QUEUED // row exists, send not confirmed yet
-  SENT // Resend accepted; resendMessageId populated
-  FAILED // Resend rejected or network failure; errorMessage populated
+  SENT // provider accepted; providerMessageId populated
+  FAILED // provider rejected or network failure; errorMessage populated
 }
 
 // Subscription waiver codes — a platform admin mints one on the apex

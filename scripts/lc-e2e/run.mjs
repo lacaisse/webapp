@@ -6,7 +6,7 @@
 //
 //   node scripts/lc-e2e/run.mjs [--mode new|upgrade|old-smoke|sign|sign-upgrade|all] [--only a,b] [--headed]
 //                               [--skip-build] [--old-commit <rev>] [--fork-url <url>]
-//                               [--fork-block <n>] [--keep]
+//                               [--fork-block <n>] [--keep] [--mail lettermint|resend]
 //
 // Exit code: 0 = every flow passed or is not possible yet, 1 = a flow failed,
 // 2 = the harness itself could not run.
@@ -30,7 +30,7 @@ import { assertNoEnvFiles, buildApp, codeAt, migrate, prismaGenerate, seed, star
 import { launchChrome, newPerson } from "./lib/browser.mjs";
 import { chainReads, FORK_URL_DEFAULT, rpc, startAnvil, startRpcProxy } from "./lib/chain.mjs";
 import { startCowApi } from "./lib/cow.mjs";
-import { makeCerts, startEgressTrap, startFrontProxy, startMailSink, startTxService } from "./lib/mocks.mjs";
+import { mailEnv, makeCerts, startEgressTrap, startFrontProxy, startMailSink, startTxService } from "./lib/mocks.mjs";
 import { Ui } from "./lib/pages.mjs";
 import { startPostgres } from "./lib/postgres.mjs";
 import { cleanupAll, log, onCleanup, removeOnCleanup } from "./lib/proc.mjs";
@@ -48,7 +48,7 @@ const MODES = ["all", "new", "upgrade", "old-smoke", "sign", "sign-upgrade"];
 const hostsFor = (apex) => ({ apex, fund: `alpha.${apex}`, auth: `auth.${apex}`, sign: `sign.${apex}` });
 
 function parseArgs(argv) {
-  const a = { mode: "new", only: null, headed: false, skipBuild: false, oldCommit: "e41b53c", forkUrl: FORK_URL_DEFAULT, forkBlock: null, keep: false };
+  const a = { mode: "new", only: null, headed: false, skipBuild: false, oldCommit: "e41b53c", forkUrl: FORK_URL_DEFAULT, forkBlock: null, keep: false, mail: "lettermint" };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const v = () => argv[++i];
@@ -60,6 +60,7 @@ function parseArgs(argv) {
     else if (k === "--fork-url") a.forkUrl = v();
     else if (k === "--fork-block") a.forkBlock = Number(v());
     else if (k === "--keep") a.keep = true;
+    else if (k === "--mail") a.mail = v();
     else throw new Error(`unknown option ${k}`);
   }
   if (!MODES.includes(a.mode)) throw new Error(`unknown mode ${a.mode}`);
@@ -82,7 +83,7 @@ const isLocalUrl = (u) => {
  */
 async function assertSafeEnv(env, { pgPort, relayerKey, anvilUrl }) {
   const problems = [];
-  for (const k of ["LOCAL_CHAIN_RPC_URL", "SAFE_TX_SERVICE_URL", "SAFE_QUEUE_SERVICE_URL", "RESEND_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY"]) {
+  for (const k of ["LOCAL_CHAIN_RPC_URL", "SAFE_TX_SERVICE_URL", "SAFE_QUEUE_SERVICE_URL", "LETTERMINT_BASE_URL", "RESEND_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY"]) {
     if (!isLocalUrl(env[k])) problems.push(`${k} is not local: ${env[k]}`);
   }
   for (const k of ["DATABASE_URL", "DIRECT_URL"]) {
@@ -195,7 +196,7 @@ async function main() {
     NEXT_TELEMETRY_DISABLED: "1",
     CHECKPOINT_DISABLE: "1",
   };
-  for (const k of ["DATABASE_URL", "SAFE_RELAYER_PRIVATE_KEY", "ALCHEMY_API_KEY", "RESEND_API_KEY", "LOCAL_CHAIN_RPC_URL"]) {
+  for (const k of ["DATABASE_URL", "SAFE_RELAYER_PRIVATE_KEY", "ALCHEMY_API_KEY", "LETTERMINT_API_TOKEN", "RESEND_API_KEY", "LOCAL_CHAIN_RPC_URL"]) {
     if (process.env[k]) log(`note: ${k} from your shell is ignored (the harness builds its own environment)`);
   }
   assertNoEnvFiles(REPO);
@@ -235,9 +236,7 @@ async function main() {
     ALCHEMY_API_KEY: "lc-e2e-not-a-key",
     SAFE_TX_SERVICE_URL: tx.url,
     SAFE_QUEUE_SERVICE_URL: tx.queueUrl,
-    RESEND_API_KEY: "re_lc_e2e_not_a_key",
-    RESEND_BASE_URL: mail.url,
-    EMAIL_FROM: "La Caisse E2E <e2e@example.org>",
+    ...mailEnv(mail.url, args.mail),
     CRON_SECRET: randomBytes(16).toString("hex"),
     NODE_USE_ENV_PROXY: "1",
     HTTPS_PROXY: trap.url,

@@ -152,10 +152,11 @@ Read `docs/safe-passkeys.md` before touching `services/safe/*`; `docs/safe-opera
 - Client API: `signIn.passkey()` for discoverable-credential login (see `app/(auth-host)/login/login-form.tsx`), `authClient.passkey.addPasskey()` / `deletePasskey()` for management. The ceremony POSTs to `/api/auth/passkey/*` on the **current origin** — if a host is missing from `trustedOrigins` in `better-auth.ts`, the ceremony fails with "Invalid origin".
 - Post-signup nudge: fresh signups land on the apex with `?welcome=passkey`; `app/page.tsx` offers one-tap passkey setup when the user has none.
 
-### Email (Resend, two layers)
-- **Auth-flow emails are sent by us** through `services/email/resend.ts`: Better Auth callbacks in `services/auth/better-auth.ts` (password reset, account verification; `requireEmailVerification` stays off) and the security notices (`services/auth/security-emails.ts`).
-- **Our direct transactional sends** (fund invites, welcome flow, anything we trigger from a server action) go through `services/email/resend.ts` (`sendEmail({ to, subject, text/html, replyTo })`). Uses `RESEND_API_KEY` + `EMAIL_FROM` from env. Throws on Resend errors so the caller decides whether to surface or log+continue.
-- Don't reach for the Resend SDK directly from a route or action — always go through `services/email/`. Same swap-out story as the rest of the service modules.
+### Email (Lettermint, two layers)
+- **Auth-flow emails are sent by us** through `services/email/send.ts`: Better Auth callbacks in `services/auth/better-auth.ts` (password reset, account verification; `requireEmailVerification` stays off) and the security notices (`services/auth/security-emails.ts`).
+- **Our direct transactional sends** (fund invites, welcome flow, anything we trigger from a server action) go through `services/email/send.ts` (`sendEmail({ to, subject, text/html, replyTo })`). Uses `LETTERMINT_API_TOKEN` (a project token) + `EMAIL_FROM` from env; while that token is unset it sends through Resend with `RESEND_API_KEY` (temporary, removed once Lettermint is confirmed in production: docs/container.md, "Switching email to Lettermint"). Throws on provider errors so the caller decides whether to surface or log+continue.
+- Don't reach for the Lettermint SDK directly from a route or action — always go through `services/email/`. Same swap-out story as the rest of the service modules.
+- A per-fund From address is built with `formatSender(name, address)` (`services/email/sender.ts`), which quotes the name when it has to be.
 - React Email isn't set up yet. When we need branded templates, install `@react-email/components` and add a `services/email/templates/` directory; render to HTML via `render()` and pass to `sendEmail({ html })`.
 
 ### CSP, links, database, local chain

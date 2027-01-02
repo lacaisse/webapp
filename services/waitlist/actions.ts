@@ -2,7 +2,7 @@
 "use server";
 
 import { getLocale, getTranslations } from "next-intl/server";
-import { sendEmail } from "@/services/email/resend";
+import { sendEmail } from "@/services/email/send";
 import { upsertWaitlistEntry } from "./db";
 import { WAITLIST_FUND_NAME_MAX, WaitlistSchema, type WaitlistInput } from "./schema";
 
@@ -26,9 +26,9 @@ export async function joinWaitlistAction(
 
   await upsertWaitlistEntry({ email, fundName, locale });
 
-  // Confirmation email is best-effort — a Resend hiccup shouldn't make the
+  // Confirmation email is best-effort — a provider hiccup shouldn't make the
   // visitor think the signup failed (the row is already persisted). Log and
-  // continue, mirroring how invite sends treat Resend errors.
+  // continue, mirroring how invite sends treat provider errors.
   try {
     await sendEmail({
       to: email,

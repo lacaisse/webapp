@@ -2,7 +2,8 @@
 // Local stand-ins for the services the app talks to:
 // - Safe's queue service and Transaction Service (the endpoints
 //   services/safe/tx-service.ts calls), kept in memory;
-// - a mail sink speaking the Resend API (`RESEND_BASE_URL`), kept in memory;
+// - a mail sink speaking the send calls of Lettermint (`LETTERMINT_BASE_URL`)
+//   and Resend (`RESEND_BASE_URL`), kept in memory;
 // - an egress trap: the app runs with HTTP(S)_PROXY pointing here
 //   (NODE_USE_ENV_PROXY=1), so any request to a host that is not local is
 //   refused and recorded instead of leaving the machine.
@@ -307,10 +308,32 @@ export async function startTxService() {
   return { url: `${url}/api`, queueUrl: url, txs, calls, addConfirmation, failNext };
 }
 
+/**
+ * The email variables of the app. Both providers point at the sink: the app
+ * picks Lettermint when its token is set, and older code only knows Resend.
+ */
+export function mailEnv(sinkUrl, provider = "lettermint") {
+  if (!["lettermint", "resend"].includes(provider)) throw new Error(`unknown mail provider ${provider}`);
+  return {
+    LETTERMINT_API_TOKEN: provider === "lettermint" ? "lm_lc_e2e_not_a_token" : "",
+    LETTERMINT_BASE_URL: `${sinkUrl}/v1`,
+    RESEND_API_KEY: "re_lc_e2e_not_a_key",
+    RESEND_BASE_URL: sinkUrl,
+    EMAIL_FROM: "La Caisse E2E <e2e@example.org>",
+  };
+}
+
 export async function startMailSink() {
   const mails = [];
   const { url } = await listen("mail sink", async (req, res) => {
     const u = new URL(req.url, "http://x");
+    if (req.method === "POST" && u.pathname === "/v1/send") {
+      const body = await readJson(req);
+      if (!req.headers["x-lettermint-token"]) return send(res, 401, { message: "Unauthenticated." });
+      const id = randomUUID();
+      mails.push({ id, to: [].concat(body.to ?? []), subject: body.subject ?? "", text: body.text ?? "", at: Date.now() });
+      return send(res, 202, { message_id: id, status: "pending" });
+    }
     if (req.method === "POST" && u.pathname === "/emails") {
       const body = await readJson(req);
       const id = randomUUID();

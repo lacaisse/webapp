@@ -250,7 +250,7 @@ export async function activateMemberAction(input: {
     }
   }
 
-  // Outside the transaction: dispatch the Resend send (skipped while member
+  // Outside the transaction: dispatch the email send (skipped while member
   // emails are paused — no row was queued). Failure is swallowed by the
   // sender so activation never fails because of an email problem.
   if (tx.emailId) {
