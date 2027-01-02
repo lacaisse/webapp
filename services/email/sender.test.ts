@@ -23,7 +23,14 @@ describe("formatSender", () => {
     );
   });
 
-  it("keeps the value on one line", () => {
-    expect(formatSender("A\r\nB", ADDRESS)).toBe(`A B <${ADDRESS}>`);
+  it.each(["A\r\nB", "A\tB", "A\u0000B", "A\u007f\u0085B", "  A \u001b  B\n"])(
+    "turns control characters into single spaces: %j",
+    (name) => {
+      expect(formatSender(name, ADDRESS)).toBe(`A B <${ADDRESS}>`);
+    },
+  );
+
+  it.each(["", "   ", "\r\n\u0000"])("is the bare address without a name: %j", (name) => {
+    expect(formatSender(name, ADDRESS)).toBe(ADDRESS);
   });
 });

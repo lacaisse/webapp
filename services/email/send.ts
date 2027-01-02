@@ -55,7 +55,7 @@ export async function sendEmail(input: SendEmailInput): Promise<{ id: string }> 
   }
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) {
-    throw new Error("RESEND_API_KEY is not set");
+    throw new Error("LETTERMINT_API_TOKEN is not set");
   }
   return sendWithResend(resendKey, {
     ...input,
@@ -63,10 +63,25 @@ export async function sendEmail(input: SendEmailInput): Promise<{ id: string }> 
   });
 }
 
+// Lettermint refuses an email with a body shorter than this.
+const LETTERMINT_MIN_BODY = 3;
+
+const usableBody = (body: string | undefined): string | undefined =>
+  body && body.trim().length >= LETTERMINT_MIN_BODY ? body : undefined;
+
 async function sendWithLettermint(
   sendingToken: string,
   message: Message,
 ): Promise<{ id: string }> {
+  // A template without words (only an image or a button) has an empty text
+  // part: the email goes out with the other body alone.
+  const text = usableBody(message.text);
+  const html = usableBody(message.html);
+  if (!text && !html) {
+    throw new Error(
+      `Lettermint needs a \`text\` or \`html\` of at least ${LETTERMINT_MIN_BODY} characters`,
+    );
+  }
   let id: string | undefined;
   try {
     const lettermint = new Lettermint({
@@ -77,8 +92,8 @@ async function sendWithLettermint(
       from: message.from,
       to: [message.to].flat(),
       subject: message.subject,
-      text: message.text,
-      html: message.html,
+      text,
+      html,
       reply_to: message.replyTo ? [message.replyTo] : undefined,
     });
     id = result?.message_id;

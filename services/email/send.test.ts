@@ -59,7 +59,7 @@ afterEach(() => {
 
 describe("without a provider", () => {
   it("throws and sends nothing", async () => {
-    await expect(sendEmail(EMAIL)).rejects.toThrow("RESEND_API_KEY is not set");
+    await expect(sendEmail(EMAIL)).rejects.toThrow("LETTERMINT_API_TOKEN is not set");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -123,6 +123,27 @@ describe("Lettermint", () => {
       subject: "x",
       text: "only text",
     });
+  });
+
+  it.each(["", "  \n ", "ab"])("leaves out a text that is too short: %j", async (text) => {
+    fetchMock.mockResolvedValue(json(202, { message_id: "msg-1", status: "pending" }));
+    await sendEmail({ ...EMAIL, text });
+    expect(request().body).not.toHaveProperty("text");
+    expect(request().body.html).toBe(EMAIL.html);
+  });
+
+  it.each(["", "  \n ", "ab"])("leaves out an html that is too short: %j", async (html) => {
+    fetchMock.mockResolvedValue(json(202, { message_id: "msg-1", status: "pending" }));
+    await sendEmail({ ...EMAIL, html });
+    expect(request().body).not.toHaveProperty("html");
+    expect(request().body.text).toBe(EMAIL.text);
+  });
+
+  it("throws without a request when both bodies are too short", async () => {
+    await expect(sendEmail({ ...EMAIL, text: "ab", html: " " })).rejects.toThrow(
+      "at least 3 characters",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("uses LETTERMINT_BASE_URL", async () => {
@@ -190,6 +211,19 @@ describe("Resend (temporary)", () => {
       html: "<p>Hi there</p>",
       reply_to: "billing@example.org",
     });
+  });
+
+  it("sends the email when the Lettermint token is only whitespace", async () => {
+    vi.stubEnv("LETTERMINT_API_TOKEN", " \n ");
+    fetchMock.mockResolvedValue(json(200, { id: "re-1" }));
+    await expect(sendEmail(EMAIL)).resolves.toEqual({ id: "re-1" });
+    expect(request().url).toBe("https://api.resend.com/emails");
+  });
+
+  it("passes an empty text on as it is", async () => {
+    fetchMock.mockResolvedValue(json(200, { id: "re-1" }));
+    await sendEmail({ ...EMAIL, text: "" });
+    expect(request().body).toMatchObject({ text: "", html: EMAIL.html });
   });
 
   it("uses RESEND_BASE_URL", async () => {
