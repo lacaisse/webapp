@@ -264,7 +264,7 @@ Leave `WALLET_OAUTH_CLIENT_SECRET` unset on the runner while member login is not
 
 **Going back** also means starting the old host again and switching its scheduled calls on, with the runner's crons paused first.
 
-**DNS.** Before a DNS cut-over, check which name servers the registry delegates the domain to (`dig NS <domain> @<a server of the TLD>`): records changed in a zone that is not the delegated one have no effect. Fixed domains whose certificate attempts failed before DNS pointed at the runner get their certificate only at a later retry (about half an hour in our case); wildcard hosts get theirs at the first visit.
+**DNS.** Before a DNS cut-over, check which name servers the registry delegates the domain to (`dig NS <domain> @<a server of the TLD>`): records changed in a zone that is not the delegated one have no effect. Fixed domains whose certificate attempts failed before DNS pointed at the runner get their certificate only at a later retry (this can take about half an hour); wildcard hosts get theirs at the first visit.
 
 ## Releases and migrations
 
