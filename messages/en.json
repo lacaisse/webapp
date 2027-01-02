@@ -5469,7 +5469,7 @@
     },
     "security": {
       "heading": "Security",
-      "body": "We use TLS in transit, encryption at rest, passkey support for phishing-resistant authentication, and isolated per-fund data scopes. Incidents affecting personal data are reported to the Data Protection Authority within 72 hours where required."
+      "body": "We use TLS in transit, encryption of stored credentials and keys, passkey support for phishing-resistant authentication, and isolated per-fund data scopes. Incidents affecting personal data are reported to the Data Protection Authority within 72 hours where required."
     },
     "changes": {
       "heading": "Changes to this notice",

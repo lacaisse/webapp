@@ -5372,7 +5372,7 @@
     },
     "security": {
       "heading": "Seguridad",
-      "body": "Utilizamos TLS en tránsito, cifrado en reposo, soporte de passkeys para una autenticación resistente al phishing y ámbitos de datos aislados por fondo. Los incidentes que afecten a datos personales se notifican a la Autoridad de Protección de Datos en un plazo de 72 horas cuando así se requiera."
+      "body": "Utilizamos TLS en tránsito, cifrado de las credenciales y claves almacenadas, soporte de passkeys para una autenticación resistente al phishing y ámbitos de datos aislados por fondo. Los incidentes que afecten a datos personales se notifican a la Autoridad de Protección de Datos en un plazo de 72 horas cuando así se requiera."
     },
     "changes": {
       "heading": "Cambios en este aviso",

@@ -5350,7 +5350,7 @@
       "intro": "Sommige functies sturen beperkte gegevens naar diensten die onder hun eigen voorwaarden handelen en niet als onze sub-verwerkers:",
       "items": [
         "Safe Labs GmbH (Berlijn, Duitsland) — voor accounts waarvan de ondertekenaars een externe wallet omvatten: walletadressen, voorgestelde transacties en handtekeningen worden uitgewisseld met de Safe-diensten, die op Amazon Web Services draaien.",
-        "Orderdienst van CoW Protocol (api.cow.fi) — voor tokenconversies: het walletadres van het fonds en de ordergegevens, en het IP-adres en de browsergegevens van de beheerder die de order plaatst. De beheerders ervan zijn buiten de EU gevestigd (Britse Maagdeneilanden).",
+        "Orderdienst van CoW Protocol (api.cow.fi) — voor tokenomzettingen: het walletadres van het fonds en de ordergegevens, en het IP-adres en de browsergegevens van de beheerder die de order plaatst. De exploitanten van deze dienst zijn buiten de EU gevestigd (Britse Maagdeneilanden).",
         "OpenStreetMap Foundation (Cambridge, Verenigd Koninkrijk) — de handelaarskaart laadt haar kaartafbeeldingen rechtstreeks van de servers van OpenStreetMap en hun content delivery network, die uw IP-adres en browsergegevens ontvangen."
       ]
     },
@@ -5383,7 +5383,7 @@
     },
     "security": {
       "heading": "Beveiliging",
-      "body": "We gebruiken TLS in transit, encryptie at rest, passkey-ondersteuning voor phishingbestendige authenticatie en geïsoleerde gegevensbereiken per fonds. Incidenten die persoonsgegevens raken worden waar vereist binnen 72 uur gemeld aan de Gegevensbeschermingsautoriteit."
+      "body": "We gebruiken TLS in transit, encryptie van opgeslagen toegangsgegevens en sleutels, passkey-ondersteuning voor phishingbestendige authenticatie en geïsoleerde gegevensbereiken per fonds. Incidenten die persoonsgegevens raken worden waar vereist binnen 72 uur gemeld aan de Gegevensbeschermingsautoriteit."
     },
     "changes": {
       "heading": "Wijzigingen aan deze verklaring",
