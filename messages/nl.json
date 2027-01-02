@@ -5303,7 +5303,7 @@
   },
   "privacy": {
     "title": "Privacyverklaring",
-    "lastUpdated": "Laatst bijgewerkt: 12 mei 2026",
+    "lastUpdated": "Laatst bijgewerkt: 2 januari 2027",
     "intro": "Deze verklaring legt uit welke persoonsgegevens La caisse verzamelt, waarom we ze verwerken en welke keuzes u hebt. Ze geldt voor wie lacaisse.eu bezoekt, een account heeft, een fonds beheert dat door ons wordt gehost, of deelneemt als lid, handelaar of gast van een fonds dat wij hosten.",
     "controller": {
       "heading": "Wie wij zijn",
@@ -5337,12 +5337,22 @@
       "heading": "Sub-verwerkers",
       "intro": "We maken gebruik van de volgende sub-verwerkers om de dienst te exploiteren:",
       "items": [
-        "Vercel Inc. — applicatiehosting (EU; doorgifte naar de VS via Standaardcontractbepalingen).",
-        "Supabase Inc. — database, authenticatie, opslag (EU-regio).",
-        "Resend Inc. — transactionele en notificatie-e-mail (EU; doorgifte naar de VS via SCC's).",
-        "Citizenpay — open banking en token-afwikkeling (EU)."
+        "Hetzner Online GmbH (Gunzenhausen, Duitsland) — applicatiehosting, database en back-ups, in het datacenter van Hetzner in Neurenberg, Duitsland (EU).",
+        "Plus Five Five, Inc., handelend onder de naam Resend (San Francisco, Verenigde Staten) — transactionele en notificatie-e-mail. De inhoud van e-mails en de bezorgingsgegevens worden in de Verenigde Staten opgeslagen; doorgiften gebeuren op basis van Standaardcontractbepalingen.",
+        "Alchemy Insights, Inc. (Verenigde Staten) — toegang tot de blockchains Gnosis en Celo: walletadressen en transactiegegevens, die op die netwerken openbaar zijn; doorgiften gebeuren op basis van Standaardcontractbepalingen.",
+        "Amazon Web Services EMEA SARL (Luxemburg) — DNS voor lacaisse.eu (Amazon Route 53). Het beantwoordt domeinnaamverzoeken vanaf locaties wereldwijd en bewaart geen account- of fondsgegevens.",
+        "Citizen Pay-platform — open banking en token-afwikkeling, geëxploiteerd door Citizen Pay BV zelf. De infrastructuur ervan draait bij Railway Corporation en Vercel Inc. (beide in de Verenigde Staten)."
       ],
       "note": "Doorgiften naar de Verenigde Staten gebeuren op basis van Standaardcontractbepalingen en het EU-U.S. Data Privacy Framework waar van toepassing. Een actuele lijst van sub-verwerkers is op verzoek beschikbaar."
+    },
+    "recipients": {
+      "heading": "Andere diensten die gegevens ontvangen",
+      "intro": "Sommige functies sturen beperkte gegevens naar diensten die onder hun eigen voorwaarden handelen en niet als onze sub-verwerkers:",
+      "items": [
+        "Safe Labs GmbH (Berlijn, Duitsland) — voor accounts waarvan de ondertekenaars een externe wallet omvatten: walletadressen, voorgestelde transacties en handtekeningen worden uitgewisseld met de Safe-diensten, die op Amazon Web Services draaien.",
+        "Orderdienst van CoW Protocol (api.cow.fi) — voor tokenomzettingen: het walletadres van het fonds en de ordergegevens, en het IP-adres en de browsergegevens van de beheerder die de order plaatst. De exploitanten van deze dienst zijn buiten de EU gevestigd (Britse Maagdeneilanden).",
+        "OpenStreetMap Foundation (Cambridge, Verenigd Koninkrijk) — de handelaarskaart laadt haar kaartafbeeldingen rechtstreeks van de servers van OpenStreetMap en hun content delivery network, die uw IP-adres en browsergegevens ontvangen."
+      ]
     },
     "retention": {
       "heading": "Hoe lang we uw gegevens bewaren",
@@ -5373,7 +5383,7 @@
     },
     "security": {
       "heading": "Beveiliging",
-      "body": "We gebruiken TLS in transit, encryptie at rest, passkey-ondersteuning voor phishingbestendige authenticatie en geïsoleerde gegevensbereiken per fonds. Incidenten die persoonsgegevens raken worden waar vereist binnen 72 uur gemeld aan de Gegevensbeschermingsautoriteit."
+      "body": "We gebruiken TLS in transit, encryptie van opgeslagen toegangsgegevens en sleutels, passkey-ondersteuning voor phishingbestendige authenticatie en geïsoleerde gegevensbereiken per fonds. Incidenten die persoonsgegevens raken worden waar vereist binnen 72 uur gemeld aan de Gegevensbeschermingsautoriteit."
     },
     "changes": {
       "heading": "Wijzigingen aan deze verklaring",

@@ -5292,7 +5292,7 @@
   },
   "privacy": {
     "title": "Aviso de privacidad",
-    "lastUpdated": "Última actualización: 12 de mayo de 2026",
+    "lastUpdated": "Última actualización: 2 de enero de 2027",
     "intro": "Este aviso explica qué datos personales recopila La caisse, por qué los tratamos y qué opciones tienes. Se aplica a las personas que visitan lacaisse.eu, tienen una cuenta, operan un fondo alojado por nosotros o participan como miembro, comercio o invitado de un fondo que alojamos.",
     "controller": {
       "heading": "Quiénes somos",
@@ -5326,12 +5326,22 @@
       "heading": "Subencargados del tratamiento",
       "intro": "Recurrimos a los subencargados que se indican a continuación para operar el servicio:",
       "items": [
-        "Vercel Inc. — alojamiento de la aplicación (UE; transferencias a EE. UU. bajo Cláusulas Contractuales Tipo).",
-        "Supabase Inc. — base de datos, autenticación, almacenamiento (región de la UE).",
-        "Resend Inc. — correo transaccional y de notificaciones (UE; transferencias a EE. UU. bajo CCT).",
-        "Citizenpay — banca abierta y liquidación de tokens (UE)."
+        "Hetzner Online GmbH (Gunzenhausen, Alemania) — alojamiento de la aplicación, base de datos y copias de seguridad, en el centro de datos de Hetzner en Núremberg, Alemania (UE).",
+        "Plus Five Five, Inc., que opera con el nombre de Resend (San Francisco, Estados Unidos) — correo transaccional y de notificaciones. El contenido de los correos y los registros de entrega se almacenan en Estados Unidos; las transferencias se basan en las Cláusulas Contractuales Tipo.",
+        "Alchemy Insights, Inc. (Estados Unidos) — acceso a las blockchains Gnosis y Celo: direcciones de monedero y datos de transacciones, que son públicos en esas redes; las transferencias se basan en las Cláusulas Contractuales Tipo.",
+        "Amazon Web Services EMEA SARL (Luxemburgo) — DNS de lacaisse.eu (Amazon Route 53). Responde a las consultas de nombres de dominio desde ubicaciones de todo el mundo y no conserva datos de cuentas ni de fondos.",
+        "Plataforma Citizen Pay — banca abierta y liquidación de tokens, operada por la propia Citizen Pay BV. Su infraestructura funciona en Railway Corporation y Vercel Inc. (ambas en Estados Unidos)."
       ],
       "note": "Las transferencias a Estados Unidos se basan en las Cláusulas Contractuales Tipo y en el Marco de Privacidad de Datos UE-EE. UU. cuando corresponda. Una lista actualizada de subencargados está disponible a solicitud."
+    },
+    "recipients": {
+      "heading": "Otros servicios que reciben datos",
+      "intro": "Algunas funciones envían datos limitados a servicios que actúan conforme a sus propias condiciones y no como nuestros subencargados:",
+      "items": [
+        "Safe Labs GmbH (Berlín, Alemania) — para las cuentas cuyos firmantes incluyen un monedero externo: las direcciones de monedero, las transacciones propuestas y las firmas se intercambian con los servicios de Safe, que funcionan en Amazon Web Services.",
+        "Servicio de órdenes de CoW Protocol (api.cow.fi) — para las conversiones de tokens: la dirección del monedero del fondo y los detalles de la orden, así como la dirección IP y los datos del navegador del administrador que envía la orden. Sus operadores están establecidos fuera de la UE (Islas Vírgenes Británicas).",
+        "OpenStreetMap Foundation (Cambridge, Reino Unido) — el mapa de comercios carga sus imágenes cartográficas directamente desde los servidores de OpenStreetMap y su red de distribución de contenidos, que reciben tu dirección IP y los datos de tu navegador."
+      ]
     },
     "retention": {
       "heading": "Cuánto tiempo conservamos tus datos",
@@ -5362,7 +5372,7 @@
     },
     "security": {
       "heading": "Seguridad",
-      "body": "Utilizamos TLS en tránsito, cifrado en reposo, soporte de passkeys para una autenticación resistente al phishing y ámbitos de datos aislados por fondo. Los incidentes que afecten a datos personales se notifican a la Autoridad de Protección de Datos en un plazo de 72 horas cuando así se requiera."
+      "body": "Utilizamos TLS en tránsito, cifrado de las credenciales y claves almacenadas, soporte de passkeys para una autenticación resistente al phishing y ámbitos de datos aislados por fondo. Los incidentes que afecten a datos personales se notifican a la Autoridad de Protección de Datos en un plazo de 72 horas cuando así se requiera."
     },
     "changes": {
       "heading": "Cambios en este aviso",
